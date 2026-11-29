@@ -18,6 +18,7 @@ marked `hbf-plus`.
 | Reuse gate for write-back | `write_back_min_hits` | GPU hits a block needs before it is written | 0 | the old project's `demote_admit=reuse` |
 | Writes off the critical path | `save_async` | `true`, `false` | `false` | Mooncake's asynchronous SSD offload |
 | Media contention | `media_queue`, `media_channels` | `none`, `shared`, `per_rank` | `none` | FIFO server per medium (one per GPU with `per_rank`) |
+| Batched flash I/O | `batch_io` | `true`, `false` | `false` | a store call's blocks form one I/O, as deep NVMe queues and HBF's outstanding page commands allow |
 | Flash device | `offload.config.preset`, `stacks` | `hbfsim_mbzuai`, `consensus_1tbps`, `char_hbf`, `hbf_sucks`, `kioxia_cm7v`, `micron_9550`, `cxl_dram` | none | `examples/storage/hbf/tokensim_hbf/presets.py` |
 | Bandwidth bound | `link_bandwidth_bytes_per_s`, `power_budget_w`, `thermal_cap` | per device | array rate only | min(array, link, power), HBF Sucks? Eq. 2 |
 | Weights in HBF | cluster worker group `hbf_weights` | `fraction`, `read_bandwidth_bytes_per_s`, `read_latency_us`, `prefetch` | off | H3, FLINT, arXiv 2611.11036 |
@@ -45,6 +46,17 @@ HBM3e stacks at 24 GiB and 1.0 TB/s per stack (the per-stack values of
 TokenSim's HBF-2 B200 variant), so package comparisons change only the stack
 count. Systems are named per GPU, HBM first: `4H+4F` is 4 HBM stacks and 4
 HBF stacks on each GPU; `8H+SSD4` is 8 HBM stacks per GPU and 4 SSDs per node.
+
+## Tensor parallelism and tier sizing
+
+TokenSim simulates a tensor-parallel group through its rank 0
+(`LLMEngine._is_schedulable_worker`). Only that rank runs the scheduler and
+the KV connector, so the store holds rank 0's shard of each KV block. Size the
+offload tier as that rank's share: its GPU's own HBF stacks, or 1/TP of a node
+SSD pool. Node-level write volume is TP times the rank's. TokenSim's example
+configurations, and those of HBF Sucks?, give the one rank the whole node's
+tier, which overstates its capacity and bandwidth TP times.
+`experiments/systems.py` builds both conventions.
 
 ## Example
 
@@ -81,7 +93,7 @@ HBF stacks on each GPU; `8H+SSD4` is 8 HBM stacks per GPU and 4 SSDs per node.
 
 ## Validation
 
-* `tests/test_hbfplus.py`: known answers for every policy, preset, bound,
+* `tests/test_hbfplus.py`: known answers for every policy, preset, bound, batched I/O,
   queue, weight placement and EPLB case.
 * `experiments/validate_regression.py`: with default options the fork's
   result equals upstream TokenSim (`ca65c0c`) field for field.
