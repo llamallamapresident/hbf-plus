@@ -19,6 +19,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+import matplotlib.ticker  # noqa: E402
 
 import cost  # noqa: E402
 
@@ -104,17 +105,22 @@ def write_table(name, header, rows, caption_cols=None):
         writer.writerow(header)
         writer.writerows(rows)
     cols = caption_cols or ("l" + "r" * (len(header) - 1))
+
+    def tex(cell):
+        text = str(cell)
+        for char in ("%", "_", "$", "#", "&"):
+            text = text.replace(char, "\\" + char)
+        return text.replace("+-", "$\\pm$")
+
     lines = [
         f"\\begin{{tabular}}{{{cols}}}",
         "\\toprule",
-        " & ".join(header) + " \\\\",
+        " & ".join(tex(h) for h in header) + " \\\\",
         "\\midrule",
     ]
-    lines += [" & ".join(str(c) for c in row) + " \\\\" for row in rows]
+    lines += [" & ".join(tex(c) for c in row) + " \\\\" for row in rows]
     lines += ["\\bottomrule", "\\end{tabular}"]
-    (TABLES / f"{name}.tex").write_text(
-        "\n".join(lines).replace("%", "\\%").replace("_", "\\_") + "\n"
-    )
+    (TABLES / f"{name}.tex").write_text("\n".join(lines) + "\n")
 
 
 def select(rows, **conditions):
@@ -477,9 +483,8 @@ def fig_policies(rows):
         ax.set_title(title)
         ax.axhline(1.0, color=MUTED, linewidth=0.8)
     axes[0].set_yscale("log")
-    axes[0].legend(
-        frameon=False, ncol=5, loc="upper center", bbox_to_anchor=(1.1, 1.35)
-    )
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, frameon=False, ncol=5, loc="outside upper center")
     save(fig, "f4_policies")
     for system in systems:
         for policy in POLICIES:
@@ -629,73 +634,71 @@ def fig_endurance(rows):
 # E4: eviction and admission
 # ----------------------------------------------------------------------------
 def fig_eviction(rows):
+    """Flash-served tokens per eviction policy and admission rule (E4)."""
+    from matplotlib.patches import Patch
+
     cells = select(rows, experiment="E4")
     if not cells:
         return
     evictions = ("lru", "fifo", "lfu", "arc", "s3fifo")
-    fig, axes = plt.subplots(1, 2, figsize=(6.8, 2.0), sharey=True)
+    names = {
+        "lru": "LRU",
+        "fifo": "FIFO",
+        "lfu": "LFU",
+        "arc": "ARC",
+        "s3fifo": "S3-FIFO",
+    }
     colors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"]
+    groups = [(t, a) for t in ("traceA", "coder") for a in ("always", "second_hit")]
+    fig, axes = plt.subplots(1, 2, figsize=(6.8, 2.1))
     table = []
     for ax, cap in zip(axes, ("32", "128")):
         for i, eviction in enumerate(evictions):
             xs, ys = [], []
-            for j, (trace, admission) in enumerate(
-                [(t, a) for t in ("traceA", "coder") for a in ("always", "second_hit")]
-            ):
+            for j, (trace, admission) in enumerate(groups):
                 cell = select(
                     cells,
                     system=f"4H+4F-cap{cap}G",
                     trace=trace,
                     label=f"{eviction}-{admission}",
                 )
-                base = select(
-                    cells, system=f"4H+4F-cap{cap}G", trace=trace, label="lru-always"
+                if not cell:
+                    continue
+                xs.append(j + (i - 2) * 0.16)
+                ys.append(num(cell[0]["flash_hit_tokens"]) / 1e6)
+                table.append(
+                    [
+                        f"{cap} GiB",
+                        trace,
+                        names[eviction],
+                        admission.replace("_", "-"),
+                        f"{num(cell[0]['flash_hit_tokens']) / 1e6:.2f}",
+                        f"{num(cell[0]['flash_bytes_written_per_day']) / 1e12:.0f}",
+                        f"{100 * num(cell[0]['evicted_unread_blocks']) / max(1.0, num(cell[0]['evicted_blocks'])):.0f}",
+                        f"{num(cell[0]['e2e_mean_s']):.2f}",
+                    ]
                 )
-                if cell and base and num(base[0]["flash_hit_tokens"]) > 0:
-                    xs.append(j + (i - 2) * 0.16)
-                    ys.append(
-                        num(cell[0]["flash_hit_tokens"])
-                        / num(base[0]["flash_hit_tokens"])
-                    )
-                    table.append(
-                        [
-                            f"{cap} GiB",
-                            trace,
-                            eviction,
-                            admission,
-                            f"{num(cell[0]['flash_hit_tokens']) / 1e6:.2f}",
-                            f"{num(cell[0]['flash_write_bytes']) / 1e12:.2f}",
-                            f"{num(cell[0]['ttft_mean_s']):.3f}",
-                        ]
-                    )
-            ax.bar(
-                xs,
-                ys,
-                width=0.14,
-                color=colors[i],
-                label=eviction.upper() if eviction != "s3fifo" else "S3-FIFO",
-                zorder=3,
-            )
+            ax.bar(xs, ys, width=0.14, color=colors[i], zorder=3)
         ax.set_xticks(
-            range(4), ["A always", "A 2nd-hit", "coder always", "coder 2nd-hit"]
+            range(len(groups)),
+            ["A, always", "A, 2nd hit", "coder, always", "coder, 2nd hit"],
         )
-        ax.set_title(f"{cap} GiB of flash per GPU for KV")
-        ax.axhline(1.0, color=MUTED, linewidth=0.8)
-    axes[0].set_ylabel("flash-served tokens vs LRU")
-    axes[0].legend(
-        frameon=False, ncol=5, loc="upper center", bbox_to_anchor=(1.05, 1.35)
-    )
+        ax.set_title(f"{cap} GiB of HBF per GPU for KV")
+    axes[0].set_ylabel("tokens served from flash (M)")
+    handles = [Patch(color=c, label=names[e]) for c, e in zip(colors, evictions)]
+    fig.legend(handles=handles, frameon=False, ncol=5, loc="outside upper center")
     save(fig, "f5_eviction")
     write_table(
         "t_eviction",
         [
-            "flash",
+            "HBF for KV",
             "trace",
             "eviction",
             "admission",
             "flash hits (M tok)",
-            "written (TB)",
-            "mean TTFT (s)",
+            "written (TB/day)",
+            "evicted unread (%)",
+            "E2E (s)",
         ],
         table,
     )
@@ -761,6 +764,9 @@ def fig_sensitivity(rows):
                         label=f"{POLICY_LABEL[policy]}, {trace}",
                     )
         ax.set_xscale("log")
+        ticks = [x for _, x in variants]
+        ax.set_xticks(ticks, [f"{t:g}" for t in ticks])
+        ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
         ax.set_xlabel(xlabel)
         ax.axhline(1.0, color=MUTED, linewidth=0.8)
     axes[0].set_ylabel("mean E2E vs HBFSim stack")
@@ -777,76 +783,72 @@ def fig_sensitivity(rows):
 # E6: MoE weights in HBF and EPLB
 # ----------------------------------------------------------------------------
 def fig_moe(rows):
-    cells = select(rows, experiment="E6", model="qwen3-235b")
+    """Qwen3-235B-A22B SLO share against load, by package and weight placement."""
+    cells = select(rows, experiment=lambda e: e in ("E6", "E6B"), model="qwen3-235b")
     if not cells:
         return
+    # (system, label, legend, color, marker, panel); a color names one placement.
     arms = [
-        ("8H+SSD4", "w0"),
-        ("4H+SSD4", "w0"),
-        ("4H+4F", "w0"),
-        ("4H+4F", "w50"),
-        ("4H+4F", "w100"),
-        ("2H+6F", "w100"),
-        ("8H+4F", "w100"),
+        ("8H+SSD4", "w0", "8H+SSD4, weights in HBM", "#257de0", "o", (0, 1)),
+        ("4H+SSD4", "w0", "4H+SSD4, weights in HBM", "#f47230", "s", ()),
+        ("4H+4F", "w0", "4H+4F, weights in HBM", "#00b894", "^", (0,)),
+        ("4H+4F", "w50", "4H+4F, half the experts in HBF", "#f2a600", "D", (0,)),
+        ("4H+4F", "w100", "4H+4F, all experts in HBF", "#ee7fac", "v", (0,)),
+        ("2H+6F", "w100", "2H+6F, all experts in HBF", "#008a17", "P", (0,)),
+        ("8H+4F", "w100", "8H+4F, all experts in HBF", "#6a4ce2", "X", (0,)),
+        ("4H+4F-consensus", "w0", "4H+4F, weights in HBM", "#00b894", "^", (1,)),
+        ("4H+4F-consensus", "w100", "4H+4F, all experts in HBF", "#ee7fac", "v", (1,)),
+        ("2H+6F-consensus", "w100", "2H+6F, all experts in HBF", "#008a17", "P", (1,)),
     ]
-    colors = [
-        "#257de0",
-        "#f47230",
-        "#00b894",
-        "#f2a600",
-        "#ee7fac",
-        "#008a17",
-        "#6a4ce2",
-    ]
-    markers = ["o", "s", "^", "D", "v", "P", "X"]
-    fig, ax = plt.subplots(figsize=(3.4, 2.2))
+    fig, axes = plt.subplots(1, 2, figsize=(6.8, 2.3), sharey=True)
     table = []
-    for (system, label), color, marker in zip(arms, colors, markers):
-        pts = sorted(
-            (num(r["load"]), num(r["slo_pct"]))
-            for r in select(cells, system=system, label=label)
-        )
+    for system, label, legend, color, marker, panels in arms:
+        arm = select(cells, system=system, label=label)
+        pts = sorted((num(r["load"]), num(r["slo_pct"])) for r in arm)
         if not pts:
             continue
-        weights = {
-            "w0": "weights in HBM",
-            "w50": "50% experts in HBF",
-            "w100": "all experts in HBF",
-        }[label]
-        ax.plot(
-            [p[0] for p in pts],
-            [p[1] for p in pts],
-            color=color,
-            marker=marker,
-            label=f"{system}, {weights}",
-        )
+        for panel in panels:
+            axes[panel].plot(
+                [p[0] for p in pts],
+                [p[1] for p in pts],
+                color=color,
+                marker=marker,
+                label=legend,
+            )
         load, censored = slo_capacity(pts)
-        any_cell = select(cells, system=system, label=label)[0]
+        weights = legend.split(", ", 1)[1]
+        stack = (
+            "consensus"
+            if "consensus" in system
+            else ("HBFSim" if "F" in system else "")
+        )
         table.append(
             [
-                system,
+                system.replace("-consensus", ""),
+                stack,
                 weights,
                 f"{load * NATIVE_QPS['traceA']:.2f}" + ("*" if censored else ""),
-                any_cell["kv_capacity_tokens_per_gpu"],
-                (
-                    f"{num(any_cell.get('hbf_weight_bytes_per_gpu')) / 1e9:.1f}"
-                    if any_cell.get("hbf_weight_bytes_per_gpu")
-                    else "0"
-                ),
+                f"{num(arm[0]['kv_capacity_tokens_per_gpu']) / 1e6:.2f}",
+                f"{num(arm[0].get('hbf_weight_bytes_per_gpu') or 0) / 1e9:.0f}",
             ]
         )
-    ax.axhline(SLO_SHARE, color=MUTED, linestyle=(0, (3, 2)), linewidth=0.8)
-    ax.set_xlabel("load (x traceA native rate)")
-    ax.set_ylabel("requests within SLO (%)")
-    ax.legend(frameon=False, fontsize=5.5, loc="lower left")
+    for ax, title in zip(
+        axes, ("HBFSim stacks (262 GB/s each)", "consensus stacks (1 TB/s each)")
+    ):
+        ax.axhline(SLO_SHARE, color=MUTED, linestyle=(0, (3, 2)), linewidth=0.8)
+        ax.set_xlabel("load (x traceA native rate)")
+        ax.set_title(title)
+        ax.legend(frameon=False, fontsize=5.5, loc="lower left")
+    axes[0].set_ylabel("requests within SLO (%)")
     save(fig, "f7_moe")
     write_table(
         "t_moe",
         [
             "system",
+            "HBF stack",
             "weights",
             "SLO capacity (req/s)",
-            "KV tokens per GPU",
+            "KV (M tok/GPU)",
             "HBF weights (GB/GPU)",
         ],
         table,
@@ -951,44 +953,63 @@ LAYOUT = {
     "4H+4F": (4, 4, 0),
     "8H+4F": (8, 4, 0),
     "2H+6F": (2, 6, 0),
+    "8H+SSD16": (8, 0, 16),
 }
-MEAN_OUTPUT = {
-    "traceA": 376,
-    "traceB": 39,
-    "coder": 469,
-    "thinking": 1666,
-}  # HBF Sucks? Table 3(a)
+
+
+def median_life(caps, system):
+    """Median wear-out life (years) of a system's flash over its E2 cells."""
+    lives = [
+        num(c["life_years"])
+        for t in TRACES
+        for c in (caps.get((system, t)) or (0, 0, []))[2]
+    ]
+    lives = [v for v in lives if not math.isnan(v)]
+    return statistics.median(lives) if lives else float("inf")
 
 
 def fig_cost(rows, caps):
+    """Cost per token relative to 8H+SSD4 across HBF prices.
+
+    Cost per token = node $/hour over SLO capacity. Flash is amortized over
+    five years or its median measured wear-out life, whichever is shorter.
+    """
     if not caps:
         return
     out = []
-    fig, ax = plt.subplots(figsize=(3.4, 2.1))
-    for system in ("4H+4F", "8H+4F", "2H+6F"):
+    fig, ax = plt.subplots(figsize=(3.4, 2.2))
+    base_life = median_life(caps, "8H+SSD4")
+    base_node = cost.node_usd_per_hour(8, 0, 4, 0.0, flash_life_years=base_life)
+    prices = cost.HBF_PRICE_SWEEP
+    for system in ("4H+4F", "8H+4F", "2H+6F", "8H+SSD16"):
         color, marker = STYLE[system]
         ratios = []
         for trace in TRACES:
             base, own = caps.get(("8H+SSD4", trace)), caps.get((system, trace))
-            if base and own and base[0] > 0:
+            if base and own and base[0] > 0 and not base[1] and not own[1]:
                 ratios.append(own[0] / base[0])
         if not ratios:
             continue
         ratio = math.exp(statistics.fmean(math.log(r) for r in ratios))
         hbm, hbf, ssd = LAYOUT[system]
-        prices = cost.HBF_PRICE_SWEEP
-        rel = []
-        for price in prices:
-            node = cost.node_usd_per_hour(hbm, hbf, ssd, price)
-            base_node = cost.node_usd_per_hour(8, 0, 4, 0.0)
-            rel.append((node / ratio) / base_node)
+        life = median_life(caps, system)
+        rel = [
+            (
+                cost.node_usd_per_hour(hbm, hbf, ssd, price, flash_life_years=life)
+                / ratio
+            )
+            / base_node
+            for price in prices
+        ]
         ax.plot(prices, rel, color=color, marker=marker, label=system)
-        p_star = cost.break_even_hbf_price(ratio, hbm, hbf)
+        p_star = cost.break_even_hbf_price(ratio, hbm, hbf) if hbf else float("nan")
         out.append(
             [
                 system,
+                str(len(ratios)),
                 f"{ratio:.3f}",
-                f"{p_star:.2f}" if p_star > 0 else "none",
+                f"{min(life, 99):.1f}",
+                ("n/a" if not hbf else (f"{p_star:.0f}" if p_star > 0 else "none")),
                 f"{100 * (rel[prices.index(1.55)] - 1):+.1f}%",
             ]
         )
@@ -1004,12 +1025,129 @@ def fig_cost(rows, caps):
         "t_cost",
         [
             "system",
-            "SLO capacity vs 8H+SSD4 (geo. mean)",
+            "traces",
+            "SLO capacity vs 8H+SSD4",
+            "flash life (y)",
             "break-even HBF $/GB",
             "cost per token at $1.55/GB",
         ],
         out,
     )
+
+
+def geo_ratio(caps, system, base="8H+SSD4"):
+    """Geometric-mean capacity ratio over traces where neither estimate is censored."""
+    ratios = []
+    for trace in TRACES:
+        a, b = caps.get((system, trace)), caps.get((base, trace))
+        if a and b and b[0] > 0 and not a[1] and not b[1]:
+            ratios.append(a[0] / b[0])
+    return (
+        math.exp(statistics.fmean(math.log(r) for r in ratios)) if ratios else math.nan
+    )
+
+
+PCT = "\%"
+
+
+def write_numbers(rows, caps):
+    """LaTeX macros for the numbers the report's text quotes (tables/numbers.tex)."""
+    pct = lambda v: f"{100 * v:.0f}" + PCT if not math.isnan(v) else "n/a"  # noqa: E731
+    values = {}
+    # Paper as printed, traceA, loads where both systems meet the SLO.
+    ratios = []
+    for cell in select(
+        rows, experiment="E1", system="paper-HBF2", trace="traceA", label=""
+    ):
+        base = select(
+            rows,
+            experiment="E1",
+            system="paper-SSD12",
+            trace="traceA",
+            load=lambda v, l=cell["load"]: num(v) == num(l),
+        )
+        if (
+            base
+            and num(base[0]["slo_pct"]) >= SLO_SHARE
+            and num(cell["slo_pct"]) >= SLO_SHARE
+        ):
+            ratios.append(num(cell["e2e_mean_s"]) / num(base[0]["e2e_mean_s"]))
+    values["PAPERTRACEA"] = f"{statistics.fmean(ratios):.2f}" if ratios else "n/a"
+    sweep = {(r[0], r[1]): r for r in media_sweep(rows)}
+    printed = sweep.get(("paper tier as printed", "traceA"))
+    fixed = sweep.get(("paper tier, rank share + batched I/O", "traceA"))
+    values["MEDIAASPRINTED"] = printed[5].replace("%", PCT) if printed else "n/a"
+    values["MEDIAFIXED"] = fixed[5].replace("%", PCT) if fixed else "n/a"
+    values["PKGLOSS"] = pct(1 - geo_ratio(caps, "4H+SSD4"))
+    values["MEDIAGAIN"] = pct(geo_ratio(caps, "8H+4F") - 1)
+    values["SSDSIXTEENGAIN"] = pct(geo_ratio(caps, "8H+SSD16") - 1)
+    values["HBFTWOLOSS"] = pct(1 - geo_ratio(caps, "4H+4F"))
+    windows = select(rows, experiment="WINDOWS")
+    for name, system in (("WINFOURFOUR", "4H+4F"), ("WINEIGHTFOUR", "8H+4F")):
+        at1 = lambda v: num(v) == 1.0  # noqa: E731
+        base = {
+            r["window"]: num(r["e2e_mean_s"])
+            for r in select(windows, system="8H+SSD4", load=at1)
+        }
+        own = {
+            r["window"]: num(r["e2e_mean_s"])
+            for r in select(windows, system=system, load=at1)
+        }
+        mean, half = mean_ci([own[w] / base[w] for w in own if w in base])
+        values[name] = (
+            f"{100 * abs(mean - 1):.0f}{PCT} ($\\pm${100 * half:.0f}{PCT})"
+            if not math.isnan(mean)
+            else "n/a"
+        )
+    for name, system in (("ASYNCSSD", "8H+SSD4"), ("ASYNCHBF", "8H+4F")):
+        cell = policy_cell(rows, system, "async", "traceA", LOW["traceA"])
+        values[name] = f"{num(cell['e2e_mean_s']):.2f}\\,s" if cell else "n/a"
+    cuts = []
+    for trace in TRACES:
+        base = policy_cell(rows, "4H+4F", "dropin", trace, LOW[trace])
+        for policy in ("selective", "writeback-reuse"):
+            cell = policy_cell(rows, "4H+4F", policy, trace, LOW[trace])
+            if base and cell and num(base["flash_write_bytes"]) > 0:
+                cuts.append(
+                    1 - num(cell["flash_write_bytes"]) / num(base["flash_write_bytes"])
+                )
+    values["WRITECUT"] = (
+        f"{100 * min(cuts):.0f} to {100 * max(cuts):.0f}{PCT}" if cuts else "n/a"
+    )
+    moe = select(rows, experiment=lambda e: e in ("E6", "E6B"), model="qwen3-235b")
+
+    def moe_cap(system, label):
+        pts = [
+            (num(r["load"]), num(r["slo_pct"]))
+            for r in select(moe, system=system, label=label)
+        ]
+        return slo_capacity(pts)[0] if pts else math.nan
+
+    values["MOEPKG"] = pct(1 - moe_cap("4H+4F", "w0") / moe_cap("8H+SSD4", "w0"))
+    values["MOECONSHBM"] = (
+        f"{moe_cap('4H+4F-consensus', 'w100') / moe_cap('4H+4F', 'w0'):.2f}"
+    )
+    with (TABLES / "t_cost.csv").open() as f:
+        cost_rows = {r["system"]: r for r in csv.DictReader(f)}
+    values["BREAKEVEN"] = "\\$" + cost_rows.get("8H+4F", {}).get(
+        "break-even HBF $/GB", "n/a"
+    )
+    with (TABLES / "t_paper_fix.csv").open() as f:
+        fixed_rows = [
+            r for r in csv.DictReader(f) if r["accounting"].endswith("batched I/O")
+        ]
+    by_trace = {r["trace"]: r for r in fixed_rows}
+    a = by_trace.get("traceA", {})
+    values["COMPAREFIXED"] = f"{a.get('E2E ratio (loads in SLO)', 'n/a')} times"
+    caps_fixed = [(t, num(r["SLO capacity ratio"])) for t, r in by_trace.items()]
+    lower = [f"{t} {100 * (1 - c):.0f}{PCT} lower" for t, c in caps_fixed if c < 0.995]
+    higher = [
+        f"{t} {100 * (c - 1):.0f}{PCT} higher" for t, c in caps_fixed if c > 1.005
+    ]
+    values["COMPARECAP"] = ", ".join(lower + higher) or "n/a"
+    lines = ["\\newcommand{\\" + k + "}{" + v + "}" for k, v in values.items()]
+    (TABLES / "numbers.tex").write_text("\n".join(lines) + "\n")
+    return values
 
 
 def main():
@@ -1027,6 +1165,7 @@ def main():
     fig_moe(rows)
     fig_windows(rows)
     fig_cost(rows, caps)
+    print(write_numbers(rows, caps))
     print("figures ->", FIGS, "tables ->", TABLES)
 
 

@@ -1,16 +1,40 @@
-\begin{tabular}{lrrrrrr}
+\begin{tabular}{lrrrrrrr}
 \toprule
-flash & trace & eviction & admission & flash hits (M tok) & written (TB) & mean TTFT (s) \\
+HBF for KV & trace & eviction & admission & flash hits (M tok) & written (TB/day) & evicted unread (\%) & E2E (s) \\
 \midrule
-128 GiB & traceA & lru & always & 4.11 & 13.06 & 0.068 \\
-128 GiB & traceA & lru & second\_hit & 5.18 & 4.73 & 0.067 \\
-128 GiB & traceA & fifo & always & 3.92 & 13.26 & 0.075 \\
-128 GiB & traceA & fifo & second\_hit & 4.41 & 4.88 & 0.067 \\
-128 GiB & traceA & lfu & always & 2.83 & 13.66 & 0.070 \\
-128 GiB & traceA & lfu & second\_hit & 4.35 & 4.90 & 0.071 \\
-128 GiB & traceA & arc & always & 3.65 & 13.21 & 0.068 \\
-128 GiB & traceA & arc & second\_hit & 4.30 & 4.87 & 0.071 \\
-128 GiB & traceA & s3fifo & always & 4.31 & 13.69 & 0.068 \\
-128 GiB & traceA & s3fifo & second\_hit & 4.80 & 4.79 & 0.075 \\
+32 GiB & traceA & LRU & always & 0.00 & 224 & 100 & 10.54 \\
+32 GiB & traceA & LRU & second-hit & 0.26 & 67 & 99 & 10.52 \\
+32 GiB & coder & LRU & always & 0.00 & 187 & 100 & 19.93 \\
+32 GiB & coder & LRU & second-hit & 1.58 & 45 & 96 & 19.88 \\
+32 GiB & traceA & FIFO & always & 0.00 & 224 & 100 & 10.54 \\
+32 GiB & traceA & FIFO & second-hit & 0.31 & 67 & 98 & 10.52 \\
+32 GiB & coder & FIFO & always & 0.00 & 187 & 100 & 19.93 \\
+32 GiB & coder & FIFO & second-hit & 1.56 & 45 & 96 & 19.88 \\
+32 GiB & traceA & LFU & always & 0.00 & 224 & 100 & 10.54 \\
+32 GiB & traceA & LFU & second-hit & 0.21 & 67 & 100 & 10.55 \\
+32 GiB & coder & LFU & second-hit & 0.90 & 46 & 100 & 19.90 \\
+32 GiB & traceA & ARC & always & 0.03 & 225 & 100 & 10.54 \\
+32 GiB & traceA & ARC & second-hit & 0.61 & 66 & 99 & 10.53 \\
+32 GiB & coder & ARC & second-hit & 2.20 & 43 & 96 & 19.87 \\
+32 GiB & traceA & S3-FIFO & always & 0.91 & 225 & 99 & 10.49 \\
+32 GiB & traceA & S3-FIFO & second-hit & 0.56 & 67 & 100 & 10.53 \\
+32 GiB & coder & S3-FIFO & second-hit & 2.57 & 44 & 98 & 19.86 \\
+128 GiB & traceA & LRU & always & 4.11 & 156 & 93 & 10.34 \\
+128 GiB & traceA & LRU & second-hit & 5.18 & 57 & 83 & 10.28 \\
+128 GiB & coder & LRU & always & 8.53 & 137 & 93 & 19.69 \\
+128 GiB & coder & LRU & second-hit & 12.02 & 39 & 76 & 19.54 \\
+128 GiB & traceA & FIFO & always & 3.92 & 158 & 92 & 10.40 \\
+128 GiB & traceA & FIFO & second-hit & 4.41 & 58 & 79 & 10.32 \\
+128 GiB & coder & FIFO & always & 8.46 & 139 & 92 & 19.70 \\
+128 GiB & coder & FIFO & second-hit & 10.34 & 41 & 74 & 19.60 \\
+128 GiB & traceA & LFU & always & 2.83 & 163 & 100 & 10.44 \\
+128 GiB & traceA & LFU & second-hit & 4.35 & 59 & 100 & 10.36 \\
+128 GiB & coder & LFU & second-hit & 7.91 & 44 & 100 & 19.69 \\
+128 GiB & traceA & ARC & always & 3.65 & 158 & 94 & 10.37 \\
+128 GiB & traceA & ARC & second-hit & 4.30 & 58 & 100 & 10.37 \\
+128 GiB & coder & ARC & second-hit & 9.91 & 40 & 89 & 19.62 \\
+128 GiB & traceA & S3-FIFO & always & 4.31 & 164 & 97 & 10.32 \\
+128 GiB & traceA & S3-FIFO & second-hit & 4.80 & 57 & 82 & 10.36 \\
+128 GiB & coder & S3-FIFO & second-hit & 10.24 & 40 & 82 & 19.61 \\
 \bottomrule
 \end{tabular}

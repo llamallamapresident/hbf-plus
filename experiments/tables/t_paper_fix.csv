@@ -1,10 +1,13 @@
 accounting,trace,E2E ratio (loads in SLO),SLO capacity ratio
-as printed,traceA,1.17,0.93
-as printed,traceB,0.98,1.03
+as printed,traceA,1.16,0.93
+as printed,traceB,1.02,1.03
+as printed,coder,1.27,0.87
 as printed,thinking,n/a,1.00
-rank share,traceA,0.97,1.02
-rank share,traceB,0.70,1.29
+rank share,traceA,1.01,1.02
+rank share,traceB,0.85,1.29
+rank share,coder,1.10,1.00
 rank share,thinking,n/a,1.00
 rank share + batched I/O,traceA,1.13,0.90
-rank share + batched I/O,traceB,0.93,1.14
+rank share + batched I/O,traceB,0.98,1.14
+rank share + batched I/O,coder,1.24,0.88
 rank share + batched I/O,thinking,n/a,1.00

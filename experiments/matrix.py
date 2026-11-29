@@ -252,12 +252,16 @@ def E4():
                             system,
                             policy,
                             trace=trace,
-                            load=LOW[trace],
+                            load=E4_LOAD[trace],
                             label=f"{eviction}-{admission}",
                         )
                     )
     return cells
 
+
+# E4 ran before the coder grid was extended; coder at 0.4x is below every
+# HBF system's saturation point, so E4 keeps it.
+E4_LOAD = {"traceA": 1.0, "coder": 0.4}
 
 E5_VARIANTS = {
     # per-stack values; "base" is the HBFSim MBZUAI stack
@@ -418,3 +422,27 @@ def SUPP():
 
 
 EXPERIMENTS["SUPP"] = SUPP
+
+
+def EXTRA():
+    """Coder loads above 0.8x for the full-HBM systems, whose capacity lies above the first grid."""
+    eight = [DEFAULT["8H+SSD4"], DEFAULT["8H+4F"], STRONG_SSD["8H+SSD16"]]
+    paper = [
+        PAPER["paper-SSD12"],
+        PAPER_FIXED["paper-SSD12-rank"],
+        PAPER_FIXED["paper-SSD12-rank-batch"],
+    ]
+    cells = [
+        cell("E2" if s in eight[:2] else "E2B", s, trace="coder", load=load)
+        for s in eight
+        for load in (0.9, 1.0, 1.2)
+    ]
+    cells += [
+        cell("E1" if s.as_printed else "E1C", s, trace="coder", load=load)
+        for s in paper
+        for load in (0.9, 1.0, 1.2)
+    ]
+    return cells
+
+
+EXPERIMENTS["EXTRA"] = EXTRA
