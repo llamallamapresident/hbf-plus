@@ -11,7 +11,16 @@ windows of traceA to give intervals across workload samples.
 
 from __future__ import annotations
 
-from systems import DEFAULT, PAPER, POLICIES, System, hbf, hbf_read_bandwidth_per_gpu
+from systems import (
+    DEFAULT,
+    PAPER,
+    PAPER_FIXED,
+    POLICIES,
+    STRONG_SSD,
+    System,
+    hbf,
+    hbf_read_bandwidth_per_gpu,
+)
 
 GIB = 1 << 30
 TRACES = ("traceA", "traceB", "coder", "thinking")
@@ -157,11 +166,31 @@ def E1():
     return cells
 
 
+def E1C():
+    """The paper's systems with each accounting fix: rank share of the tier, then batched I/O."""
+    return [
+        cell("E1C", system, trace=trace, load=load)
+        for system in PAPER_FIXED.values()
+        for trace in TRACES
+        for load in LOADS[trace]
+    ]
+
+
 def E2():
     """Package organization with the default (HBFSim MBZUAI) device, drop-in policy."""
     return [
         cell("E2", system, trace=trace, load=load)
         for system in DEFAULT.values()
+        for trace in TRACES
+        for load in LOADS[trace]
+    ]
+
+
+def E2B():
+    """Fairness control: the package comparison against a 16-drive SSD pool."""
+    return [
+        cell("E2B", system, trace=trace, load=load)
+        for system in STRONG_SSD.values()
         for trace in TRACES
         for load in LOADS[trace]
     ]
@@ -320,5 +349,6 @@ def WINDOWS():
 
 
 EXPERIMENTS = {
-    f.__name__: f for f in (SMOKE, CAL, CALMOE, E1, E2, E3, E4, E5, E6, WINDOWS)
+    f.__name__: f
+    for f in (SMOKE, CAL, CALMOE, E1, E1C, E2, E2B, E3, E4, E5, E6, WINDOWS)
 }

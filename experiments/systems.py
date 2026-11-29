@@ -12,18 +12,25 @@ sites), which isolates the flash tier from the loss of HBM.
 Units are explicit: capacities in bytes, bandwidths in bytes per second.
 Per-stack values live in the presets (examples/storage/hbf/tokensim_hbf/
 presets.py) and in data/devices/hbfplus/*.yaml (24 GiB, 1.0 TB/s per HBM3e
-stack). This module only multiplies stack counts, so nothing here is a fixed
-per-GPU constant.
+stack). This module only multiplies device counts.
+
+One rank stands for the TP group. TokenSim simulates a tensor-parallel group
+through its rank 0 (``LLMEngine._is_schedulable_worker``): only rank 0 runs
+the scheduler and the KV connector, and the store holds rank 0's 1/8 shard
+of each KV block. So the tier the simulated rank sees must be its own share:
+its GPU's HBF stacks, or 1/8 of a node SSD pool. Node-level write volumes are
+8x the simulated rank's (experiments/summarize.py). The paper's
+configurations give rank 0 the whole node tier; ``as_printed`` keeps that
+for the reproduction, and the ``-rank`` variants correct it.
 """
 
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 GPUS = 8  # one HGX B200 node, TP8
 HBM_DEVICE = {8: "b200_sxm_8hbm", 4: "b200_sxm_4hbm", 2: "b200_sxm_2hbm"}
-TIB = 1 << 40
 
 
 @dataclass(frozen=True)
@@ -32,17 +39,26 @@ class System:
     hbm_stacks: int  # per GPU
     tier: str  # "hbf", "ssd" or "none"
     preset: str | None = None
-    devices: float = 0  # HBF stacks per GPU, or SSDs per node
-    per_gpu_media: bool = False  # HBF: each GPU queues on its own stacks
-    queue: bool = (
-        True  # model media contention (False reproduces TokenSim/paper timing)
+    devices: float = 0  # per GPU, or per node when shared_pool
+    shared_pool: bool = (
+        False  # one pool for the node's GPUs (SSDs, the paper's HBF tier)
     )
+    queue: bool = True  # media contention among the rank's overlapping I/O
+    batch_io: bool = True  # a request's blocks form one I/O (deep-queue device)
+    as_printed: bool = False  # the paper's convention: rank 0 gets the whole node tier
     device_id: str | None = None  # override the GPU device (paper reproduction)
-    tier_overrides: dict = field(default_factory=dict)  # explicit per-device values
+    tier_overrides: dict = field(default_factory=dict)  # per-device values
 
     @property
     def gpu_device(self) -> str:
         return self.device_id or HBM_DEVICE[self.hbm_stacks]
+
+    @property
+    def rank_devices(self) -> float:
+        """Devices whose capacity and bandwidth the simulated rank sees."""
+        if self.shared_pool and not self.as_printed:
+            return self.devices / GPUS
+        return self.devices
 
 
 def _name(hbm: int, tier: str, devices: float) -> str:
@@ -60,7 +76,6 @@ def hbf(hbm: int, stacks_per_gpu: float, preset="hbfsim_mbzuai", **overrides) ->
         tier="hbf",
         preset=preset,
         devices=stacks_per_gpu,
-        per_gpu_media=True,
         tier_overrides=overrides,
     )
 
@@ -72,6 +87,7 @@ def ssd(hbm: int, drives_per_node: int, preset="kioxia_cm7v", **overrides) -> Sy
         tier="ssd",
         preset=preset,
         devices=drives_per_node,
+        shared_pool=True,
         tier_overrides=overrides,
     )
 
@@ -88,10 +104,14 @@ DEFAULT = {
     )
 }
 
-# The paper's own configurations (HBF Sucks? Table 3(c)), reproduced as
-# printed: HBF-2/B200 is 96 GB HBM3e at 4.0 TB/s per GPU with a 24 TB, 1.2
-# TB/s HBF tier shared by the node; each TP rank sees the tier's full
-# bandwidth and no media queue, as in the paper's TokenSim configuration.
+# Stronger SSD pools (16 drives per node, the paper's largest SSD48 tier) to
+# check that an HBF win is not just a win over too few SSDs.
+STRONG_SSD = {s.name: s for s in (ssd(8, 16), ssd(4, 16))}
+
+# The paper's own configurations (HBF Sucks? Table 3(c)) as printed: HBF-2 on
+# B200 is 96 GB HBM3e at 4.0 TB/s per GPU with a 24 TB, 1.2 TB/s HBF tier
+# shared by the node, against 4 CM7-V SSDs (12 TB). Rank 0 sees the whole
+# tier, every block pays its own I/O latency, and there is no media queue.
 PAPER = {
     "paper-SSD12": System(
         name="paper-SSD12",
@@ -99,7 +119,10 @@ PAPER = {
         tier="ssd",
         preset="kioxia_cm7v",
         devices=4,
+        shared_pool=True,
         queue=False,
+        batch_io=False,
+        as_printed=True,
     ),
     "paper-HBF2": System(
         name="paper-HBF2",
@@ -107,10 +130,22 @@ PAPER = {
         tier="hbf",
         preset="hbf_sucks",
         devices=48,  # 48 stacks of 0.5 TB = 24 TB, 48 x 25 GB/s = 1.2 TB/s
+        shared_pool=True,
         queue=False,
+        batch_io=False,
+        as_printed=True,
         device_id="b200_sxm_hbf2",  # 96 GiB at 4.0 TB/s, as b200_sxm_4hbm
     ),
 }
+
+# The same two systems with each fix applied in turn: rank 0 sees its 1/8
+# share of the tier ("-rank"), then also batched I/O ("-rank-batch").
+PAPER_FIXED = {}
+for _base in PAPER.values():
+    _rank = replace(_base, name=f"{_base.name}-rank", as_printed=False, queue=True)
+    PAPER_FIXED[_rank.name] = _rank
+    _batch = replace(_rank, name=f"{_base.name}-rank-batch", batch_io=True)
+    PAPER_FIXED[_batch.name] = _batch
 
 
 def kv_transfer_config(system: System, policy: dict) -> dict:
@@ -129,17 +164,10 @@ def kv_transfer_config(system: System, policy: dict) -> dict:
         "transfer_overlap": False,
     }
     if system.tier != "none":
-        options = {"preset": system.preset, "stacks": system.devices}
+        options = {"preset": system.preset, "stacks": system.rank_devices}
         options.update(copy.deepcopy(system.tier_overrides))
-        if system.tier == "hbf" and system.per_gpu_media:
-            # The backend is one GPU's stacks; the tier pools all GPUs' stacks.
-            extra["media_queue"] = "per_rank" if system.queue else "none"
-            if system.queue:
-                extra["media_channels"] = GPUS
-            else:
-                options["stacks"] = system.devices * GPUS
-        else:
-            extra["media_queue"] = "shared" if system.queue else "none"
+        extra["media_queue"] = "shared" if system.queue else "none"
+        extra["batch_io"] = system.batch_io
         extra["offload"] = {
             "backend": "tokensim_hbf:HBFBackend",
             "name": system.tier,

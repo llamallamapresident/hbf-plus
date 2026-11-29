@@ -7,6 +7,14 @@ It runs on a CPU without requiring the simulated accelerators or model weights.
 
 The project paper is [TokenSim: Enabling Hardware and Software Exploration for Large Language Model Inference Systems](https://arxiv.org/abs/2503.08415).
 
+> **This fork (branch `hbf-plus`)** extends TokenSim's `hbf` branch for High-Bandwidth Flash studies.
+> It adds swappable flash eviction (LRU, FIFO, LFU, MRU, FILO, ARC, S3-FIFO), admission (second-hit, DWPD write budget),
+> write policies (write-through, write-back on GPU eviction, async saves), media contention, HBF device presets with a
+> min(array, link, power) bandwidth bound, model weights held in HBF, and DeepSeek EPLB expert placement.
+> With default options it reproduces upstream TokenSim exactly.
+> See [docs/hbf-plus.md](docs/hbf-plus.md), [experiments/README.md](experiments/README.md) and
+> [references/README.md](references/README.md) for where every idea and number comes from.
+
 ## Features
 
 - TokenSim supports static, dynamic and paged-attention batching.

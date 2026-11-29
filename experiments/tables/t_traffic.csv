@@ -1,0 +1,5 @@
+trace,paper W/R,paper HBF-2 W/R,4H+4F W/R,4H+4F WB+reuse W/R,GPU prefix hit %,paper prefix hit %
+traceA,2.14,n/a,n/a,n/a,n/a,38.2
+traceB,4.90,n/a,n/a,n/a,n/a,52.5
+coder,1.14,n/a,n/a,n/a,n/a,45.6
+thinking,2.20,n/a,n/a,n/a,n/a,44.1

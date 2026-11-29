@@ -73,6 +73,10 @@ def prepare(cell: dict) -> list[str]:
     (out / "kv_transfer.json").write_text(json.dumps(kv, indent=1))
     meta = {k: v for k, v in cell.items() if k != "system"}
     meta["system"] = cell["system"].name
+    # TokenSim simulates the TP group through rank 0 (systems.py): node-level
+    # write volume is GPUS x the rank's, and an as-printed tier is node-wide.
+    meta["gpus"] = 8
+    meta["as_printed"] = cell["system"].as_printed
     (out / "cell.json").write_text(json.dumps(meta, indent=1, default=str))
     trace = ROOT / f"dataset/windows/{cell['trace']}_w{cell['window']}.jsonl"
     if cell.get("full_trace"):

@@ -101,13 +101,18 @@ def row_for(cell_dir: Path) -> dict | None:
     profile = flash_profile(result)
     media = profile.get("profile", profile)
     if metrics:
-        written = metrics["write_bytes"]
-        read = metrics["read_bytes"]
+        # Only TP rank 0 runs the connector (systems.py), so every GPU wrote
+        # what rank 0 wrote: node volume = GPUs x rank volume. A rank-scoped
+        # tier holds 1/GPUs of the node's flash; an as-printed tier is the
+        # node's whole tier already.
+        gpus = cell.get("gpus", 1)
+        written = metrics["write_bytes"] * gpus
+        read = metrics["read_bytes"] * gpus
         capacity = (
             profile.get("capacity_blocks", 0)
             * result["kv_cache_bytes_per_token_per_rank"]
             * 16
-        )
+        ) * (1 if cell.get("as_printed") else gpus)
         wa = media.get("write_amplification") or 1.0
         per_day = written * wa / duration * 86_400 if duration else 0.0
         pe = media.get("pe_cycles")
@@ -121,7 +126,9 @@ def row_for(cell_dir: Path) -> dict | None:
             energy_j += read * 8 * media["read_energy_pj_per_bit"] * 1e-12
         if media.get("write_energy_pj_per_bit"):
             energy_j += written * wa * 8 * media["write_energy_pj_per_bit"] * 1e-12
-        devices = stacks * channels
+        # Devices in the node: the rank's share times the GPUs, or the whole
+        # as-printed tier.
+        devices = stacks * channels * (1 if cell.get("as_printed") else gpus)
         row.update(
             {
                 "flash_kind": media.get("kind", "ssd"),

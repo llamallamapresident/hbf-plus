@@ -83,6 +83,8 @@ class MooncakeConfig:
     # With media_queue="per_rank" the backend describes ONE channel's devices
     # (for example one GPU's HBF stacks); the tier holds media_channels of them.
     media_channels: int = 1
+    # Price each store call's blocks as one batched I/O (see OffloadTier.batch).
+    batch_io: bool = False
     write_policy: str = "write_through"
     write_back_min_hits: int = 0
     save_async: bool = False
@@ -167,6 +169,8 @@ class MooncakeConfig:
             _finite_number(self.write_budget_dwpd, "write_budget_dwpd", positive=True)
         if not isinstance(self.save_async, bool):
             raise ConfigurationError("save_async must be a boolean")
+        if not isinstance(self.batch_io, bool):
+            raise ConfigurationError("batch_io must be a boolean")
         if self.save_policy not in SUPPORTED_SAVE_POLICIES:
             raise ConfigurationError(
                 "unsupported Mooncake save_policy "

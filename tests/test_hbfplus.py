@@ -190,6 +190,39 @@ class StoreIntegrationTest(unittest.TestCase):
         self.assertAlmostEqual(self.metrics(per_rank)["queue_wait_seconds"], 0.0)
 
 
+class BatchIOTest(unittest.TestCase):
+    def test_batch_pays_fixed_latency_once(self):
+        # Four 64 B blocks at 64 B/s with 1 s fixed write latency:
+        # one at a time 4 x (1 + 1) = 8 s; batched 1 + 4 = 5 s.
+        def build(batch):
+            config = parse_mooncake_config(
+                {
+                    "memory_capacity_blocks": 1,
+                    "batch_io": batch,
+                    "offload": {
+                        "backend": "tokensim_hbf:HBFBackend",
+                        "name": "hbf",
+                        "config": {
+                            "capacity_bytes": 64 * 64,
+                            "seq_read_bandwidth_bytes_per_s": 64,
+                            "seq_write_bandwidth_bytes_per_s": 64,
+                            "random_4k_read_bandwidth_bytes_per_s": 64,
+                            "random_4k_write_bandwidth_bytes_per_s": 64,
+                            "read_latency_us": 1e6,
+                            "write_latency_us": 1e6,
+                        },
+                    },
+                }
+            )
+            return MooncakeStore(config, block_bytes=64)
+
+        for batch, expected in ((False, 8.0), (True, 5.0)):
+            s = build(batch)
+            timing = s.put_with_timing([key(n) for n in "abcd"], now=0.0)
+            with self.subTest(batch=batch):
+                self.assertAlmostEqual(timing.blocking_latency, expected)
+
+
 class PresetTest(unittest.TestCase):
     def test_mbzuai_stack_and_scaling(self):
         from tokensim_hbf.backend import HBFBackend

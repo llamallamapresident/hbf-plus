@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 
@@ -84,6 +85,41 @@ class OffloadTier:
             else None
         )
         self._busy_until: dict[tuple[str, object], float] = {}
+        # hbf-plus batch_io: bytes already priced in the current batch per
+        # direction, or None outside a batch.
+        self._batch: dict[str, int] | None = None
+
+    @contextmanager
+    def batch(self):
+        """Price the operations inside as one I/O per direction (``batch_io``).
+
+        Each operation pays the marginal cost along one batched request, so a
+        batch of n blocks costs the backend's estimate for n blocks: one fixed
+        latency plus the bytes at the batch's effective bandwidth. This models
+        a deep-queue device (NVMe, or HBF's many outstanding page commands)
+        serving a request's blocks together. Without ``batch_io`` every block
+        pays the full fixed latency in turn, TokenSim's original behavior.
+        """
+        if not self.config.batch_io or self._batch is not None:
+            yield
+            return
+        self._batch = {}
+        try:
+            yield
+        finally:
+            self._batch = None
+
+    def _service(self, operation: str, nbytes: int, *, commit: bool = True) -> float:
+        if self._batch is None or nbytes <= 0:
+            return self._latency(operation, nbytes)
+        before = self._batch.get(operation, 0)
+        after = before + nbytes
+        cost = self._latency(operation, after) - (
+            self._latency(operation, before) if before else 0.0
+        )
+        if commit:
+            self._batch[operation] = after
+        return max(0.0, cost)
 
     def contains(self, key: str) -> bool:
         return key in self._blocks
@@ -94,7 +130,9 @@ class OffloadTier:
         if key in self._blocks:
             self.policy.access(key)
             self._reads[key] = self._reads.get(key, 0) + 1
-        latency, wait = self._queued("read", self._read_latency(bytes_), now, channel)
+        latency, wait = self._queued(
+            "read", self._service("read", bytes_), now, channel
+        )
         return OffloadOperation(
             tier=self.tier,
             blocks=blocks,
@@ -125,7 +163,7 @@ class OffloadTier:
         bytes_ = blocks * self.block_bytes
         # Price the write before touching residents: a bad estimate must fail
         # without evicting anything.
-        service = self._write_latency(bytes_)
+        service = self._service("write", bytes_, commit=False)
         extra = blocks - self._blocks.get(key, 0)
         available = self.capacity_blocks - self.used_blocks
         evicted: list[str] = []
@@ -145,6 +183,8 @@ class OffloadTier:
         if extra > available:
             return self._refused(key, "capacity", evicted, unread)
         start = now if issue_at is None else issue_at
+        if self._batch is not None:
+            self._service("write", bytes_)  # commit this block to the batch
         latency, wait = self._queued("write", service, start, channel)
         rewrite = key in self._blocks
         self._remove_existing(key, from_policy=not rewrite)
@@ -231,6 +271,7 @@ class OffloadTier:
             "write_budget_dwpd": self.config.write_budget_dwpd,
             "media_queue": self.config.media_queue,
             "media_channels": self.channels,
+            "batch_io": self.config.batch_io,
         }
         return profile
 

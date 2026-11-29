@@ -141,6 +141,17 @@ class MooncakeStore:
             return 0.0
         stats = self.stats if stats is None else stats
         stats.get_count += 1
+        with self._offload_batch():
+            return self._get(
+                keys, now=now, initial_delay=initial_delay, stats=stats, channel=channel
+            )
+
+    def _offload_batch(self):
+        from contextlib import nullcontext
+
+        return self.offload.batch() if self.offload is not None else nullcontext()
+
+    def _get(self, keys, *, now, initial_delay, stats, channel):
         latency = 0.0
         objects = []
         for key in keys:
@@ -228,6 +239,18 @@ class MooncakeStore:
                         self._touch(self.objects[key])
                 stats.admission_count += len(fresh)
                 return timing
+        with self._offload_batch():
+            return self._put_keys(
+                keys,
+                blocks,
+                timing,
+                now=now,
+                initial_delay=initial_delay,
+                stats=stats,
+                channel=channel,
+            )
+
+    def _put_keys(self, keys, blocks, timing, *, now, initial_delay, stats, channel):
         for key in keys[:blocks]:
             key_timing = self._put_one(
                 key,

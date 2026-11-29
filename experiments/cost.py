@@ -1,0 +1,76 @@
+"""Cost per token at a sustained load, and the HBF price that breaks even.
+
+Every price carries its source and date. Memory and flash are amortized over
+five years, or over the flash's wear-out life when that is shorter.
+
+* GPU time: AWS p6-b200.48xlarge (8 x B200) on demand in us-east-1,
+  $113.9328 per hour, AWS Pricing API, effective 2026-11-01, so $14.2416 per
+  GPU-hour. The rental price already includes the GPU's 8 HBM3e stacks.
+* HBM3e: $12.40 per GB, the middle of $12.00-12.80 per GB that Capital &
+  Compute derives from DigiTimes contract prices (July 2026).
+* Enterprise TLC SSD: $22,600 for a 30 TB drive, so $0.753 per GB (VDURA Flash
+  Volatility Index, August 2026, via StorageReview).
+* HBF: no part is on sale. Sandisk states about one-eighth of HBM's cost per
+  bit, so $1.55 per GB is the central value; the sweep runs $0.25-5.00 per GB.
+"""
+
+from __future__ import annotations
+
+GPU_HOUR_USD = 113.9328 / 8
+HBM3E_USD_PER_GB = 12.40
+SSD_USD_PER_GB = 22_600 / 30_000
+HBF_CENTRAL_USD_PER_GB = HBM3E_USD_PER_GB / 8
+HBF_PRICE_SWEEP = (0.25, 0.5, 1.0, 1.55, 2.0, 3.0, 5.0)
+AMORTIZE_YEARS = 5.0
+HOURS_PER_YEAR = 8_760.0
+GPUS = 8
+HBM_STACK_GB = 24 * 2**30 / 1e9  # 24 GiB per HBM3e stack
+HBF_STACK_GB = 512 * 2**30 / 1e9  # 512 GiB per HBF stack (HBFSim MBZUAI)
+SSD_DRIVE_GB = 3.2e3  # KIOXIA CM7-V 3.2 TB
+
+
+def node_usd_per_hour(
+    hbm_stacks: int,
+    hbf_stacks_per_gpu: float,
+    ssd_drives: int,
+    hbf_usd_per_gb: float,
+    flash_life_years: float = float("inf"),
+) -> float:
+    """Hourly cost of one 8-GPU node.
+
+    Starts from the rental price (8 HBM stacks included), credits the HBM
+    stacks a package gives up, and adds the flash tier's purchase price
+    spread over its useful life.
+    """
+    life = min(AMORTIZE_YEARS, flash_life_years) * HOURS_PER_YEAR
+    removed_hbm = (8 - hbm_stacks) * HBM_STACK_GB * HBM3E_USD_PER_GB
+    hbf = hbf_stacks_per_gpu * HBF_STACK_GB * hbf_usd_per_gb
+    per_gpu = (
+        GPU_HOUR_USD - removed_hbm / (AMORTIZE_YEARS * HOURS_PER_YEAR) + hbf / life
+    )
+    ssd = ssd_drives * SSD_DRIVE_GB * SSD_USD_PER_GB / life
+    return GPUS * per_gpu + ssd
+
+
+def usd_per_million_tokens(
+    node_usd_per_hour_value: float, tokens_per_s: float
+) -> float:
+    return node_usd_per_hour_value / (tokens_per_s * 3600) * 1e6
+
+
+def break_even_hbf_price(
+    capacity_ratio: float,
+    hbm_stacks: int,
+    hbf_stacks_per_gpu: float,
+    baseline_ssd_drives: int = 4,
+) -> float:
+    """HBF price per GB at which an HBF node costs the same per token as the
+    8H+SSD baseline, given the HBF node's sustained throughput over the
+    baseline's (``capacity_ratio``). Negative means no price breaks even."""
+    baseline = node_usd_per_hour(8, 0, baseline_ssd_drives, 0.0)
+    target = baseline * capacity_ratio  # the HBF node may cost this much per hour
+    fixed = node_usd_per_hour(hbm_stacks, hbf_stacks_per_gpu, 0, 0.0)
+    per_dollar = (
+        GPUS * hbf_stacks_per_gpu * HBF_STACK_GB / (AMORTIZE_YEARS * HOURS_PER_YEAR)
+    )
+    return (target - fixed) / per_dollar if per_dollar else float("nan")
