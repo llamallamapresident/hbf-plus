@@ -20,6 +20,8 @@ class WorkerConfig:
     rank_info: ParallelRankInfo | None = None
     device_index: int | None = None
     operator_backend: str | None = None
+    # hbf-plus: weights held in HBF (TokenSim/hbfplus/weights.py)
+    hbf_weights: dict | None = None
 
 
 @dataclass(config=ConfigDict(extra="forbid"))
@@ -32,6 +34,8 @@ class WorkerGroupConfig:
     device_indices: list[int] | None = None
     # Which operator-data backend (e.g. trtllm, vllm, analytical) to use.
     operator_backend: str | None = None
+    # hbf-plus: weights held in HBF (TokenSim/hbfplus/weights.py)
+    hbf_weights: dict | None = None
 
     def __post_init__(self):
         integer(self.num_workers, "worker group num_workers", minimum=1)
@@ -69,6 +73,7 @@ class WorkerGroupConfig:
                     else None
                 ),
                 operator_backend=self.operator_backend,
+                hbf_weights=self.hbf_weights,
             )
             for index in range(self.num_workers)
         ]

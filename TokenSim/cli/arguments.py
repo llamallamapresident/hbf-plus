@@ -234,9 +234,15 @@ def build_parser():
     )
     parser.add_argument(
         "--expert_placement_strategy",
-        choices=["linear", "round_robin"],
+        choices=["linear", "round_robin", "eplb"],
         default=None,
-        help="Expert-to-rank assignment: contiguous blocks or round-robin.",
+        help="Expert-to-rank assignment: contiguous blocks, round-robin, or DeepSeek EPLB.",
+    )
+    parser.add_argument(
+        "--eplb_redundant_experts",
+        type=int,
+        default=None,
+        help="Spare expert slots per EP group for --expert_placement_strategy eplb.",
     )
     parser.add_argument(
         "--all2all_backend",
@@ -251,9 +257,15 @@ def build_parser():
     )
     parser.add_argument(
         "--moe_routing_distribution",
-        choices=["uniform", "skew", "hot", "burst"],
+        choices=["uniform", "skew", "hot", "burst", "zipf"],
         default=None,
         help="Synthetic expert routing when requests carry no expert histograms.",
+    )
+    parser.add_argument(
+        "--moe_zipf_s",
+        type=float,
+        default=None,
+        help="Zipf exponent for --moe_routing_distribution zipf (0 is uniform).",
     )
     parser.add_argument(
         "--moe_hot_experts",

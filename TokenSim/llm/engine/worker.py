@@ -103,6 +103,12 @@ class LLMWorker(Worker):
             raise ConfigurationError(
                 "hybrid KV allocation requires a finite prefill token budget"
             )
+        # hbf-plus: weights held in HBF free HBM for KV (TokenSim/hbfplus/weights.py)
+        from TokenSim.hbfplus.weights import HBFWeightPlacement
+
+        self.hbf_weight_placement = HBFWeightPlacement.from_value(
+            getattr(worker_config, "hbf_weights", None)
+        )
         self.cache_config = CacheConfig(
             self.block_size,
             self.device,
@@ -122,7 +128,9 @@ class LLMWorker(Worker):
             ),
             attention_backend=config.attention_backend,
             speculative_tokens=self.mtp_num_speculative_tokens,
+            hbf_weights=self.hbf_weight_placement,
         )
+        self.hbf_offloaded_weights = self.cache_config.hbf_offloaded_weights
         self.preempted_cnt = 0
         self.pending_connector_metadata: KVConnectorMetadata | None = None
 
@@ -181,6 +189,21 @@ class LLMWorker(Worker):
             ),
             max_num_seqs=config.max_num_seqs,
         )
+        if self.hbf_weight_placement is not None:
+            from TokenSim.hbfplus.weights import HBFWeightStreamingBackend
+
+            self.latency_backend = HBFWeightStreamingBackend(
+                self.latency_backend,
+                device=self.device,
+                model=self.model_spec,
+                placement=self.hbf_weight_placement,
+                offloaded=self.hbf_offloaded_weights,
+                moe_token_multiplier=(
+                    self.parallel_config.expert_parallel_replicas_per_group
+                    if self.parallel_config.enable_expert_parallel
+                    else 1
+                ),
+            )
         self.owned_expert_ids = (
             self.expert_placement.experts_for_rank(self.rank_info)
             if self.expert_placement is not None

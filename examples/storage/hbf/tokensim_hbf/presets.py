@@ -1,0 +1,186 @@
+"""Named per-device media presets for the storage plugin (hbf-plus).
+
+Each preset describes ONE device (one HBF stack, one SSD, one CXL expander).
+A configuration picks a preset and a device count (``stacks``); capacity and
+bandwidth scale with the count, latency and per-bit energy do not. Explicit
+keys in the configuration override preset values.
+
+Units: bytes, bytes per second, microseconds, picojoules per bit, watts.
+GB = 1e9 bytes and GiB = 2**30 bytes; capacities follow each source's unit.
+
+Bandwidth per device is the smallest of three bounds, as HBF studies define
+it (HBF Sucks? Eq. 2, the OCP spec's link grades, HBFSim's thermal model):
+the NAND array rate (``seq_*_bandwidth_bytes_per_s`` here), the package link
+(``link_bandwidth_bytes_per_s``) and the power budget (``power_budget_w``
+with the per-bit energies). The backend takes the minimum; a run's offload
+profile records which bound binds.
+"""
+
+OCP_GRADE2_LINK = 1.536e12  # bytes/s per stack, OCP HBF v0.7.0 speed grade 2
+
+GIB = 1 << 30
+GB = 10**9
+TB = 10**12
+
+PRESETS = {
+    # Default device. HBFSim (MBZUAI) "2hbm-6hbf" system, OCP HBF v0.7.0 grade 2.
+    # https://github.com/FlashLabAE/HBFSim/blob/8ab183c/configs/systems/2hbm-6hbf.cfg
+    # (arXiv 2610.23503). Per stack: 16 channels x 1 die x 16 planes x 2048
+    # blocks x 256 pages x 4 KiB = 512 GiB; tR 4 us, tPROG 75 us.
+    # Array rates: 256 planes x 4 KiB / 4 us = 262 GB/s read (HBFSim simulates
+    # 261.6 GB/s), 256 x 4 KiB / 75 us = 14.0 GB/s program (HBFSim 14.0 GB/s).
+    # Thermal: (85 C throttle - 45 C ambient) / 2.0 C/W = 20 W per stack;
+    # 2 W static, 8 pJ/bit read, 150 pJ/bit program. HBFSim fixes no P/E
+    # rating; 100K (SLC) is the value most HBF papers assume (char-hbf
+    # arXiv 2609.39131, FLINT arXiv 2608.25062, and others).
+    "hbfsim_mbzuai": {
+        "kind": "hbf",
+        "capacity_bytes": 512 * GIB,
+        "seq_read_bandwidth_bytes_per_s": 262 * GB,
+        "seq_write_bandwidth_bytes_per_s": 14 * GB,
+        "random_4k_read_bandwidth_bytes_per_s": 262 * GB,
+        "random_4k_write_bandwidth_bytes_per_s": 14 * GB,
+        "link_bandwidth_bytes_per_s": OCP_GRADE2_LINK,
+        "read_latency_us": 4.0,
+        "write_latency_us": 75.0,
+        "pe_cycles": 100_000,
+        "read_energy_pj_per_bit": 8.0,
+        "write_energy_pj_per_bit": 150.0,
+        "idle_power_w": 2.0,
+        "power_budget_w": 20.0,
+        "source": "HBFSim (MBZUAI) 2hbm-6hbf, github.com/FlashLabAE/HBFSim@8ab183c, arXiv 2610.23503",
+    },
+    # The field's consensus stack: the same geometry with 64 planes per die so
+    # 4 us reads deliver about 1 TB/s, the per-stack rate H3, FLINT, SPLASH
+    # and char-hbf assume (often set equal to an HBM3e stack). 16 GB/s writes
+    # and an 80 W envelope follow the old project's survey of 25 HBF papers.
+    "consensus_1tbps": {
+        "kind": "hbf",
+        "capacity_bytes": 512 * GIB,
+        "seq_read_bandwidth_bytes_per_s": 1 * TB,
+        "seq_write_bandwidth_bytes_per_s": 16 * GB,
+        "random_4k_read_bandwidth_bytes_per_s": 1 * TB,
+        "random_4k_write_bandwidth_bytes_per_s": 16 * GB,
+        "link_bandwidth_bytes_per_s": OCP_GRADE2_LINK,
+        "read_latency_us": 4.0,
+        "write_latency_us": 75.0,
+        "pe_cycles": 100_000,
+        "read_energy_pj_per_bit": 8.0,
+        "write_energy_pj_per_bit": 150.0,
+        "idle_power_w": 2.0,
+        "power_budget_w": 80.0,
+        "source": "consensus of HBF papers: 1 TB/s per stack (H3, FLINT 2608.25062, SPLASH 2609.23816, char-hbf 2609.39131)",
+    },
+    # "Characterizing High Bandwidth Flash for LLM Serving", arXiv 2609.39131,
+    # Table 1: 375 GB per stack, 1,000 GB/s read with 20 us startup, 8 GB/s
+    # write with 250 us startup (SSD-derived), 6.8 pJ/bit, SLC 100K P/E.
+    "char_hbf": {
+        "kind": "hbf",
+        "capacity_bytes": 375 * GB,
+        "seq_read_bandwidth_bytes_per_s": 1000 * GB,
+        "seq_write_bandwidth_bytes_per_s": 8 * GB,
+        "random_4k_read_bandwidth_bytes_per_s": 1000 * GB,
+        "random_4k_write_bandwidth_bytes_per_s": 8 * GB,
+        "read_latency_us": 20.0,
+        "write_latency_us": 250.0,
+        "pe_cycles": 100_000,
+        "read_energy_pj_per_bit": 6.8,
+        "write_energy_pj_per_bit": 150.0,
+        "idle_power_w": 2.0,
+        "power_budget_w": None,
+        "source": "char-hbf, arXiv 2609.39131 Table 1",
+    },
+    # "HBF Sucks?", arXiv 2608.11668, Table 3(c) and Section 4: the HBF-2/B200
+    # tier is 24 TB at 1.2 TB/s for 8 GPUs (48 stacks of 0.5 TB, so 25 GB/s
+    # per stack, read = write), 12 us / 120 us media latency, TLC with a
+    # five-year budget of 21.7 TB/day on 12 TB (about 3,300 P/E), and a
+    # 3D-ICE thermal limit of 202.27 GB/s at 53.72 W per stack (33.2 pJ/bit).
+    "hbf_sucks": {
+        "kind": "hbf",
+        "capacity_bytes": 512 * GIB,
+        "seq_read_bandwidth_bytes_per_s": 25 * GB,
+        "seq_write_bandwidth_bytes_per_s": 25 * GB,
+        "random_4k_read_bandwidth_bytes_per_s": 25 * GB,
+        "random_4k_write_bandwidth_bytes_per_s": 25 * GB,
+        "read_latency_us": 12.0,
+        "write_latency_us": 120.0,
+        "pe_cycles": 3_300,
+        "read_energy_pj_per_bit": 33.2,
+        "write_energy_pj_per_bit": 33.2,
+        "idle_power_w": 0.0,
+        "power_budget_w": 53.72,
+        "source": "HBF Sucks?, arXiv 2608.11668 Table 3(c), Sections 4.4 and 8",
+    },
+    # KIOXIA CM7-V 3.2 TB (the SSD HBF Sucks? names): 14.0 / 6.75 GB/s
+    # sequential, 3 DWPD; 3 TB modeled usable per drive as in the paper.
+    # Latency: TokenSim's SSD defaults (100 us read, 200 us write).
+    "kioxia_cm7v": {
+        "kind": "ssd",
+        "capacity_bytes": 3 * TB,
+        "seq_read_bandwidth_bytes_per_s": 14 * GB,
+        "seq_write_bandwidth_bytes_per_s": 6.75 * GB,
+        "read_latency_us": 100.0,
+        "write_latency_us": 200.0,
+        "random_4k_read_bandwidth_bytes_per_s": 11 * GB,
+        "random_4k_write_bandwidth_bytes_per_s": 2.4 * GB,
+        "dwpd_rating": 3.0,
+        "read_energy_pj_per_bit": None,
+        "write_energy_pj_per_bit": None,
+        "idle_power_w": None,
+        "power_budget_w": None,
+        "source": "KIOXIA CM7-V datasheet (2024), as cited by HBF Sucks? Section 4.2",
+    },
+    # Micron 9550 MAX: 14 / 10 GB/s, 60 / 15 us typical, 3 DWPD (StorageReview).
+    "micron_9550": {
+        "kind": "ssd",
+        "capacity_bytes": 6.4 * TB,
+        "seq_read_bandwidth_bytes_per_s": 14 * GB,
+        "seq_write_bandwidth_bytes_per_s": 10 * GB,
+        "read_latency_us": 60.0,
+        "write_latency_us": 15.0,
+        "dwpd_rating": 3.0,
+        "read_energy_pj_per_bit": None,
+        "write_energy_pj_per_bit": None,
+        "idle_power_w": None,
+        "power_budget_w": None,
+        "source": "Micron 9550 MAX product brief and StorageReview review",
+    },
+    # A DDR5 CXL memory expander, Liu et al. arXiv 2409.14317 Table 1:
+    # 239 ns idle latency, 52 GB/s. DRAM has no practical wear limit.
+    "cxl_dram": {
+        "kind": "cxl",
+        "capacity_bytes": 256 * GIB,
+        "seq_read_bandwidth_bytes_per_s": 52 * GB,
+        "seq_write_bandwidth_bytes_per_s": 52 * GB,
+        "read_latency_us": 0.239,
+        "write_latency_us": 0.239,
+        "read_energy_pj_per_bit": None,
+        "write_energy_pj_per_bit": None,
+        "idle_power_w": None,
+        "power_budget_w": None,
+        "source": "Dissecting CXL Memory Performance at Scale, arXiv 2409.14317 Table 1",
+    },
+}
+
+# Keys that scale with the device count.
+SCALED_KEYS = (
+    "capacity_bytes",
+    "link_bandwidth_bytes_per_s",
+    "seq_read_bandwidth_bytes_per_s",
+    "seq_write_bandwidth_bytes_per_s",
+    "random_4k_read_bandwidth_bytes_per_s",
+    "random_4k_write_bandwidth_bytes_per_s",
+)
+
+
+def expand_preset(name: str, stacks: float) -> dict:
+    """Return the preset's values for ``stacks`` devices."""
+    if name not in PRESETS:
+        raise ValueError(
+            f"unknown media preset {name!r}; expected one of {sorted(PRESETS)}"
+        )
+    values = dict(PRESETS[name])
+    for key in SCALED_KEYS:
+        if values.get(key) is not None:
+            values[key] = values[key] * stacks
+    return values

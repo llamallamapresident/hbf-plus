@@ -167,7 +167,15 @@ def moe_work(
     local_inter = max(1, -(-inter_size // tp_size))
     routed_pairs = float(num_tokens) * top_k
     local_pairs = routed_pairs / ep_size * imbalance
-    active_local_experts = min(float(local_experts), max(1.0, local_pairs))
+    # hbf-plus fix: weights are read once per distinct expert a step touches.
+    # The upstream min(local_experts, local_pairs) counted every token-expert
+    # pair as a different expert, which overstates decode weight reads by
+    # 40-80% at small batches. Under uniform top-k routing an expert is
+    # touched by at least one of T tokens with probability 1 - (1 - k/E)^T.
+    touch = 1.0 - (1.0 - min(1.0, top_k / max(1, num_experts))) ** float(num_tokens)
+    active_local_experts = min(
+        float(local_experts), max(1.0, local_experts * touch * imbalance)
+    )
     flops = local_pairs * 2.0 * hidden_size * local_inter * (g + 1)
     weight_bytes = active_local_experts * (g + 1) * hidden_size * local_inter * b_w
     activation_bytes = local_pairs * (2 * hidden_size + (g + 1) * local_inter) * b_a

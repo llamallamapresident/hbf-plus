@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections import OrderedDict
 from dataclasses import dataclass
 
 from TokenSim.mooncake.config import MooncakeConfig
@@ -8,6 +7,7 @@ from TokenSim.mooncake.metrics import MooncakeStats
 from TokenSim.mooncake.pool_key import PoolKey
 from TokenSim.mooncake.ssd import OffloadTier
 from TokenSim.errors import SimulationStateError
+from TokenSim.hbfplus.eviction import make_eviction_policy
 
 
 @dataclass
@@ -22,6 +22,9 @@ class StoreObject:
     last_access: int = 0
     ready_at: float = 0.0
     in_use_until: float = 0.0
+    # hbf-plus: the offload tier refused this object (admission or budget), so
+    # leaving host memory drops it instead of offering it to flash again.
+    offload_refused: bool = False
 
 
 @dataclass
@@ -55,7 +58,16 @@ class MooncakeStore:
             self.memory_capacity_bytes = config.global_segment_size
         self.memory_used_bytes = 0
         self.objects: dict[str, StoreObject] = {}
-        self.memory_lru: OrderedDict[str, None] = OrderedDict()
+        # hbf-plus: the host-memory tier's order comes from a swappable policy
+        # (TokenSim/hbfplus/eviction.py); "lru" is the original behavior.
+        self.memory_policy = (
+            None
+            if config.eviction_policy == "none"
+            else make_eviction_policy(
+                config.eviction_policy,
+                max(1, self.memory_capacity_bytes // self.block_bytes),
+            )
+        )
         self.stats = MooncakeStats()
         self.offload = (
             OffloadTier(config, self.block_bytes) if config.enable_offload else None
@@ -123,6 +135,7 @@ class MooncakeStore:
         now: float = 0.0,
         initial_delay: float = 0.0,
         stats=None,
+        channel=None,
     ) -> float:
         if not keys:
             return 0.0
@@ -139,7 +152,9 @@ class MooncakeStore:
             objects.append(obj)
             self._touch(obj)
             if self._is_offload_tier(obj.tier) and self.offload is not None:
-                op = self.offload.read(obj.key)
+                op = self.offload.read(
+                    obj.key, now=now + initial_delay + latency, channel=channel
+                )
                 self._record_offload_read(op, stats)
                 latency += op.latency
         for obj in objects:
@@ -155,12 +170,14 @@ class MooncakeStore:
         *,
         now: float = 0.0,
         initial_delay: float = 0.0,
+        channel=None,
     ) -> float:
         return self.put_with_timing(
             keys,
             blocks,
             now=now,
             initial_delay=initial_delay,
+            channel=channel,
         ).blocking_latency
 
     def put_with_timing(
@@ -172,6 +189,7 @@ class MooncakeStore:
         initial_delay: float = 0.0,
         stats=None,
         admission_policy=None,
+        channel=None,
     ) -> StoreWriteTiming:
         stats = self.stats if stats is None else stats
         if (admission_policy or self.config.admission_policy) == "never" or not keys:
@@ -202,9 +220,12 @@ class MooncakeStore:
                         ready_at=now + initial_delay,
                     )
                 self.memory_used_bytes += len(fresh) * self.block_bytes
+                fresh_set = set(fresh)
                 for key in selected:
-                    self.memory_lru.setdefault(key, None)
-                    self._touch(self.objects[key])
+                    if key in fresh_set:
+                        self.memory_policy.insert(key)
+                    else:
+                        self._touch(self.objects[key])
                 stats.admission_count += len(fresh)
                 return timing
         for key in keys[:blocks]:
@@ -213,6 +234,7 @@ class MooncakeStore:
                 now=now,
                 initial_delay=initial_delay + timing.accounting_latency,
                 stats=stats,
+                channel=channel,
             )
             timing += key_timing
         return timing
@@ -220,7 +242,7 @@ class MooncakeStore:
     def eviction_policy_allows_batch(self, blocks: int) -> bool:
         """Whether a bulk write can preserve the configured LRU semantics."""
         return (
-            self.config.eviction_policy == "lru"
+            self.memory_policy is not None
             and blocks * self.block_bytes <= self.memory_capacity_bytes
         )
 
@@ -231,6 +253,7 @@ class MooncakeStore:
         now: float,
         initial_delay: float,
         stats,
+        channel=None,
     ) -> StoreWriteTiming:
         key_string = key.to_string()
         existing = self.objects.get(key_string)
@@ -245,12 +268,21 @@ class MooncakeStore:
             segment=self.config.preferred_segment or "global",
             ready_at=now + initial_delay,
         )
-        has_room, timing = self._ensure_memory_capacity(obj.bytes, now=now, stats=stats)
+        has_room, timing = self._ensure_memory_capacity(
+            obj.bytes, now=now, stats=stats, channel=channel
+        )
         if not has_room:
             if self.config.enable_offload and self.offload is not None:
                 obj.tier = self.offload.tier
-                op = self.offload.write(obj.key, obj.blocks, now=now)
+                op = self.offload.write(
+                    obj.key,
+                    obj.blocks,
+                    now=now,
+                    issue_at=now + initial_delay + timing.accounting_latency,
+                    channel=channel,
+                )
                 if obj.key in op.evicted_keys:
+                    self._record_offload_write(op, stats)
                     stats.admission_rejection_count += 1
                     return timing
                 timing += self._write_timing(
@@ -267,13 +299,21 @@ class MooncakeStore:
             return timing
         self.objects[obj.key] = obj
         self.memory_used_bytes += obj.bytes
-        self.memory_lru[obj.key] = None
+        self.memory_policy.insert(obj.key)
         stats.admission_count += 1
         obj.ready_at += timing.accounting_latency
         if self.config.enable_offload and self.offload is not None:
-            op = self.offload.write(obj.key, obj.blocks, now=now)
+            op = self.offload.write(
+                obj.key,
+                obj.blocks,
+                now=now,
+                issue_at=now + initial_delay + timing.accounting_latency,
+                channel=channel,
+            )
             self._record_offload_write(op, stats)
-            if obj.key not in op.evicted_keys:
+            if obj.key in op.evicted_keys:
+                obj.offload_refused = True
+            else:
                 timing += self._write_timing(
                     obj,
                     op.latency,
@@ -282,39 +322,41 @@ class MooncakeStore:
                 )
         return timing
 
-    def _ensure_memory_capacity(self, bytes_: int, *, now: float, stats):
+    def _ensure_memory_capacity(self, bytes_: int, *, now: float, stats, channel=None):
         timing = StoreWriteTiming()
         if bytes_ > self.memory_capacity_bytes:
             return False, timing
         while self.memory_used_bytes + bytes_ > self.memory_capacity_bytes:
-            if self.config.eviction_policy != "lru" or not self.memory_lru:
+            if self.memory_policy is None or not len(self.memory_policy):
                 return False, timing
-            candidate = next(
-                (
-                    key
-                    for key in self.memory_lru
-                    if max(self.objects[key].ready_at, self.objects[key].in_use_until)
-                    <= now
-                ),
-                None,
-            )
+
+            def evictable(key):
+                obj = self.objects[key]
+                return max(obj.ready_at, obj.in_use_until) <= now
+
+            candidate = self.memory_policy.victim(evictable)
             if candidate is None:
                 return False, timing
-            timing += self._evict_memory(candidate, now=now, stats=stats)
+            timing += self._evict_memory(
+                candidate, now=now, stats=stats, channel=channel
+            )
         return True, timing
 
-    def _evict_memory(self, key, *, now: float, stats):
-        self.memory_lru.pop(key)
+    def _evict_memory(self, key, *, now: float, stats, channel=None):
         obj = self.objects.get(key)
         if obj is None or obj.tier != "memory":
             return StoreWriteTiming()
         self.memory_used_bytes -= obj.bytes
         stats.eviction_count += 1
         if self.config.enable_offload and self.offload is not None:
+            if obj.offload_refused:
+                # The flash tier already declined this object; drop it.
+                self.objects.pop(key, None)
+                return StoreWriteTiming()
             obj.tier = self.offload.tier
             if self.offload.contains(obj.key):
                 return StoreWriteTiming()
-            op = self.offload.write(obj.key, obj.blocks, now=now)
+            op = self.offload.write(obj.key, obj.blocks, now=now, channel=channel)
             self._record_offload_write(op, stats)
             if obj.key not in op.evicted_keys:
                 return self._write_timing(obj, op.latency, now=now, initial_delay=0.0)
@@ -325,8 +367,12 @@ class MooncakeStore:
     def _touch(self, obj: StoreObject) -> None:
         self._access_counter += 1
         obj.last_access = self._access_counter
-        if obj.tier == "memory" and obj.key in self.memory_lru:
-            self.memory_lru.move_to_end(obj.key)
+        if (
+            obj.tier == "memory"
+            and self.memory_policy is not None
+            and obj.key in self.memory_policy
+        ):
+            self.memory_policy.access(obj.key)
 
     def _write_timing(
         self,
@@ -345,13 +391,23 @@ class MooncakeStore:
         )
 
     def _record_offload_read(self, op, stats) -> None:
-        self._backend_stats(stats).record_io("read", op.blocks, op.bytes, op.latency)
+        backend = self._backend_stats(stats)
+        backend.record_io("read", op.blocks, op.bytes, op.latency)
+        backend.queue_wait_seconds += op.queue_wait
         if self.offload.legacy_ssd:
             stats.ssd_read_blocks += op.blocks
             stats.ssd_read_bytes += op.bytes
 
     def _record_offload_write(self, op, stats) -> None:
-        self._backend_stats(stats).record_io("write", op.blocks, op.bytes, op.latency)
+        backend = self._backend_stats(stats)
+        backend.record_io("write", op.blocks, op.bytes, op.latency)
+        if op.rejected_by == "admission":
+            backend.admission_rejected_blocks += 1
+        elif op.rejected_by == "budget":
+            backend.budget_denied_blocks += 1
+        backend.evicted_blocks += len(op.evicted_keys) - (op.rejected_by is not None)
+        backend.evicted_unread_blocks += op.evicted_unread
+        backend.queue_wait_seconds += op.queue_wait
         if self.offload.legacy_ssd:
             stats.ssd_write_blocks += op.blocks
             stats.ssd_write_bytes += op.bytes

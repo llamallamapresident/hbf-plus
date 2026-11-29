@@ -254,6 +254,10 @@ class LLMPagedAttnScheduler(PagedSchedulingMixin, PagedTokenBudgetMixin, LLMSche
         set_releaser = getattr(self.connector, "set_block_releaser", None)
         if set_releaser is not None:
             set_releaser(self._release_delayed_blocks)
+        # hbf-plus: write_back connectors watch GPU prefix-cache evictions.
+        attach = getattr(self.connector, "attach_kv_cache_manager", None)
+        if attach is not None:
+            attach(self.block_manager.kv_cache_manager)
 
     def add_requests(self, requests):
         limit = self.max_model_len

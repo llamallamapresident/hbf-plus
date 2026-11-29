@@ -84,6 +84,8 @@ def build_expert_placement(
             strategy=parallel_config.expert_placement_strategy,
             num_experts=num_experts,
             ep_rank_count=ep_rank_count,
+            routing=moe_config.routing,
+            redundant_experts=getattr(parallel_config, "eplb_redundant_experts", 0),
         ),
         pp_stage_to_moe_layers=_assign_moe_layers(
             moe_config=moe_config,
@@ -98,6 +100,8 @@ def _assign_experts(
     strategy: str,
     num_experts: int,
     ep_rank_count: int,
+    routing=None,
+    redundant_experts: int = 0,
 ) -> dict[int, list[int]]:
     if ep_rank_count < 1:
         raise ConfigurationError("effective EP rank count must be at least 1")
@@ -117,6 +121,18 @@ def _assign_experts(
         for expert_id in range(num_experts):
             result[expert_id % ep_rank_count].append(expert_id)
         return result
+    if strategy == "eplb":
+        # hbf-plus: DeepSeek EPLB over the routing distribution's expected load
+        from TokenSim.hbfplus.moe import eplb_rank_to_experts, routing_weights
+
+        try:
+            return eplb_rank_to_experts(
+                routing_weights(routing, num_experts),
+                ep_rank_count,
+                redundant_experts,
+            )
+        except ValueError as error:
+            raise ConfigurationError(str(error)) from error
     raise ConfigurationError(f"unsupported expert placement strategy {strategy!r}")
 
 

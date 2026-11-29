@@ -32,6 +32,7 @@ class CacheConfig:
         max_concurrent_batches: int = 2,
         moe_execution=None,
         attention_backend: str = "generic",
+        hbf_weights=None,
     ):
         self.block_size: int = block_size
         self.device = device
@@ -128,6 +129,18 @@ class CacheConfig:
             weight_bytes = dtype_bytes(model.dtype)
             self.model_param_size_unsharded = model.total_params() * weight_bytes
             self.model_param_size = self._rank_params() * weight_bytes
+        # hbf-plus: weights held in HBF leave HBM before the fit check, so the
+        # check covers only what HBM still holds (TokenSim/hbfplus/weights.py).
+        self.hbf_offloaded_weights = None
+        if hbf_weights is not None:
+            if self.hybrid_layout is not None:
+                raise ConfigurationError(
+                    "hbf_weights supports the uniform KV layout only"
+                )
+            from TokenSim.hbfplus.weights import offloaded_weights
+
+            self.hbf_offloaded_weights = offloaded_weights(self, hbf_weights)
+            self.model_param_size -= self.hbf_offloaded_weights.total_bytes
 
         self.reserved_bytes = device.memory_reserved_bytes.value
         if self.hybrid_layout is not None:
@@ -164,6 +177,10 @@ class CacheConfig:
                 // self.block_size
             )
             self.physical_slot_bytes = int(self.size_per_token * self.block_size)
+        if hbf_weights is not None:
+            from TokenSim.hbfplus.weights import check_hbm_fit
+
+            check_hbm_fit(self)
         if kv_cache_capacity_tokens_per_dp_rank is not None:
             if kv_cache_capacity_tokens_per_dp_rank <= 0:
                 raise ConfigurationError("KV cache capacity override must be positive")

@@ -46,6 +46,7 @@ def main(args, preloaded_agentx_traces=None):
     for field, argument in (
         ("distribution", "moe_routing_distribution"),
         ("hot_expert_fraction", "moe_hot_expert_fraction"),
+        ("zipf_s", "moe_zipf_s"),
     ):
         value = getattr(args, argument)
         if value is not None:

@@ -1,0 +1,8 @@
+{
+ "region": "us-east-1",
+ "bucket": "<an S3 bucket the instance profile can write>",
+ "key_pair": "<an EC2 key pair name>",
+ "security_group": "<a security group id>",
+ "instance_profile": "<an instance profile with S3 access>",
+ "ubuntu_ami": "<Ubuntu 24.04 amd64 AMI id>"
+}

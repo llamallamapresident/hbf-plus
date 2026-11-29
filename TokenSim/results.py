@@ -109,7 +109,9 @@ class LLMResult:
     moe_ep_rank_count: int = 1
     moe_expert_placement: dict | None = None
     moe_per_expert_load: dict[str, int] | None = None
-    moe_per_rank_expert_load: dict[str, int] | None = None
+    moe_per_rank_expert_load: dict[str, float] | None = (
+        None  # hbf-plus: EPLB replicas split loads
+    )
     moe_max_expert_load: int = 0
     moe_mean_expert_load: float = 0
     moe_expert_load_imbalance_ratio: float = 0
@@ -118,6 +120,9 @@ class LLMResult:
     moe_all2all_event_count: int = 0
     moe_routed_token_count: int = 0
     storage_metrics: dict[str, dict[str, Any]] | None = None
+    # hbf-plus write-path counters (TokenSim/hbfplus, docs/hbf-plus.md)
+    hbfplus_write_path: dict[str, Any] | None = None
+    hbfplus_request_latencies: dict[str, Any] | None = None
     mooncake_get_count: int = 0
     mooncake_put_count: int = 0
     mooncake_store_hit_count: int = 0

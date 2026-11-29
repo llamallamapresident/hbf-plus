@@ -81,12 +81,14 @@ class ExpertRouting:
             # Distribute a partial round across EP ranks before giving a
             # second route to a neighboring expert on the same rank.
             groups = [rank_to_experts[r] for r in sorted(rank_to_experts)]
-            self.expert_order = tuple(
+            ordered = (
                 experts[i]
                 for i in range(max(map(len, groups), default=0))
                 for experts in groups
                 if i < len(experts)
             )
+            # hbf-plus: EPLB replicas repeat an expert; keep its first slot.
+            self.expert_order = tuple(dict.fromkeys(ordered))
             if sorted(self.expert_order) != list(range(count)):
                 raise WorkloadValidationError(
                     "expert placement must cover every expert once"
@@ -181,7 +183,14 @@ class ExpertRouting:
         identity = (route_count, offset)
         cached = self._synthetic_cache.get(identity)
         if cached is None:
-            if distribution in {"skew", "hot", "burst"}:
+            if distribution == "zipf":
+                from TokenSim.hbfplus.moe import expected_histogram, routing_weights
+
+                cached = expected_histogram(
+                    routing_weights(self.routing_config, self.moe_config.num_experts),
+                    route_count,
+                )
+            elif distribution in {"skew", "hot", "burst"}:
                 cached = self._hot_histogram(route_count)
             else:
                 cached = self._uniform_histogram(route_count, offset)

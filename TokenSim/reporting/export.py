@@ -48,6 +48,11 @@ def export_result(
     else:
         request_time = MetricData.from_list(g_time.request_time)
         first_token, decode_token = g_time.prefill_time, g_time.decode_time
+    request_time_list = (
+        [req.total_time for req in requests]
+        if run.agentx_concurrency is not None
+        else list(g_time.request_time)
+    )
     prefill_time = MetricData.from_list(first_token)
     decode_time = MetricData.from_list(decode_token)
     prefix_reuse_stats = get_prefix_reuse_stats(requests)
@@ -119,6 +124,13 @@ def export_result(
             num_gpus=len(engine.workers),
         ),
         slo=slo_report(engine.workload_config, first_token, decode_token, duration),
+        # hbf-plus: per-request latencies so means and any SLO goodput can be
+        # computed after the run (experiments/summarize.py)
+        hbfplus_request_latencies={
+            "e2e_s": [round(float(x), 6) for x in request_time_list],
+            "ttft_s": [round(float(x), 6) for x in first_token],
+            "tbt_s": [round(float(x), 6) for x in decode_token],
+        },
     )
 
     results_path = Path(run.results_path)

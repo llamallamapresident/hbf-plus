@@ -1,10 +1,30 @@
-"""HBF parameters and operation-size bandwidth curves owned by this plugin."""
+"""HBF parameters and operation-size bandwidth curves owned by this plugin.
+
+hbf-plus adds three things, all optional, so existing configurations behave
+as before:
+
+* ``preset`` and ``stacks``: start from a named device in ``presets.py``
+  (default device: HBFSim MBZUAI) and scale capacity and bandwidth by the
+  device count. Explicit keys override the preset.
+* endurance and energy metadata (``pe_cycles``, ``dwpd_rating``,
+  ``write_amplification``, ``*_energy_pj_per_bit``, ``idle_power_w``) that the
+  analysis scripts read from the result's offload profile.
+* the bandwidth bound. Each direction's bandwidth is the smallest of the
+  array rate (``seq_*`` and ``random_4k_*``), the package link
+  (``link_bandwidth_bytes_per_s``) and, with ``thermal_cap`` (on by default),
+  the rate the power budget sustains, ``stacks * (power_budget_w -
+  idle_power_w) / energy per byte``: HBF Sucks? Eq. 2, the bound HBFSim's
+  thermal model and the paper's 3D-ICE study (Section 8.1) report.
+  ``describe()`` records which bound binds.
+"""
 
 from dataclasses import asdict, dataclass
 import math
 
 from TokenSim.config.validation import integer, number
 from TokenSim.storage import IOCost, IORequest
+
+from .presets import SCALED_KEYS, expand_preset
 
 GIB = 1 << 30
 RANDOM_IO_BYTES = 4 * (1 << 10)
@@ -20,12 +40,27 @@ class HBFConfig:
     random_4k_write_bandwidth_bytes_per_s: float | None = None
     read_latency_us: float = 12.0
     write_latency_us: float = 120.0
+    # hbf-plus metadata and power cap (see the module docstring)
+    preset: str | None = None
+    kind: str = "hbf"
+    stacks: float = 1.0
+    pe_cycles: float | None = None
+    dwpd_rating: float | None = None
+    write_amplification: float = 1.0
+    read_energy_pj_per_bit: float | None = None
+    write_energy_pj_per_bit: float | None = None
+    idle_power_w: float | None = None
+    power_budget_w: float | None = None
+    link_bandwidth_bytes_per_s: float | None = None
+    thermal_cap: bool = True
+    source: str | None = None
+    binding_bounds: dict | None = None  # filled in: which bound sets each rate
 
     def __post_init__(self):
         object.__setattr__(
             self,
             "capacity_bytes",
-            integer(self.capacity_bytes, "HBF capacity_bytes", minimum=1),
+            integer(int(self.capacity_bytes), "HBF capacity_bytes", minimum=1),
         )
         for direction in ("read", "write"):
             seq_name = f"seq_{direction}_bandwidth_bytes_per_s"
@@ -37,11 +72,55 @@ class HBFConfig:
             number(getattr(self, f"{direction}_latency_us"), f"HBF {direction} latency")
             for name in (seq_name, random_name, f"{direction}_latency_us"):
                 object.__setattr__(self, name, float(getattr(self, name)))
+        number(self.stacks, "HBF stacks", positive=True)
+        number(self.write_amplification, "HBF write_amplification", positive=True)
+        self._apply_bandwidth_bounds()
+
+    def _apply_bandwidth_bounds(self):
+        """Each direction runs at min(array, link, power) for the device count."""
+        bounds = {}
+        for direction in ("read", "write"):
+            caps = {"array": getattr(self, f"seq_{direction}_bandwidth_bytes_per_s")}
+            if self.link_bandwidth_bytes_per_s:
+                caps["link"] = float(self.link_bandwidth_bytes_per_s)
+            energy = getattr(self, f"{direction}_energy_pj_per_bit")
+            if self.thermal_cap and self.power_budget_w is not None and energy:
+                headroom = self.power_budget_w - (self.idle_power_w or 0.0)
+                if headroom <= 0:
+                    raise ValueError("power_budget_w must exceed idle_power_w")
+                caps["power"] = self.stacks * headroom / (energy * 8e-12)
+            binding = min(caps, key=caps.get)
+            bounds[direction] = {"binding": binding, **caps}
+            for prefix in ("seq", "random_4k"):
+                name = f"{prefix}_{direction}_bandwidth_bytes_per_s"
+                object.__setattr__(self, name, min(getattr(self, name), caps[binding]))
+        object.__setattr__(self, "binding_bounds", bounds)
+
+
+def build_config(config: dict) -> HBFConfig:
+    """Merge a preset with explicit options, then scale by ``stacks``.
+
+    With a preset, every option describes ONE device (one stack or one
+    drive), like the preset itself; capacity and bandwidth are multiplied by
+    ``stacks`` afterwards. Without a preset the options are absolute, as in
+    TokenSim's original HBF configurations.
+    """
+    options = dict(config)
+    preset = options.pop("preset", None)
+    if preset is None:
+        return HBFConfig(**options)
+    stacks = options.pop("stacks", 1.0)
+    per_device = expand_preset(preset, 1.0)
+    per_device.update(options)
+    for key in SCALED_KEYS:
+        if per_device.get(key) is not None:
+            per_device[key] = per_device[key] * stacks
+    return HBFConfig(preset=preset, stacks=stacks, **per_device)
 
 
 class HBFBackend:
     def __init__(self, config):
-        self.config = HBFConfig(**config)
+        self.config = build_config(config)
 
     @property
     def capacity_bytes(self):
@@ -77,4 +156,6 @@ class HBFBackend:
         return float(random_bw + (sequential_bw - random_bw) * position)
 
     def describe(self):
-        return {"kind": "hbf", **asdict(self.config)}
+        description = asdict(self.config)
+        description["kind"] = self.config.kind
+        return description

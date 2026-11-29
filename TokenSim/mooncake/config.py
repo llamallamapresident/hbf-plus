@@ -8,6 +8,8 @@ import math
 from TokenSim.errors import ConfigurationError
 from TokenSim.storage import BackendSpec, StorageBackendFactory
 from TokenSim.storage.ssd import validate_plugin_selection
+from TokenSim.hbfplus.eviction import EVICTION_POLICIES
+from TokenSim.hbfplus.admission import ADMISSION_RULES
 
 
 SUPPORTED_CONNECTORS = {
@@ -18,7 +20,11 @@ SUPPORTED_CONNECTORS = {
 SUPPORTED_MODES = {"embedded", "standalone-store"}
 SUPPORTED_PROTOCOLS = {"tcp", "rdma", "nvlink", "nvmeof"}
 SUPPORTED_ADMISSION_POLICIES = {"always", "never"}
-SUPPORTED_EVICTION_POLICIES = {"lru", "none"}
+SUPPORTED_EVICTION_POLICIES = set(EVICTION_POLICIES) | {"none"}
+# hbf-plus options (TokenSim/hbfplus, docs/hbf-plus.md)
+SUPPORTED_OFFLOAD_ADMISSION_POLICIES = set(ADMISSION_RULES)
+SUPPORTED_WRITE_POLICIES = {"write_through", "write_back"}
+SUPPORTED_MEDIA_QUEUES = {"none", "shared", "per_rank"}
 SUPPORTED_SAVE_POLICIES = {"mooncake", "every_step", "once"}
 
 _GB = 1 << 30
@@ -65,6 +71,21 @@ class MooncakeConfig:
     transfer_utilization: float = 1.0
     protocol_bandwidth_bytes_per_s: dict[str, float] = field(default_factory=dict)
     protocol_latency_us: dict[str, float] = field(default_factory=dict)
+    # hbf-plus: swappable policies for the offload (flash) tier and the
+    # GPU-to-store write path. Defaults reproduce TokenSim's behavior.
+    offload_eviction_policy: str = "lru"
+    offload_admission_policy: str = "always"
+    offload_admission_threshold: int = 2
+    offload_admission_history_factor: float = 4.0
+    write_budget_dwpd: float | None = None
+    write_budget_burst_s: float = 60.0
+    media_queue: str = "none"
+    # With media_queue="per_rank" the backend describes ONE channel's devices
+    # (for example one GPU's HBF stacks); the tier holds media_channels of them.
+    media_channels: int = 1
+    write_policy: str = "write_through"
+    write_back_min_hits: int = 0
+    save_async: bool = False
 
     def __post_init__(self) -> None:
         for name in ("master_server_address", "tenant_id", "cache_prefix"):
@@ -112,6 +133,40 @@ class MooncakeConfig:
                 + f"{self.eviction_policy!r}; expected one of "
                 + f"{sorted(SUPPORTED_EVICTION_POLICIES)}"
             )
+        _choice(
+            self.offload_eviction_policy,
+            set(EVICTION_POLICIES),
+            "offload_eviction_policy",
+        )
+        _choice(
+            self.offload_admission_policy,
+            SUPPORTED_OFFLOAD_ADMISSION_POLICIES,
+            "offload_admission_policy",
+        )
+        _choice(self.write_policy, SUPPORTED_WRITE_POLICIES, "write_policy")
+        _choice(self.media_queue, SUPPORTED_MEDIA_QUEUES, "media_queue")
+        if (
+            isinstance(self.media_channels, bool)
+            or not isinstance(self.media_channels, Integral)
+            or self.media_channels < 1
+        ):
+            raise ConfigurationError("media_channels must be a positive integer")
+        if self.media_channels > 1 and self.media_queue != "per_rank":
+            raise ConfigurationError("media_channels > 1 requires media_queue=per_rank")
+        for name in ("offload_admission_threshold", "write_back_min_hits"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, Integral) or value < 0:
+                raise ConfigurationError(f"{name} must be a nonnegative integer")
+        _finite_number(
+            self.offload_admission_history_factor,
+            "offload_admission_history_factor",
+            positive=True,
+        )
+        _finite_number(self.write_budget_burst_s, "write_budget_burst_s", positive=True)
+        if self.write_budget_dwpd is not None:
+            _finite_number(self.write_budget_dwpd, "write_budget_dwpd", positive=True)
+        if not isinstance(self.save_async, bool):
+            raise ConfigurationError("save_async must be a boolean")
         if self.save_policy not in SUPPORTED_SAVE_POLICIES:
             raise ConfigurationError(
                 "unsupported Mooncake save_policy "
@@ -249,6 +304,13 @@ def _normalize_size(raw: dict[str, Any], bytes_key: str, gb_key: str) -> None:
         value = raw.pop(gb_key)
         _finite_number(value, gb_key)
         raw[bytes_key] = int(value * _GB)
+
+
+def _choice(value, allowed, name):
+    if value not in allowed:
+        raise ConfigurationError(
+            f"unsupported Mooncake {name} {value!r}; expected one of {sorted(allowed)}"
+        )
 
 
 def _finite_number(value, name, *, positive=False):

@@ -40,6 +40,11 @@ class MooncakeStats:
     mooncake_disk_hit_tokens: int = 0
     load_wait_time: float = 0.0
     save_wait_time: float = 0.0
+    # hbf-plus write-path counters (TokenSim/hbfplus, docs/hbf-plus.md)
+    write_back_offered_blocks: int = 0
+    write_back_skipped_cold_blocks: int = 0
+    write_back_written_blocks: int = 0
+    save_seconds_off_critical_path: float = 0.0
     pool_keys: list[str] = field(default_factory=list)
     offload_tiers: list[str] = field(default_factory=list)
     offload_profiles: list[dict[str, Any]] = field(default_factory=list)
@@ -105,6 +110,12 @@ class MooncakeStats:
             offload_profiles.append(profile)
         return {
             "storage_metrics": self.storage_metrics.as_dict(),
+            "hbfplus_write_path": {
+                "write_back_offered_blocks": self.write_back_offered_blocks,
+                "write_back_skipped_cold_blocks": self.write_back_skipped_cold_blocks,
+                "write_back_written_blocks": self.write_back_written_blocks,
+                "save_seconds_off_critical_path": self.save_seconds_off_critical_path,
+            },
             "mooncake_get_count": self.get_count,
             "mooncake_put_count": self.put_count,
             "mooncake_store_hit_count": self.store_hit_count,

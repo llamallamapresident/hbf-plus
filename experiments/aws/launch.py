@@ -1,0 +1,236 @@
+"""Run experiment shards on AWS spot instances and collect the results.
+
+    python experiments/aws/launch.py up E1 E2 --machines 3     # package code, launch 3 shards
+    python experiments/aws/launch.py status                    # DONE markers and cell counts
+    python experiments/aws/launch.py pull                      # copy results into experiments/results
+
+Credentials come from the AWS CLI's usual configuration (set
+AWS_SHARED_CREDENTIALS_FILE and AWS_PROFILE). Each instance runs one shard
+(``run.py --shard i/n``), syncs experiments/results to S3 every two minutes,
+writes a DONE marker and terminates itself. A hard shutdown timer
+(``--cap-min``) bounds the cost if anything hangs. Nothing here needs SSH.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import tarfile
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SETUP = json.loads(
+    Path(
+        os.environ.get("HBFPLUS_AWS_SETUP", ROOT / "experiments/aws/setup.json")
+    ).read_text()
+)
+BUCKET = SETUP["bucket"]
+PREFIX = f"s3://{BUCKET}/hbfplus"
+TRACE_URL = (
+    "https://media.githubusercontent.com/media/alibaba-edu/qwen-bailian-usagetraces-anon/"
+    "5f7439c51ec248a0c585f7d90a41a6f57773b912/qwen_{t}_blksz_16.jsonl"
+)
+EXCLUDE = (
+    ".venv",
+    ".git",
+    "dataset",
+    "experiments/results",
+    "references",
+    "overleaf",
+    "__pycache__",
+)
+
+
+def aws(*args, capture=False):
+    command = ["aws", *args]
+    if capture:
+        return subprocess.run(
+            command, check=True, capture_output=True, text=True
+        ).stdout
+    subprocess.run(command, check=True)
+
+
+def package() -> Path:
+    path = Path(tempfile.gettempdir()) / "hbfplus-code.tar.gz"
+
+    def keep(info):
+        name = info.name
+        return None if any(f"/{part}" in f"/{name}" for part in EXCLUDE) else info
+
+    with tarfile.open(path, "w:gz") as tar:
+        for item in ROOT.iterdir():
+            if (
+                item.name not in {p.split("/")[0] for p in EXCLUDE}
+                or item.name == "experiments"
+            ):
+                tar.add(item, arcname=item.name, filter=keep)
+    return path
+
+
+USER_DATA = """#!/bin/bash
+exec > /var/log/hbfplus.log 2>&1
+set -x
+shutdown -h +{cap_min}
+export HOME=/root
+snap install aws-cli --classic || apt-get install -y awscli
+curl -LsSf https://astral.sh/uv/install.sh | sh
+export PATH=/root/.local/bin:/snap/bin:$PATH
+mkdir -p /opt/hbf && cd /opt/hbf
+aws s3 cp {prefix}/code.tar.gz . && tar xzf code.tar.gz
+mkdir -p dataset/bailian
+for t in traceA traceB coder thinking; do
+  curl -sSL -o dataset/bailian/qwen_${{t}}_blksz_16.jsonl "{trace_url}"
+done
+sha256sum dataset/bailian/*.jsonl > dataset/sha256.txt
+uv venv -q --python 3.12 .venv
+uv pip install -q --python .venv/bin/python -e . -e examples/storage/hbf
+uv pip install -q --python .venv/bin/python torch --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/python experiments/prepare_windows.py
+.venv/bin/python experiments/run.py {experiments} --shard {shard} --workers {workers} > run.log 2>&1 &
+RUN=$!
+while kill -0 $RUN 2>/dev/null; do
+  aws s3 sync --only-show-errors experiments/results {prefix}/results/
+  aws s3 cp --only-show-errors run.log {prefix}/logs/shard{index}.log
+  sleep 120
+done
+aws s3 sync --only-show-errors experiments/results {prefix}/results/
+aws s3 cp run.log {prefix}/logs/shard{index}.log
+aws s3 cp /var/log/hbfplus.log {prefix}/logs/boot{index}.log
+echo done | aws s3 cp - {prefix}/DONE/shard{index}
+shutdown -h now
+"""
+
+
+def up(args):
+    code = package()
+    aws("s3", "cp", str(code), f"{PREFIX}/code.tar.gz")
+    for index in range(args.machines):
+        script = USER_DATA.format(
+            cap_min=args.cap_min,
+            prefix=PREFIX,
+            trace_url=TRACE_URL.replace("{t}", "${t}"),
+            experiments=" ".join(args.experiments),
+            shard=f"{index}/{args.machines}",
+            index=index,
+            workers=args.workers,
+        )
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".sh", delete=False, newline="\n"
+        ) as f:
+            f.write(script)
+        market = json.dumps(
+            {"MarketType": "spot", "SpotOptions": {"SpotInstanceType": "one-time"}}
+        )
+        out = aws(
+            "ec2",
+            "run-instances",
+            "--image-id",
+            SETUP["ubuntu_ami"],
+            "--instance-type",
+            args.instance_type,
+            "--key-name",
+            SETUP["key_pair"],
+            "--security-group-ids",
+            SETUP["security_group"],
+            "--iam-instance-profile",
+            f"Name={SETUP['instance_profile']}",
+            "--instance-initiated-shutdown-behavior",
+            "terminate",
+            "--block-device-mappings",
+            json.dumps(
+                [
+                    {
+                        "DeviceName": "/dev/sda1",
+                        "Ebs": {"VolumeSize": 60, "VolumeType": "gp3"},
+                    }
+                ]
+            ),
+            "--instance-market-options",
+            market,
+            "--user-data",
+            f"file://{f.name}",
+            "--tag-specifications",
+            json.dumps(
+                [
+                    {
+                        "ResourceType": "instance",
+                        "Tags": [
+                            {"Key": "Name", "Value": f"hbfplus-shard{index}"},
+                            {"Key": "project", "Value": "hbfplus"},
+                        ],
+                    }
+                ]
+            ),
+            "--query",
+            "Instances[0].InstanceId",
+            "--output",
+            "text",
+            capture=True,
+        )
+        print(f"shard {index}/{args.machines}: {out.strip()}")
+
+
+def status(_args):
+    print(
+        aws(
+            "ec2",
+            "describe-instances",
+            "--filters",
+            "Name=tag:project,Values=hbfplus",
+            "Name=instance-state-name,Values=pending,running,shutting-down",
+            "--query",
+            "Reservations[].Instances[].[InstanceId,InstanceType,State.Name,LaunchTime]",
+            "--output",
+            "text",
+            capture=True,
+        )
+    )
+    try:
+        print(aws("s3", "ls", f"{PREFIX}/DONE/", capture=True))
+    except subprocess.CalledProcessError:
+        print("no shard finished yet")
+    listing = aws("s3", "ls", "--recursive", f"{PREFIX}/results/", capture=True)
+    print(
+        sum(line.endswith("result.json") for line in listing.splitlines()),
+        "cells with results on S3",
+    )
+
+
+def pull(_args):
+    aws(
+        "s3",
+        "sync",
+        "--only-show-errors",
+        f"{PREFIX}/results/",
+        str(ROOT / "experiments/results"),
+    )
+    aws(
+        "s3",
+        "sync",
+        "--only-show-errors",
+        f"{PREFIX}/logs/",
+        str(ROOT / "experiments/results/aws-logs"),
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("up")
+    p.add_argument("experiments", nargs="+")
+    p.add_argument("--machines", type=int, default=3)
+    p.add_argument("--instance-type", default="m7a.16xlarge")
+    p.add_argument("--workers", type=int, default=60)
+    p.add_argument("--cap-min", type=int, default=240)
+    p.set_defaults(func=up)
+    sub.add_parser("status").set_defaults(func=status)
+    sub.add_parser("pull").set_defaults(func=pull)
+    args = parser.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

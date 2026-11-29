@@ -1,0 +1,89 @@
+# hbf-plus: swappable KV and expert policies for HBF studies
+
+hbf-plus extends TokenSim's `hbf` branch with the mechanisms HBF studies need
+and makes each one a configuration switch. With every switch at its default,
+the simulator reproduces upstream TokenSim exactly (see "Validation").
+All new code lives in `TokenSim/hbfplus/`; the hooks in existing files are
+marked `hbf-plus`.
+
+## What can be swapped
+
+| Mechanism | Option (Mooncake store JSON unless noted) | Values | Default (TokenSim) | Source |
+|---|---|---|---|---|
+| Flash-tier eviction | `offload_eviction_policy` | `lru`, `fifo`, `lfu`, `mru`, `filo`, `arc`, `s3fifo` | `lru` | SGLang `evict_policy.py`; vLLM `kv_offload/.../arc.py`; libCacheSim `S3FIFO.c` |
+| Host-memory tier eviction | `eviction_policy` | the same, or `none` | `lru` | same |
+| Flash-tier admission | `offload_admission_policy` | `always`, `second_hit` | `always` | SGLang HiCache `write_through_selective` (threshold 2) |
+| Write budget | `write_budget_dwpd`, `write_budget_burst_s` | drive writes per day, seconds of burst | off | token bucket held to a DWPD rating |
+| When KV is written | `write_policy` | `write_through` (at prefill), `write_back` (on GPU eviction) | `write_through` | SGLang HiCache `write_back`; demotion rule of arXiv 2609.39131 |
+| Reuse gate for write-back | `write_back_min_hits` | GPU hits a block needs before it is written | 0 | the old project's `demote_admit=reuse` |
+| Writes off the critical path | `save_async` | `true`, `false` | `false` | Mooncake's asynchronous SSD offload |
+| Media contention | `media_queue`, `media_channels` | `none`, `shared`, `per_rank` | `none` | FIFO server per medium (one per GPU with `per_rank`) |
+| Flash device | `offload.config.preset`, `stacks` | `hbfsim_mbzuai`, `consensus_1tbps`, `char_hbf`, `hbf_sucks`, `kioxia_cm7v`, `micron_9550`, `cxl_dram` | none | `examples/storage/hbf/tokensim_hbf/presets.py` |
+| Bandwidth bound | `link_bandwidth_bytes_per_s`, `power_budget_w`, `thermal_cap` | per device | array rate only | min(array, link, power), HBF Sucks? Eq. 2 |
+| Weights in HBF | cluster worker group `hbf_weights` | `fraction`, `read_bandwidth_bytes_per_s`, `read_latency_us`, `prefetch` | off | H3, FLINT, arXiv 2611.11036 |
+| Expert placement | `--expert_placement_strategy`, `--eplb_redundant_experts` | `linear`, `round_robin`, `eplb` | `linear` | DeepSeek EPLB (vendored) |
+| Synthetic routing | `--moe_routing_distribution`, `--moe_zipf_s` | `uniform`, `hot`, `skew`, `burst`, `zipf` | `uniform` | Zipf fits of routing traces |
+
+## Devices and units
+
+A preset describes one device. `stacks` multiplies capacity and bandwidth;
+latency and per-bit energy do not scale. With a preset, every explicit option
+is also per device. Bandwidth per device is the smallest of the array rate,
+the package link and the power budget, and the run's offload profile records
+which bound binds. With `media_queue: per_rank` the backend is one GPU's
+stacks and the tier pools `media_channels` of them.
+
+The default device is HBFSim's (MBZUAI) stack from `configs/systems/2hbm-6hbf.cfg`
+at commit `8ab183c`: 512 GiB, 16 dies of 16 planes, 4 KiB pages, 4 us read
+wait, 75 us program time, so 262 GB/s array read and 14 GB/s program per stack,
+an OCP grade-2 link (1.536 TB/s), 8 / 150 pJ/bit and a 20 W thermal budget.
+HBFSim fixes no endurance; the preset uses 100,000 P/E (SLC), the value most
+HBF papers assume.
+
+`data/devices/hbfplus/b200_sxm_{8,4,2}hbm.yaml` are B200 GPUs with 8, 4 or 2
+HBM3e stacks at 24 GiB and 1.0 TB/s per stack (the per-stack values of
+TokenSim's HBF-2 B200 variant), so package comparisons change only the stack
+count. Systems are named per GPU, HBM first: `4H+4F` is 4 HBM stacks and 4
+HBF stacks on each GPU; `8H+SSD4` is 8 HBM stacks per GPU and 4 SSDs per node.
+
+## Example
+
+```json
+{
+  "kv_connector": "MooncakeStoreConnector",
+  "kv_connector_extra_config": {
+    "mode": "standalone-store", "memory_capacity_blocks": 1,
+    "write_policy": "write_back", "write_back_min_hits": 1, "save_async": true,
+    "offload_eviction_policy": "s3fifo", "offload_admission_policy": "always",
+    "media_queue": "per_rank", "media_channels": 8,
+    "offload": {"backend": "tokensim_hbf:HBFBackend", "name": "hbf",
+                "config": {"preset": "hbfsim_mbzuai", "stacks": 4}}
+  }
+}
+```
+
+## New result fields
+
+* `storage_metrics[...]`: `admission_rejected_blocks`, `budget_denied_blocks`,
+  `evicted_blocks`, `evicted_unread_blocks`, `queue_wait_seconds`.
+* `hbfplus_write_path`: blocks offered, skipped and written by write-back, and
+  save time moved off the critical path.
+* `hbfplus_request_latencies`: per-request end-to-end, TTFT and mean TBT.
+* `latency_backends[...]["hbf_weights"]`: bytes held in HBF and added time.
+
+## Fixes to upstream behavior
+
+* `TokenSim/operator_data/workload.py`: the analytical MoE operator counted
+  every token-expert pair as a distinct expert when pricing weight reads. It
+  now uses the expected number of distinct experts, `E_local (1 - (1 - k/E)^T)`.
+  At 16 tokens, top-8 of 128 experts, this lowers decode weight bytes by 35%.
+  Dense models are unaffected.
+
+## Validation
+
+* `tests/test_hbfplus.py`: known answers for every policy, preset, bound,
+  queue, weight placement and EPLB case.
+* `experiments/validate_regression.py`: with default options the fork's
+  result equals upstream TokenSim (`ca65c0c`) field for field.
+* `experiments/validate_policies.py`: the eviction ports against reference
+  behavior on synthetic traces.

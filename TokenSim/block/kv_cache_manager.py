@@ -50,6 +50,9 @@ class KVCacheManager:
         # plan_reuse() runs for the waiting-queue head on every scheduling
         # attempt; cache the sha256 key chain per live request.
         self._input_keys_cache: dict[int, tuple[PrefixCacheKey, ...]] = {}
+        # hbf-plus: called with a cached block's key just before the GPU prefix
+        # cache evicts it (the write_back policy saves the block then).
+        self.on_evict = None
 
     def plan_reuse(self, req: Request) -> PrefixReusePlan:
         full_input_blocks = req.prefill_len // self.block_size
@@ -159,6 +162,8 @@ class KVCacheManager:
 
     def evict(self, block: PhysicalTokenBlock) -> None:
         if block.block_hash is not None and self._cache.get(block.block_hash) is block:
+            if self.on_evict is not None:
+                self.on_evict(block.block_hash)
             self._cache.pop(block.block_hash, None)
         block.clear_cache_metadata()
 

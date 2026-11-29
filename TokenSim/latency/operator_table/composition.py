@@ -259,17 +259,21 @@ class StepComposition:
         if cached is not None and cached[0] is histogram:
             return cached[1]
         if self._expert_to_rank is None:
-            mapping: dict[int, int] = {}
+            # hbf-plus: an expert may have replicas (EPLB); its tokens split
+            # evenly over them, as EPLB's dispatch does.
+            mapping: dict[int, list[int]] = {}
             for ep_rank, experts in self.expert_placement.rank_to_experts.items():
                 for expert_id in experts:
-                    mapping[expert_id] = ep_rank
+                    mapping.setdefault(expert_id, []).append(ep_rank)
             self._expert_to_rank = mapping
-        per_rank: dict[int, int] = {}
+        per_rank: dict[int, float] = {}
         for expert_id, count in histogram.items():
-            ep_rank = self._expert_to_rank.get(expert_id)
-            if ep_rank is None:
+            ranks = self._expert_to_rank.get(expert_id)
+            if not ranks:
                 continue
-            per_rank[ep_rank] = per_rank.get(ep_rank, 0) + count
+            share = count / len(ranks)
+            for ep_rank in ranks:
+                per_rank[ep_rank] = per_rank.get(ep_rank, 0) + share
         # Holding the histogram keeps its id from being reused.
         self._rank_load_cache[id(histogram)] = (histogram, per_rank)
         return per_rank

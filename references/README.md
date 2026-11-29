@@ -1,0 +1,61 @@
+# References
+
+Where every idea in the previous implementation (`cs2430-tokensim-hbf`) and in
+this fork came from. PDFs are in `papers/` (kept out of git; run
+`references/fetch_papers.sh` to download them again). File names are
+`arxiv-<id>.pdf` unless noted.
+
+## The base: TokenSim and "HBF Sucks?"
+
+| Repository | Used for | Paper |
+|---|---|---|
+| [pku-lemonade/TokenSim](https://github.com/pku-lemonade/TokenSim), branch `hbf` at `ca65c0c` (Oct 14, 2026); the paper's snapshot is `0b8d751` | The simulator this repository forks: paged-attention scheduling, Mooncake KV store connector, pluggable storage backends, HBF-1/HBF-2 GPU variants, MoE routing and expert placement, operator-latency tables | TokenSim (arXiv 2503.08415); HBF Sucks? A Full-Stack Characterization of HBF for KV-Centric LLM Serving (arXiv 2608.11668) |
+
+## Repositories the previous implementation used, with their papers
+
+| Area | Repository (commit) | What was taken from it | Paper |
+|---|---|---|---|
+| KV cache policies | [sgl-project/sglang](https://github.com/sgl-project/sglang) (v0.5.21 `e00930c5`, v0.5.23 `297e54fd`; this fork reads `aa1fb70`) | HiCache write policies (`write_through`, `write_through_selective` with threshold 2, `write_back`), radix eviction strategies in `mem_cache/evict_policy.py` (LRU, LFU, FIFO, MRU, FILO), the SGLang simulator (`tools/sglang-simulator`) the old storage tier was ported into, EPLB copy | SGLang (arXiv 2312.07104); HiCache design doc (`docs/advanced_features/hicache_design.mdx`) |
+| KV offload policies | [vllm-project/vllm](https://github.com/vllm-project/vllm) (old: 0.9.1, `3213796c`; this fork reads `6d779a4`) | ARC and LRU offload policies (`v1/kv_offload/cpu/policies/arc.py`), EPLB integration, routing capture (`enable_return_routed_experts`) | PagedAttention (arXiv 2309.06180) |
+| KV cache layer | [LMCache/LMCache](https://github.com/LMCache/LMCache) (v0.5.7.post1 `1181bea5`, 0.3.1) | LRU and ARC eviction controller (watermark 0.8, evict 0.2), local disk backend | LMCache (arXiv 2510.09665) |
+| KV store and traces | [kvcache-ai/Mooncake](https://github.com/kvcache-ai/Mooncake) (`dedfbde5`) | Mooncake store semantics (TokenSim's connector), FAST'25 traces | Mooncake (arXiv 2407.00079) |
+| Production traces | [alibaba-edu/qwen-bailian-usagetraces-anon](https://github.com/alibaba-edu/qwen-bailian-usagetraces-anon) (`5f7439c5`) | The four two-hour traces (traceA, traceB, coder, thinking) used here and in HBF Sucks? | KVCache Cache in the Wild (arXiv 2506.02634) |
+| Agentic traces | [Azure/AzurePublicDataset](https://github.com/Azure/AzurePublicDataset) (tag `ghcp-coding-agent-2026`) | GitHub Copilot coding-agent traces (old kvsim) | Agentic Coding in the Wild (arXiv 2608.00101) |
+| Agentic traces | [uw-syfi/TraceLab](https://github.com/uw-syfi/TraceLab) | Coding-agent trace (old kvsim) | TraceLab (arXiv 2606.30560) |
+| Workload generator | [alibaba/ServeGen](https://github.com/alibaba/ServeGen) (`d70c8b2d`) | Output-length distributions for MoE request lifetimes | ServeGen (arXiv 2505.09999) |
+| MoE routing traces | [HF core12345/MoE_expert_selection_trace](https://huggingface.co/datasets/core12345/MoE_expert_selection_trace) | Per-token expert ids (DeepSeek-R1, Kimi-K2, Qwen3-235B) | Patterns behind Chaos (arXiv 2510.05497) |
+| Expert load balancing | [deepseek-ai/EPLB](https://github.com/deepseek-ai/EPLB) (`d52c72d`, vendored here verbatim) | Replicate heavy experts and pack replicas across GPUs | DeepSeek-V3 Technical Report (arXiv 2412.19437) |
+| Expert all-to-all | [deepseek-ai/DeepEP](https://github.com/deepseek-ai/DeepEP) (`ebfe47e`, `f6aa38f`) | Dispatch/combine cost model (TokenSim already models DeepEP modes) | DeepSeek-V3 (arXiv 2412.19437); Insights into DeepSeek-V3 (arXiv 2505.09343) |
+| Decode profile | [deepseek-ai/profile-data](https://github.com/deepseek-ai/profile-data), [deepseek-ai/open-infra-index](https://github.com/deepseek-ai/open-infra-index) (Day 6) | Calibrated DeepSeek-V3 decode model ("killtest") | DeepSeek-V3 (arXiv 2412.19437) |
+| HBF simulator (default device) | [FlashLabAE/HBFSim](https://github.com/FlashLabAE/HBFSim) (MBZUAI, `8ab183c`, MIT) | Default HBF stack: `configs/systems/2hbm-6hbf.cfg` (16 dies x 16 planes, 4 KiB pages, tR 4 us, tPROG 75 us, 512 GiB, 20 W thermal budget, 8 pJ/bit read) | HBFSim: Exploring HBF in Memory Hierarchies for LLMs (arXiv 2610.23503) |
+| HBF simulator | [SlugLab/HBFSim](https://github.com/SlugLab/HBFSim) (UCSC, `696cc84`) | Media benchmark probe, MoE routing-trace counting rule | HBFSim: Fast and Faithful Simulation of HBF (arXiv 2609.09800) |
+| HBF cost model | [ryeii/When-Is-HBF-Cost-Effective](https://github.com/ryeii/When-Is-HBF-Cost-Effective) (`3b66d8d`) | Break-even "GPU-equivalents per stack" cost rule, 20 W / 8 pJ/bit stack | When Is HBF Cost-Effective for LLM Inference? (arXiv 2611.11036) |
+| Cache algorithms | [Thesys-lab/sosp23-s3fifo](https://github.com/Thesys-lab/sosp23-s3fifo) (`6bc49d9`, libCacheSim) | S3-FIFO reference (`libCacheSim/cache/eviction/S3FIFO.c`), ported here | FIFO Queues are All You Need for Cache Eviction (SOSP 2023, `sosp23-s3fifo.pdf`); ARC (FAST 2003, `fast03-arc-megiddo.pdf`) |
+| Operator data | [ai-dynamo/aiconfigurator](https://github.com/ai-dynamo/aiconfigurator), ai-dynamo/aisim (`aisimulate` 0.13.0) | Measured operator tables TokenSim ships; the old project compared against AISim | none |
+| Team repository | remtbkv/hbftier (`5fe59df`, private) | The old project's trace replay (`hbfreplay`) | none |
+
+## Papers behind device and cost parameters
+
+| Paper | Used for | File |
+|---|---|---|
+| Characterizing High Bandwidth Flash for LLM Serving (arXiv 2609.39131) | `char_hbf` preset (1 TB/s read, 8 GB/s write, 20/250 us); demote-on-eviction write rule | `arxiv-2609.39131.pdf` |
+| FlashAccel (arXiv 2607.10186) | HBF stacks beside HBM, read energy, endurance and retention arithmetic | `arxiv-2607.10186.pdf` |
+| SPLASH (arXiv 2609.23816) | 1 TB/s per stack, 8 pJ/bit | `arxiv-2609.23816.pdf` |
+| HBFlex (arXiv 2609.18675) | Planes per die, program time, lifetime packing | `arxiv-2609.18675.pdf` |
+| FLINT (arXiv 2608.25062) | Weights in HBF, 100K P/E, read-disturb bound | `arxiv-2608.25062.pdf` |
+| Exploring HBF for Modern LLM Inference (arXiv 2608.13868) | 80 W stack envelope, all-flash organizations | `arxiv-2608.13868.pdf` |
+| HAVEN (arXiv 2603.01175) | The NAND device numbers HBF Sucks? uses | `arxiv-2603.01175.pdf` |
+| Lachesis (arXiv 2610.08378) | Lifetime-aware KV placement across HBM and HBF | `arxiv-2610.08378.pdf` |
+| Write-aware KV policy for HBF (arXiv 2609.07175) | LRU-K admission for HBF | `arxiv-2609.07175.pdf` |
+| When Fancy Eviction Fails (arXiv 2609.28870) | Eviction policies for prefix reuse | `arxiv-2609.28870.pdf` |
+| TEMPO (arXiv 2608.13057), vExpert (arXiv 2611.06057), Fiddler (arXiv 2402.07033) | Expert load balancing and expert offload baselines | `arxiv-*.pdf` |
+| Dissecting CXL Memory Performance at Scale (arXiv 2409.14317) | `cxl_dram` preset (239 ns, 52 GB/s) | `arxiv-2409.14317.pdf` |
+| OCP HBF High-Level Base Die Specification v0.7.0 | Link grades (grade 2: 1.536 TB/s), 4 KiB pages, retention and refresh | `ocp-hbf-spec-v0.7.0.pdf` |
+| Micron, "Is HBF All You Need?" (HotInfra 2026) | On-package LPDDR rival, read energy | `hotinfra26-micron-hbf.pdf` |
+
+## Not downloaded (paywalled)
+
+* H3: Hybrid Architecture Using HBM and HBF for Cost-Efficient LLM Inference, IEEE Computer Architecture Letters 2026, doi [10.1109/LCA.2026.3660969](https://doi.org/10.1109/lca.2026.3660969). Weights in HBF; the 1 TB/s per-stack figure.
+* Read-Reclaim-Induced Endurance Degradation in HBF (Choi et al.), IEEE CAL 2026, doi 10.1109/LCA.2026.3742410.
+* SETA, IEEE CAL 2026, doi 10.1109/LCA.2026.3746209.
+* Prompt Caching on Flash (SK hynix), IEEE CAL 2026, doi 10.1109/LCA.2026.3711675.

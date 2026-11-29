@@ -1,0 +1,193 @@
+"""Turn every finished cell into one row of experiments/results/summary.csv.
+
+    python experiments/summarize.py
+
+Definitions (units in the column names):
+
+* Latency: per-request end-to-end (e2e), time to first token (ttft) and mean
+  time between tokens (tbt), from TokenSim's per-request records.
+* SLO: a request meets the SLO when TTFT <= 2 s and TBT <= 0.2 s, the MLPerf
+  Inference server limits for Llama-2-70B (mlcommons.org, Inference v4.0).
+  ``slo_pct`` is the share of requests that meet both. A system "sustains" a
+  load when at least 95% of requests meet every limit (``slo_ok``).
+* Flash traffic: bytes the flash tier wrote and read (all GPUs).
+  ``reads_per_write`` is read bytes over written bytes, HBF Sucks?'s rho.
+* Endurance: written bytes per day scaled from the simulated duration, times
+  the preset's write amplification, against the tier's capacity. ``life_years``
+  is ``P/E x capacity / (bytes written per day x 365)``; ``dwpd`` is drive
+  writes per day. Both use the preset's P/E rating (100,000 for SLC HBF;
+  SSDs use their DWPD rating over 5 years).
+* Energy: read and write bytes times the preset's pJ/bit, averaged over the
+  simulated time, plus idle power, per stack.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import statistics
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+RESULTS = ROOT / "experiments/results"
+SLO_TTFT_S = 2.0
+SLO_TBT_S = 0.2
+SLO_SHARE = 0.95
+
+
+def pct(values, q):
+    if not values:
+        return math.nan
+    ordered = sorted(values)
+    index = min(len(ordered) - 1, max(0, math.ceil(q / 100 * len(ordered)) - 1))
+    return ordered[index]
+
+
+def flash_profile(result):
+    profiles = result.get("mooncake_offload_profiles") or []
+    return profiles[0] if profiles else {}
+
+
+def row_for(cell_dir: Path) -> dict | None:
+    result_path = cell_dir / "result.json"
+    if not result_path.exists():
+        return None
+    cell = json.loads((cell_dir / "cell.json").read_text())
+    result = json.loads(result_path.read_text())
+    lat = result["hbfplus_request_latencies"]
+    e2e, ttft, tbt = lat["e2e_s"], lat["ttft_s"], lat["tbt_s"]
+    n = len(e2e)
+    ok = [a <= SLO_TTFT_S and b <= SLO_TBT_S for a, b in zip(ttft, tbt)]
+    duration = result["duration"]
+    row = {
+        "experiment": cell["experiment"],
+        "cell": cell["id"],
+        "model": cell["model"],
+        "trace": cell["trace"],
+        "window": cell["window"],
+        "load": cell["load"],
+        "system": cell["system"],
+        "policy": cell["policy_name"],
+        "label": cell.get("label") or "",
+        "requests": n,
+        "duration_s": duration,
+        "unfinished": len(result.get("notdone") or []),
+        "e2e_mean_s": statistics.fmean(e2e),
+        "e2e_p50_s": pct(e2e, 50),
+        "e2e_p99_s": pct(e2e, 99),
+        "ttft_mean_s": statistics.fmean(ttft),
+        "ttft_p50_s": pct(ttft, 50),
+        "ttft_p99_s": pct(ttft, 99),
+        "tbt_mean_s": statistics.fmean(tbt),
+        "tbt_p99_s": pct(tbt, 99),
+        "slo_pct": 100.0 * sum(ok) / n,
+        "slo_ok": int(sum(ok) >= SLO_SHARE * n),
+        "goodput_rps": sum(ok) / duration if duration else 0.0,
+        "throughput_rps": result["output_qps"],
+        "output_tok_ps": result["output_token_ps"],
+        "gpu_prefix_hit_rate": result["prefix_cache_hit_rate"],
+        "flash_hit_tokens": result["mooncake_disk_hit_tokens"],
+        "kv_capacity_tokens_per_gpu": result["kv_cache_capacity_tokens_per_dp_rank"],
+        "save_wait_s": result["connector_save_wait_time"],
+        "load_wait_s": result["connector_load_wait_time"],
+        "preemptions": result["preemption_count"],
+    }
+    store = result.get("storage_metrics") or {}
+    metrics = (
+        next(iter(next(iter(store.values()), {}).values()), None) if store else None
+    )
+    profile = flash_profile(result)
+    media = profile.get("profile", profile)
+    if metrics:
+        written = metrics["write_bytes"]
+        read = metrics["read_bytes"]
+        capacity = (
+            profile.get("capacity_blocks", 0)
+            * result["kv_cache_bytes_per_token_per_rank"]
+            * 16
+        )
+        wa = media.get("write_amplification") or 1.0
+        per_day = written * wa / duration * 86_400 if duration else 0.0
+        pe = media.get("pe_cycles")
+        dwpd_rating = media.get("dwpd_rating")
+        if pe is None and dwpd_rating:
+            pe = dwpd_rating * 365 * 5  # a 5-year DWPD rating as a P/E budget
+        stacks = media.get("stacks") or 1
+        channels = (profile.get("hbfplus") or {}).get("media_channels", 1)
+        energy_j = 0.0
+        if media.get("read_energy_pj_per_bit"):
+            energy_j += read * 8 * media["read_energy_pj_per_bit"] * 1e-12
+        if media.get("write_energy_pj_per_bit"):
+            energy_j += written * wa * 8 * media["write_energy_pj_per_bit"] * 1e-12
+        devices = stacks * channels
+        row.update(
+            {
+                "flash_kind": media.get("kind", "ssd"),
+                "flash_write_bytes": written,
+                "flash_read_bytes": read,
+                "reads_per_write": read / written if written else math.nan,
+                "write_read_ratio": written / read if read else math.nan,
+                "flash_capacity_bytes": capacity,
+                "flash_bytes_written_per_day": per_day,
+                "dwpd": per_day / capacity if capacity else math.nan,
+                "life_years": (
+                    (pe * capacity / (per_day * 365)) if (pe and per_day) else math.inf
+                ),
+                "pe_cycles": pe,
+                "flash_power_w_per_device": (
+                    energy_j / duration / devices + (media.get("idle_power_w") or 0.0)
+                    if duration and media.get("read_energy_pj_per_bit")
+                    else math.nan
+                ),
+                "flash_devices": devices,
+                "admission_rejected_blocks": metrics.get(
+                    "admission_rejected_blocks", 0
+                ),
+                "budget_denied_blocks": metrics.get("budget_denied_blocks", 0),
+                "evicted_blocks": metrics.get("evicted_blocks", 0),
+                "evicted_unread_blocks": metrics.get("evicted_unread_blocks", 0),
+                "queue_wait_s": metrics.get("queue_wait_seconds", 0.0),
+                "read_bound": (
+                    (media.get("binding_bounds") or {}).get("read") or {}
+                ).get("binding", ""),
+            }
+        )
+    write_path = result.get("hbfplus_write_path") or {}
+    row["write_back_written_blocks"] = write_path.get("write_back_written_blocks", 0)
+    row["save_s_off_critical_path"] = write_path.get(
+        "save_seconds_off_critical_path", 0.0
+    )
+    for backend in (result.get("latency_backends") or {}).values():
+        if isinstance(backend, dict) and "hbf_weights" in backend:
+            row["hbf_weight_bytes_per_gpu"] = backend["hbf_weights"][
+                "hbf_resident_bytes_per_worker"
+            ]
+            row["hbf_weight_added_s"] = backend["hbf_weights"]["added_seconds"]
+    row["moe_imbalance"] = result.get("moe_expert_load_imbalance_ratio", 0.0)
+    status = cell_dir / "status.json"
+    if status.exists():
+        row["sim_wall_s"] = json.loads(status.read_text()).get("wall_s")
+    return row
+
+
+def main(argv=None):
+    rows = [
+        row for d in sorted(RESULTS.glob("*/*")) if d.is_dir() and (row := row_for(d))
+    ]
+    columns = []
+    for row in rows:
+        for key in row:
+            if key not in columns:
+                columns.append(key)
+    out = RESULTS / "summary.csv"
+    with out.open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows(rows)
+    print(f"{len(rows)} cells -> {out}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

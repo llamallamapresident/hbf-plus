@@ -1,0 +1,324 @@
+"""The experiment matrix. Each function returns the cells of one experiment.
+
+Every comparison changes one knob against a named control. Main experiments
+replay the full two-hour Bailian traces, as HBF Sucks? does, because flash
+only matters once reuse outlives the GPU's KV cache. Load is a multiplier on
+the trace's own arrival rate (timestamps divided by the load). The load grids
+bracket each trace's saturation point, found by the CAL experiment.
+WINDOWS repeats the headline comparison on five non-overlapping 20-minute
+windows of traceA to give intervals across workload samples.
+"""
+
+from __future__ import annotations
+
+from systems import DEFAULT, PAPER, POLICIES, System, hbf, hbf_read_bandwidth_per_gpu
+
+GIB = 1 << 30
+TRACES = ("traceA", "traceB", "coder", "thinking")
+# Loads bracketing each trace's saturation (CAL): coder saturates below its
+# native rate, thinking near 1.3x, traceA and traceB near 1.8x.
+LOADS = {
+    "traceA": (0.5, 1.0, 1.25, 1.5, 1.75, 2.0),
+    "traceB": (0.5, 1.0, 1.25, 1.5, 1.75, 2.0),
+    "coder": (0.25, 0.4, 0.5, 0.6, 0.7, 0.8),
+    "thinking": (0.5, 0.75, 1.0, 1.25, 1.5, 1.75),
+}
+LOW = {
+    "traceA": 1.0,
+    "traceB": 1.0,
+    "coder": 0.4,
+    "thinking": 0.75,
+}  # well below saturation
+MID = {
+    "traceA": 1.5,
+    "traceB": 1.5,
+    "coder": 0.5,
+    "thinking": 1.0,
+}  # just below saturation
+MOE_LOADS = (0.25, 0.5, 0.625, 0.75, 0.875, 1.0)
+ZIPF = ["--moe_routing_distribution", "zipf", "--moe_zipf_s", "1.0"]
+EPLB = ["--expert_placement_strategy", "eplb", "--eplb_redundant_experts", "8"]
+
+
+def renamed(system: System, name: str, **changes) -> System:
+    return System(**{**system.__dict__, "name": name, **changes})
+
+
+def cell(
+    experiment,
+    system,
+    policy="dropin",
+    *,
+    model="qwen3-32b",
+    trace="traceA",
+    window="full",
+    load=1.0,
+    extra=None,
+    label=None,
+    **fields,
+):
+    policy_options = dict(POLICIES[policy]) if isinstance(policy, str) else dict(policy)
+    policy_name = policy if isinstance(policy, str) else label
+    parts = [model, trace, f"w{window}", f"x{load:g}", system.name, policy_name]
+    if label and isinstance(policy, str):
+        parts.append(label)
+    return {
+        "experiment": experiment,
+        "id": "_".join(str(p) for p in parts).replace("+", "p"),
+        "model": model,
+        "trace": trace,
+        "window": window,
+        "full_trace": window == "full",
+        "load": load,
+        "system": system,
+        "policy": policy_options,
+        "policy_name": policy_name,
+        "label": label,
+        "extra_args": list(extra or []),
+        **fields,
+    }
+
+
+def SMOKE():
+    """Smoke test: every feature once on a 400-request window."""
+    s = DEFAULT
+    return [
+        cell("SMOKE", PAPER["paper-HBF2"], trace="smoke", window=0),
+        cell("SMOKE", s["8H+SSD4"], trace="smoke", window=0),
+        cell("SMOKE", s["4H+4F"], "selective", trace="smoke", window=0),
+        cell("SMOKE", s["4H+4F"], "writeback-reuse", trace="smoke", window=0),
+        cell(
+            "SMOKE",
+            hbf(8, 4, capacity_bytes=4 * GIB),
+            {"offload_eviction_policy": "s3fifo", "save_async": True},
+            trace="smoke",
+            window=0,
+            label="s3fifo-cap4",
+        ),
+        cell(
+            "SMOKE",
+            s["2H+6F"],
+            model="qwen3-235b",
+            trace="smoke",
+            window=0,
+            hbf_weights={
+                "fraction": 1.0,
+                "read_bandwidth_bytes_per_s": hbf_read_bandwidth_per_gpu(s["2H+6F"]),
+            },
+            extra=ZIPF + EPLB,
+            label="w100-eplb",
+        ),
+    ]
+
+
+def CAL():
+    """Calibration: where each trace saturates (one 20-minute window, two systems)."""
+    return [
+        cell("CAL", DEFAULT[name], load=load, trace=trace, window=1)
+        for trace in TRACES
+        for name in ("8H+SSD4", "4H+4F")
+        for load in (1, 2, 3, 4, 6, 8)
+    ]
+
+
+def CALMOE():
+    """Calibration for the MoE model (Qwen3-235B-A22B, EP8, Zipf routing, EPLB)."""
+    return [
+        cell(
+            "CALMOE",
+            DEFAULT[name],
+            model="qwen3-235b",
+            load=load,
+            trace="traceA",
+            window=1,
+            extra=ZIPF + EPLB,
+        )
+        for name in ("8H+SSD4", "4H+4F")
+        for load in (0.25, 0.5, 1, 2)
+    ]
+
+
+def E1():
+    """Reproduce HBF Sucks?: paper HBF-2 vs SSD12, and its media-latency sweep."""
+    cells = [
+        cell("E1", PAPER[name], trace=trace, load=load)
+        for trace in TRACES
+        for name in ("paper-SSD12", "paper-HBF2")
+        for load in LOADS[trace]
+    ]
+    base = PAPER["paper-HBF2"]
+    for read_us, write_us in ((8, 80), (30, 300)):
+        sweep = renamed(
+            base,
+            f"paper-HBF2-{read_us}us",
+            tier_overrides={"read_latency_us": read_us, "write_latency_us": write_us},
+        )
+        cells += [cell("E1", sweep, trace=t, load=MID[t]) for t in TRACES]
+    return cells
+
+
+def E2():
+    """Package organization with the default (HBFSim MBZUAI) device, drop-in policy."""
+    return [
+        cell("E2", system, trace=trace, load=load)
+        for system in DEFAULT.values()
+        for trace in TRACES
+        for load in LOADS[trace]
+    ]
+
+
+def E3():
+    """KV write policies on SSD and HBF systems (dropin comes from E2)."""
+    systems = [DEFAULT["8H+SSD4"], DEFAULT["4H+4F"], DEFAULT["8H+4F"]]
+    return [
+        cell("E3", system, policy, trace=trace, load=load)
+        for system in systems
+        for policy in ("async", "selective", "writeback", "writeback-reuse")
+        for trace in TRACES
+        for load in sorted({LOW[trace], MID[trace]})
+    ]
+
+
+def E4():
+    """Flash eviction and admission when KV gets only part of the flash."""
+    cells = []
+    for cap_gib in (32, 128):
+        # Overrides are per stack: cap_gib per GPU over its 4 stacks.
+        system = renamed(
+            hbf(4, 4, capacity_bytes=cap_gib * GIB / 4), f"4H+4F-cap{cap_gib}G"
+        )
+        for eviction in ("lru", "fifo", "lfu", "arc", "s3fifo"):
+            for admission in ("always", "second_hit"):
+                policy = {
+                    "save_async": True,
+                    "offload_eviction_policy": eviction,
+                    "offload_admission_policy": admission,
+                }
+                for trace in ("traceA", "coder"):
+                    cells.append(
+                        cell(
+                            "E4",
+                            system,
+                            policy,
+                            trace=trace,
+                            load=LOW[trace],
+                            label=f"{eviction}-{admission}",
+                        )
+                    )
+    return cells
+
+
+E5_VARIANTS = {
+    # per-stack values; "base" is the HBFSim MBZUAI stack
+    "rd25": {
+        "seq_read_bandwidth_bytes_per_s": 25e9,
+        "random_4k_read_bandwidth_bytes_per_s": 25e9,
+    },
+    "rd66": {
+        "seq_read_bandwidth_bytes_per_s": 66e9,
+        "random_4k_read_bandwidth_bytes_per_s": 66e9,
+    },
+    "rd131": {
+        "seq_read_bandwidth_bytes_per_s": 131e9,
+        "random_4k_read_bandwidth_bytes_per_s": 131e9,
+    },
+    "base": {},
+    "rd1000": {
+        "seq_read_bandwidth_bytes_per_s": 1000e9,
+        "random_4k_read_bandwidth_bytes_per_s": 1000e9,
+        "power_budget_w": 80.0,
+    },
+    "wr3.5": {
+        "seq_write_bandwidth_bytes_per_s": 3.5e9,
+        "random_4k_write_bandwidth_bytes_per_s": 3.5e9,
+    },
+    "wr56": {
+        "seq_write_bandwidth_bytes_per_s": 56e9,
+        "random_4k_write_bandwidth_bytes_per_s": 56e9,
+        "power_budget_w": 80.0,
+    },
+    "lat12": {"read_latency_us": 12.0, "write_latency_us": 120.0},
+    "lat30": {"read_latency_us": 30.0, "write_latency_us": 300.0},
+    "lat100": {"read_latency_us": 100.0, "write_latency_us": 1000.0},
+}
+
+
+def E5():
+    """Device sensitivity: what if HBF is slower than its specs say."""
+    return [
+        cell(
+            "E5",
+            renamed(hbf(4, 4, **overrides), f"4H+4F-{name}"),
+            policy,
+            trace=trace,
+            load=MID[trace],
+        )
+        for name, overrides in E5_VARIANTS.items()
+        for policy in ("dropin", "writeback-reuse")
+        for trace in ("traceA", "coder")
+    ]
+
+
+def E6():
+    """MoE (Qwen3-235B-A22B): EPLB placement and expert weights held in HBF."""
+    cells = []
+    for strategy in ("linear", "round_robin", "eplb"):
+        args = ZIPF + (
+            EPLB if strategy == "eplb" else ["--expert_placement_strategy", strategy]
+        )
+        for load in (0.5, 0.875):
+            cells.append(
+                cell(
+                    "E6",
+                    DEFAULT["8H+SSD4"],
+                    model="qwen3-235b",
+                    load=load,
+                    extra=args,
+                    label=f"place-{strategy}",
+                )
+            )
+    arms = [
+        (DEFAULT["8H+SSD4"], None),
+        (DEFAULT["4H+SSD4"], None),
+        (DEFAULT["4H+4F"], None),
+        (DEFAULT["4H+4F"], 0.5),
+        (DEFAULT["4H+4F"], 1.0),
+        (DEFAULT["2H+6F"], 1.0),
+        (DEFAULT["8H+4F"], 1.0),
+    ]
+    for system, fraction in arms:
+        weights = None
+        if fraction is not None:
+            weights = {
+                "fraction": fraction,
+                "read_bandwidth_bytes_per_s": hbf_read_bandwidth_per_gpu(system),
+            }
+        for load in MOE_LOADS:
+            cells.append(
+                cell(
+                    "E6",
+                    system,
+                    "writeback-reuse",
+                    model="qwen3-235b",
+                    load=load,
+                    extra=ZIPF + EPLB,
+                    hbf_weights=weights,
+                    label=f"w{int(100 * (fraction or 0))}",
+                )
+            )
+    return cells
+
+
+def WINDOWS():
+    """Intervals: the package comparison on five 20-minute traceA windows."""
+    return [
+        cell("WINDOWS", system, trace="traceA", window=w, load=load)
+        for system in DEFAULT.values()
+        for load in (1.0, 1.5)
+        for w in range(5)
+    ]
+
+
+EXPERIMENTS = {
+    f.__name__: f for f in (SMOKE, CAL, CALMOE, E1, E2, E3, E4, E5, E6, WINDOWS)
+}

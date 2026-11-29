@@ -12,7 +12,7 @@ from TokenSim.errors import ConfigurationError
 #           spreads them over its own TP ranks (InferenceX-style TP8/EP8 with
 #           DP attention: 64 GPUs = 8 independent EP8 replicas).
 EXPERT_PARALLEL_SCOPES = ("global", "per_dp")
-EXPERT_PLACEMENT_STRATEGIES = ("linear", "round_robin")
+EXPERT_PLACEMENT_STRATEGIES = ("linear", "round_robin", "eplb")
 ALL2ALL_BACKENDS = (
     "allgather_reducescatter",
     "naive",
@@ -40,6 +40,8 @@ class ParallelConfig:
     expert_parallel_size: int | None = None
     expert_placement_strategy: str = "linear"
     all2all_backend: str = "allgather_reducescatter"
+    # hbf-plus: spare expert slots per EP group for the "eplb" strategy
+    eplb_redundant_experts: int = 0
 
     def sequence_parallel_moe(self, fused_moe: bool) -> bool:
         """Whether MoE layers shard tokens over the TP ranks (vLLM sequence parallel).
@@ -193,6 +195,7 @@ class ParallelConfig:
         expert_parallel_size: int | None = None,
         expert_placement_strategy: str | None = None,
         all2all_backend: str | None = None,
+        eplb_redundant_experts: int | None = None,
     ) -> "ParallelConfig":
         """Copy with every non-``None`` argument replaced (CLI overrides)."""
         requested = {
@@ -206,6 +209,7 @@ class ParallelConfig:
             "expert_parallel_size": expert_parallel_size,
             "expert_placement_strategy": expert_placement_strategy,
             "all2all_backend": all2all_backend,
+            "eplb_redundant_experts": eplb_redundant_experts,
         }
         return replace(self, **{k: v for k, v in requested.items() if v is not None})
 

@@ -13,13 +13,19 @@ class RoutingConfig:
     distribution: str = "uniform"
     hot_experts: list[int] | None = None
     hot_expert_fraction: float = 0.5
+    # hbf-plus: Zipf routing, load proportional to 1 / rank ** zipf_s over a
+    # seeded expert order (TokenSim/hbfplus/moe.py)
+    zipf_s: float = 1.0
+    zipf_seed: int = 0
 
     def __post_init__(self) -> None:
-        if self.distribution not in {"uniform", "skew", "hot", "burst"}:
+        if self.distribution not in {"uniform", "skew", "hot", "burst", "zipf"}:
             raise ConfigurationError(
                 "moe_routing_distribution must be one of "
-                + "['uniform', 'skew', 'hot', 'burst']"
+                + "['uniform', 'skew', 'hot', 'burst', 'zipf']"
             )
+        if self.zipf_s < 0:
+            raise ConfigurationError("moe_zipf_s must be nonnegative")
         if not 0 <= self.hot_expert_fraction <= 1:
             raise ConfigurationError("moe_hot_expert_fraction must be in [0, 1]")
         if self.hot_experts is not None:
