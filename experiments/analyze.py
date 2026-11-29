@@ -892,7 +892,7 @@ def fig_windows(rows):
     if not cells:
         return
     table = []
-    fig, axes = plt.subplots(1, 2, figsize=(6.8, 1.9))
+    fig, axes = plt.subplots(2, 1, figsize=(3.4, 3.0), sharex=True)
     for ax, load in zip(axes, ("1", "1.5")):
         for i, system in enumerate(SYSTEMS):
             at_load = lambda v, l=load: num(v) == num(l)  # noqa: E731
@@ -928,8 +928,8 @@ def fig_windows(rows):
             )
         ax.set_xticks(range(len(SYSTEMS)), SYSTEMS)
         ax.axhline(1.0, color=MUTED, linewidth=0.8)
-        ax.set_title(f"traceA windows, load {load}x")
-    axes[0].set_ylabel("mean E2E vs 8H+SSD4")
+        ax.set_title(f"traceA windows at {load}x load")
+        ax.set_ylabel("E2E vs 8H+SSD4")
     save(fig, "f8_windows")
     write_table(
         "t_windows",
@@ -1047,7 +1047,7 @@ def geo_ratio(caps, system, base="8H+SSD4"):
     )
 
 
-PCT = "\%"
+PCT = "\\%"
 
 
 def write_numbers(rows, caps):
