@@ -1,0 +1,164 @@
+"""Check that hbf-plus with default options reproduces upstream TokenSim exactly.
+
+    python experiments/validate_regression.py --upstream PATH/TO/TokenSim@ca65c0c --upstream-python PY
+
+Runs the same configuration through upstream TokenSim (branch ``hbf`` at
+``ca65c0c``, with its HBF example plugin installed) and through this fork, on
+400 traceA requests with a GPU KV cache small enough to evict and to read
+back from the HBF tier, then compares every shared result field.
+Writes experiments/validation/regression.txt.
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+KV = {
+    "kv_connector": "MooncakeStoreConnector",
+    "kv_connector_extra_config": {
+        "mode": "standalone-store",
+        "protocol": "rdma",
+        "global_segment_size_gb": 1,
+        "local_buffer_size_gb": 1,
+        "memory_capacity_blocks": 1,
+        "replica_num": 1,
+        "admission_policy": "always",
+        "eviction_policy": "lru",
+        "load_async": False,
+        "transfer_overlap": False,
+        "offload": {
+            "backend": "tokensim_hbf:HBFBackend",
+            "name": "hbf",
+            "config": {
+                "read_latency_us": 12,
+                "write_latency_us": 120,
+                "capacity_bytes": 26388279066624,
+                "seq_read_bandwidth_bytes_per_s": 1200000000000,
+                "seq_write_bandwidth_bytes_per_s": 1200000000000,
+            },
+        },
+    },
+}
+CLUSTER = {
+    "num_workers": 8,
+    "topology": "hgx_b200_8x_xdr",
+    "networks": {"netw1": "ethernet800Gb"},
+    "kv_cache_capacity_tokens_total": 300000,
+    "parallel_config": {
+        "tensor_parallel_size": 8,
+        "pipeline_parallel_size": 1,
+        "data_parallel_size": 1,
+    },
+    "worker_groups": [
+        {
+            "role": "hybrid",
+            "hardware": "b200_sxm_hbf2",
+            "num_workers": 8,
+            "network": "netw1",
+        }
+    ],
+}
+
+
+def run(python, cwd, work, tag):
+    args = [
+        python,
+        "benchmark.py",
+        "--model",
+        str(work / "qwen3-32b.yaml"),
+        "--cluster",
+        str(work / "cluster.json"),
+        "--kv_transfer_config",
+        str(work / "kv.json"),
+        "--dataset_path",
+        str(work / "trace.jsonl"),
+        "--request_count",
+        "400",
+        "--batching",
+        "paged-attn",
+        "--block_size",
+        "16",
+        "--max_num_seqs",
+        "256",
+        "--latency_backend",
+        "analytical",
+        "--workload_type",
+        "qwen_jsonl",
+        "--verbose",
+        "none",
+        "--results_path",
+        str(work / tag),
+    ]
+    subprocess.run(args, cwd=cwd, check=True, capture_output=True)
+    return json.loads(Path(glob.glob(str(work / tag / "result_*.json"))[0]).read_text())
+
+
+def same_values(upstream, fork) -> bool:
+    """Every upstream field and sub-field equals the fork's; the fork may add fields."""
+    if isinstance(upstream, dict):
+        return isinstance(fork, dict) and all(
+            key in fork and same_values(value, fork[key])
+            for key, value in upstream.items()
+        )
+    if isinstance(upstream, list):
+        return (
+            isinstance(fork, list)
+            and len(upstream) == len(fork)
+            and all(same_values(a, b) for a, b in zip(upstream, fork))
+        )
+    return upstream == fork
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--upstream", required=True)
+    parser.add_argument("--upstream-python", required=True)
+    args = parser.parse_args()
+    work = Path(tempfile.mkdtemp())
+    (work / "kv.json").write_text(json.dumps(KV))
+    (work / "cluster.json").write_text(json.dumps(CLUSTER))
+    shutil.copy(ROOT / "data/models/qwen3-32b.yaml", work / "qwen3-32b.yaml")
+    with (
+        open(ROOT / "dataset/bailian/qwen_traceA_blksz_16.jsonl") as src,
+        open(work / "trace.jsonl", "w") as dst,
+    ):
+        for index, line in enumerate(src):
+            if index >= 400:
+                break
+            dst.write(line)
+    upstream = run(args.upstream_python, args.upstream, work, "upstream")
+    fork = run(sys.executable, ROOT, work, "fork")
+    lines, same = [], True
+    for key in sorted(upstream):
+        if key in {"simulator_wall_time", "cluster", "latency_backends"}:
+            continue  # wall clock, and paths that differ between checkouts
+        equal = key in fork and same_values(upstream[key], fork[key])
+        same &= equal
+        if not equal:
+            lines.append(
+                f"DIFF {key}: upstream={str(upstream[key])[:80]} fork={str(fork.get(key))[:80]}"
+            )
+    lines.append(
+        f"{len(upstream)} upstream fields compared (fields the fork adds are ignored); "
+        f"result: {'IDENTICAL' if same else 'DIFFERENT'}"
+    )
+    lines.append(
+        f"duration {upstream['duration']:.3f} s, flash hit tokens {upstream['mooncake_disk_hit_tokens']}, "
+        f"flash writes {upstream['storage_metrics']['default']['hbf']['write_blocks']} blocks"
+    )
+    out = ROOT / "experiments/validation/regression.txt"
+    out.parent.mkdir(exist_ok=True)
+    out.write_text("\n".join(lines) + "\n")
+    print("\n".join(lines))
+
+
+if __name__ == "__main__":
+    main()

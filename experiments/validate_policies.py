@@ -143,6 +143,9 @@ def compare():
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
+    tracked = ROOT / "experiments/validation/policies.csv"
+    tracked.parent.mkdir(exist_ok=True)
+    tracked.write_text((OUT / "policies.csv").read_text())
     for policy in POLICIES:
         diffs = [r["abs_diff"] for r in rows if r["policy"] == policy]
         print(

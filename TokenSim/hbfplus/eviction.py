@@ -317,13 +317,22 @@ class S3FIFOPolicy(EvictionPolicy):
             self.small.pop(key, None)
             self.main.pop(key, None)
 
+    # Both queues are worked from the head in place (O(1) amortized per
+    # eviction). A key the store cannot drop yet (pinned) rotates to the tail,
+    # a small departure from libCacheSim, which has no pinned objects.
+
     def _evict_small(self, can_evict):
-        for key in list(self.small):
+        for _ in range(len(self.small)):
+            key = next(iter(self.small))
             if not can_evict(key):
+                self.small.move_to_end(key)
                 continue
             del self.small[key]
             if self.freq[key] >= self.move_to_main_threshold:
+                # libCacheSim re-inserts the object into main as a new entry,
+                # so its clock frequency starts again at 0.
                 self.main[key] = None
+                self.freq[key] = 0
                 continue
             del self.freq[key]
             self.ghost[key] = None
@@ -333,20 +342,23 @@ class S3FIFOPolicy(EvictionPolicy):
         return None
 
     def _evict_main(self, can_evict):
-        # Each pass lowers every surviving frequency by one, so at most four
-        # passes over main find a key at zero (frequencies are capped at 3).
-        for _ in range(4):
-            for key in list(self.main):
-                if not can_evict(key):
-                    continue
-                freq = self.freq[key]
-                if freq >= 1:
-                    self.main.move_to_end(key)
-                    self.freq[key] = min(freq, 3) - 1
-                    continue
-                del self.main[key]
-                del self.freq[key]
-                return key
+        # Each reinsertion lowers a frequency by one and frequencies are capped
+        # at 3, so 4 x len(main) visits always reach a key at zero.
+        for _ in range(4 * len(self.main) + 1):
+            if not self.main:
+                return None
+            key = next(iter(self.main))
+            if not can_evict(key):
+                self.main.move_to_end(key)
+                continue
+            freq = self.freq[key]
+            if freq >= 1:
+                self.main.move_to_end(key)
+                self.freq[key] = min(freq, 3) - 1
+                continue
+            del self.main[key]
+            del self.freq[key]
+            return key
         return None
 
     def victim(self, can_evict):
