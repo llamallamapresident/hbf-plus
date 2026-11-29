@@ -53,9 +53,15 @@ this fork came from. PDFs are in `papers/` (kept out of git; run
 | OCP HBF High-Level Base Die Specification v0.7.0 | Link grades (grade 2: 1.536 TB/s), 4 KiB pages, retention and refresh | `ocp-hbf-spec-v0.7.0.pdf` |
 | Micron, "Is HBF All You Need?" (HotInfra 2026) | On-package LPDDR rival, read energy | `hotinfra26-micron-hbf.pdf` |
 
-## Not downloaded (paywalled)
+## IEEE CAL papers (paywalled, obtained manually)
 
-* H3: Hybrid Architecture Using HBM and HBF for Cost-Efficient LLM Inference, IEEE Computer Architecture Letters 2026, doi [10.1109/LCA.2026.3660969](https://doi.org/10.1109/lca.2026.3660969). Weights in HBF; the 1 TB/s per-stack figure.
-* Read-Reclaim-Induced Endurance Degradation in HBF (Choi et al.), IEEE CAL 2026, doi 10.1109/LCA.2026.3742410.
-* SETA, IEEE CAL 2026, doi 10.1109/LCA.2026.3746209.
-* Prompt Caching on Flash (SK hynix), IEEE CAL 2026, doi 10.1109/LCA.2026.3711675.
+| Paper | Used for | File |
+|---|---|---|
+| H3: Hybrid Architecture Using HBM and HBF for Cost-Efficient LLM Inference (Ha, Kim, Kim; SK hynix), IEEE CAL 25(1):49-52, 2026, doi [10.1109/LCA.2026.3660969](https://doi.org/10.1109/lca.2026.3660969) | Weights in HBF; 1 TB/s per stack; HBF chained behind HBM (the 8H+4F layout); 160 W stack TDP | `lca26-h3.pdf` |
+| Read-Reclaim-Induced Endurance Degradation in HBF for LLM Inference (Choi et al.; SNU), IEEE CAL 25(2):428-431, 2026, doi 10.1109/LCA.2026.3742410 | Read-reclaim bound (10^6 reads, 648 pages/block); weights-in-HBF endurance caveat. Artifact: github.com/INSEONG301/hbf-read-reclaim-artifact | `lca26-read-reclaim.pdf` |
+| SETA: Lifecycle-Aware Session Execution Tiering in Agentic LLM Serving with HBF (Park et al.), IEEE CAL 2026 (accepted), doi 10.1109/LCA.2026.3746209 | Counterexample where HBF replaces HBM (mature agentic sessions); 10^6 P/E relaxed-retention SLC; HBF stack at 0.1x an HBM stack | `lca26-seta.pdf` |
+| Prompt Caching on Flash: Achieving Memory-Class Latency for LLM Inference (Lee et al.; SK hynix), IEEE CAL 25(2):295-298, 2026, doi 10.1109/LCA.2026.3711675 | Evidence that queue-depth-1 I/O underuses flash (supports batched I/O); SSD DWPD sizing on the Bailian trace | `lca26-prompt-caching-flash.pdf` |
+
+## Not yet obtained
+
+* Kyung, Moon, Cho and Ahn, "High-Bandwidth Flash for KV Caches: Endurance and Performance Implications", IEEE CAL 25(1):210-213, 2026. Cited by the read-reclaim paper as prior work on KV caches in HBF. Directly on this project's topic.

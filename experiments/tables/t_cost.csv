@@ -1,5 +1,5 @@
 system,traces,SLO capacity vs 8H+SSD4,flash life (y),break-even HBF $/GB,cost per token at $1.55/GB
 4H+4F,4,0.916,51.4,none,+8.8%
-8H+4F,4,1.124,40.4,36,-11.1%
+8H+4F,4,1.124,40.4,37,-11.1%
 2H+6F,4,0.645,83.8,none,+54.9%
 8H+SSD16,4,1.089,5.9,n/a,-8.0%

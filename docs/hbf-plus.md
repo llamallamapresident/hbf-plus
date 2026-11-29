@@ -2,7 +2,9 @@
 
 hbf-plus extends TokenSim's `hbf` branch with the mechanisms HBF studies need
 and makes each one a configuration switch. With every switch at its default,
-the simulator reproduces upstream TokenSim exactly (see "Validation").
+the simulator reproduces upstream TokenSim exactly for dense models (see
+"Validation"). MoE models differ by the expert-count fix in
+`TokenSim/operator_data/workload.py`, which has no switch.
 All new code lives in `TokenSim/hbfplus/`; the hooks in existing files are
 marked `hbf-plus`.
 
@@ -10,14 +12,14 @@ marked `hbf-plus`.
 
 | Mechanism | Option (Mooncake store JSON unless noted) | Values | Default (TokenSim) | Source |
 |---|---|---|---|---|
-| Flash-tier eviction | `offload_eviction_policy` | `lru`, `fifo`, `lfu`, `mru`, `filo`, `arc`, `s3fifo` | `lru` | SGLang `evict_policy.py`; vLLM `kv_offload/.../arc.py`; libCacheSim `S3FIFO.c` |
+| Flash-tier eviction | `offload_eviction_policy` | `lru`, `fifo`, `lfu`, `mru`, `filo`, `arc`, `s3fifo` | `lru` | SGLang `evict_policy.py`; ARC with the paper's ghost-hit rule and vLLM `kv_offload/.../arc.py`'s replacement test; libCacheSim `S3FIFO.c` |
 | Host-memory tier eviction | `eviction_policy` | the same, or `none` | `lru` | same |
 | Flash-tier admission | `offload_admission_policy` | `always`, `second_hit` | `always` | SGLang HiCache `write_through_selective` (threshold 2) |
 | Write budget | `write_budget_dwpd`, `write_budget_burst_s` | drive writes per day, seconds of burst | off | token bucket held to a DWPD rating |
 | When KV is written | `write_policy` | `write_through` (at prefill), `write_back` (on GPU eviction) | `write_through` | SGLang HiCache `write_back`; demotion rule of arXiv 2609.39131 |
 | Reuse gate for write-back | `write_back_min_hits` | GPU hits a block needs before it is written | 0 | the old project's `demote_admit=reuse` |
 | Writes off the critical path | `save_async` | `true`, `false` | `false` | Mooncake's asynchronous SSD offload |
-| Media contention | `media_queue`, `media_channels` | `none`, `shared`, `per_rank` | `none` | FIFO server per medium (one per GPU with `per_rank`) |
+| Media contention | `media_queue`, `media_channels` | `none`, `shared`, `per_rank` | `none` | one FIFO server per direction per medium (one per GPU with `per_rank`); reads never wait behind writes |
 | Batched flash I/O | `batch_io` | `true`, `false` | `false` | a store call's blocks form one I/O, as deep NVMe queues and HBF's outstanding page commands allow |
 | Flash device | `offload.config.preset`, `stacks` | `hbfsim_mbzuai`, `consensus_1tbps`, `char_hbf`, `hbf_sucks`, `kioxia_cm7v`, `micron_9550`, `cxl_dram` | none | `examples/storage/hbf/tokensim_hbf/presets.py` |
 | Bandwidth bound | `link_bandwidth_bytes_per_s`, `power_budget_w`, `thermal_cap` | per device | array rate only | min(array, link, power), HBF Sucks? Eq. 2 |

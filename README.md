@@ -11,7 +11,7 @@ The project paper is [TokenSim: Enabling Hardware and Software Exploration for L
 > It adds swappable flash eviction (LRU, FIFO, LFU, MRU, FILO, ARC, S3-FIFO), admission (second-hit, DWPD write budget),
 > write policies (write-through, write-back on GPU eviction, async saves), media contention, HBF device presets with a
 > min(array, link, power) bandwidth bound, model weights held in HBF, and DeepSeek EPLB expert placement.
-> With default options it reproduces upstream TokenSim exactly.
+> With default options it reproduces upstream TokenSim exactly for dense models.
 > See [docs/hbf-plus.md](docs/hbf-plus.md), [experiments/README.md](experiments/README.md) and
 > [references/README.md](references/README.md) for where every idea and number comes from.
 

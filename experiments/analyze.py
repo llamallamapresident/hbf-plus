@@ -1002,7 +1002,17 @@ def fig_cost(rows, caps):
             for price in prices
         ]
         ax.plot(prices, rel, color=color, marker=marker, label=system)
-        p_star = cost.break_even_hbf_price(ratio, hbm, hbf) if hbf else float("nan")
+        p_star = (
+            cost.break_even_hbf_price(
+                ratio,
+                hbm,
+                hbf,
+                baseline_flash_life_years=base_life,
+                flash_life_years=life,
+            )
+            if hbf
+            else float("nan")
+        )
         out.append(
             [
                 system,

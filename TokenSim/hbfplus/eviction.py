@@ -199,7 +199,11 @@ class LFUPolicy(EvictionPolicy):
 
 
 class ARCPolicy(EvictionPolicy):
-    """Adaptive Replacement Cache, following vLLM's ``ARCCachePolicy``.
+    """Adaptive Replacement Cache after vLLM's ``ARCCachePolicy`` and the paper.
+
+    A hybrid: ghost hits re-enter T2 as in Megiddo and Modha, while the
+    eviction test and ghost caps follow vLLM. It is within 1 point of
+    libCacheSim's ARC miss ratio (experiments/validation/policies.csv).
 
     New keys enter T1. A hit on a T1 key promotes it to T2; a hit on a T2 key
     refreshes it. A miss whose key is in a ghost list adapts ``target_t1``

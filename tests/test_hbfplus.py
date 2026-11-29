@@ -189,6 +189,12 @@ class StoreIntegrationTest(unittest.TestCase):
         per_rank.put([key("b")], now=0.0, channel=1)
         self.assertAlmostEqual(self.metrics(per_rank)["queue_wait_seconds"], 0.0)
 
+    def test_memory_policy_none_never_evicts(self):
+        # TokenSim's "none" host policy admits without tracking an order.
+        s = store(eviction_policy="none", memory_capacity_blocks=4)
+        s.put([key("a")], now=0.0)
+        self.assertIn(key("a").to_string(), s.objects)
+
 
 class BatchIOTest(unittest.TestCase):
     def test_batch_pays_fixed_latency_once(self):

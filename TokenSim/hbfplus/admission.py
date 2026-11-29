@@ -10,8 +10,8 @@ the HBF Sucks? paper measures that this sends flash a write-heavy stream.
   ``write_through_threshold = 2`` hits
   (https://github.com/sgl-project/sglang/blob/aa1fb7030b8b10a2cde0587964442b9465905f2d/python/sglang/srt/mem_cache/unified_cache/storage_attachment.py,
   ``1 if write_through else 2``). Offers are remembered in a bounded LRU
-  history (a ghost list) of ``history_factor`` times the tier's capacity, the
-  same bound vLLM's ARC uses for its ghosts.
+  history (a ghost list) of ``history_factor`` times the tier's capacity
+  (vLLM's ARC caps its ghosts at 1x; SGLang counts hits only on resident nodes).
 
 The write budget is a token bucket over written blocks, the standard way to
 hold a flash device to a drive-writes-per-day (DWPD) rating: refill at

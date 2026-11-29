@@ -63,14 +63,18 @@ def break_even_hbf_price(
     hbm_stacks: int,
     hbf_stacks_per_gpu: float,
     baseline_ssd_drives: int = 4,
+    baseline_flash_life_years: float = float("inf"),
+    flash_life_years: float = float("inf"),
 ) -> float:
     """HBF price per GB at which an HBF node costs the same per token as the
     8H+SSD baseline, given the HBF node's sustained throughput over the
-    baseline's (``capacity_ratio``). Negative means no price breaks even."""
-    baseline = node_usd_per_hour(8, 0, baseline_ssd_drives, 0.0)
+    baseline's (``capacity_ratio``). Both tiers are amortized as in
+    ``node_usd_per_hour``. Negative means no price breaks even."""
+    baseline = node_usd_per_hour(
+        8, 0, baseline_ssd_drives, 0.0, flash_life_years=baseline_flash_life_years
+    )
     target = baseline * capacity_ratio  # the HBF node may cost this much per hour
     fixed = node_usd_per_hour(hbm_stacks, hbf_stacks_per_gpu, 0, 0.0)
-    per_dollar = (
-        GPUS * hbf_stacks_per_gpu * HBF_STACK_GB / (AMORTIZE_YEARS * HOURS_PER_YEAR)
-    )
+    life = min(AMORTIZE_YEARS, flash_life_years) * HOURS_PER_YEAR
+    per_dollar = GPUS * hbf_stacks_per_gpu * HBF_STACK_GB / life
     return (target - fixed) / per_dollar if per_dollar else float("nan")

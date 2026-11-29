@@ -322,7 +322,8 @@ class MooncakeStore:
             return timing
         self.objects[obj.key] = obj
         self.memory_used_bytes += obj.bytes
-        self.memory_policy.insert(obj.key)
+        if self.memory_policy is not None:  # eviction_policy "none" never evicts
+            self.memory_policy.insert(obj.key)
         stats.admission_count += 1
         obj.ready_at += timing.accounting_latency
         if self.config.enable_offload and self.offload is not None:
