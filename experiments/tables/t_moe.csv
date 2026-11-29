@@ -1,0 +1,8 @@
+system,weights,SLO capacity (req/s),KV tokens per GPU,HBF weights (GB/GPU)
+8H+SSD4,weights in HBM,4.58,2900208,0
+4H+SSD4,weights in HBM,3.74*,758432,0
+4H+4F,weights in HBM,3.74*,758432,0
+4H+4F,50% experts in HBF,5.23*,1348256,28.4
+4H+4F,all experts in HBF,4.49*,2011808,60.3
+2H+6F,all experts in HBF,5.23*,940928,60.3
+8H+4F,all experts in HBF,4.49*,4153584,60.3

@@ -1,0 +1,16 @@
+\begin{tabular}{lrrrrrr}
+\toprule
+flash & trace & eviction & admission & flash hits (M tok) & written (TB) & mean TTFT (s) \\
+\midrule
+128 GiB & traceA & lru & always & 4.11 & 13.06 & 0.068 \\
+128 GiB & traceA & lru & second\_hit & 5.18 & 4.73 & 0.067 \\
+128 GiB & traceA & fifo & always & 3.92 & 13.26 & 0.075 \\
+128 GiB & traceA & fifo & second\_hit & 4.41 & 4.88 & 0.067 \\
+128 GiB & traceA & lfu & always & 2.83 & 13.66 & 0.070 \\
+128 GiB & traceA & lfu & second\_hit & 4.35 & 4.90 & 0.071 \\
+128 GiB & traceA & arc & always & 3.65 & 13.21 & 0.068 \\
+128 GiB & traceA & arc & second\_hit & 4.30 & 4.87 & 0.071 \\
+128 GiB & traceA & s3fifo & always & 4.31 & 13.69 & 0.068 \\
+128 GiB & traceA & s3fifo & second\_hit & 4.80 & 4.79 & 0.075 \\
+\bottomrule
+\end{tabular}

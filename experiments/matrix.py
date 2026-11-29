@@ -29,14 +29,16 @@ TRACES = ("traceA", "traceB", "coder", "thinking")
 LOADS = {
     "traceA": (0.5, 1.0, 1.25, 1.5, 1.75, 2.0),
     "traceB": (0.5, 1.0, 1.25, 1.5, 1.75, 2.0),
-    "coder": (0.25, 0.4, 0.5, 0.6, 0.7, 0.8),
-    "thinking": (0.5, 0.75, 1.0, 1.25, 1.5, 1.75),
+    # Full two-hour coder and thinking saturate below their 20-minute windows,
+    # so their grids also reach down to 0.1x and 0.2x.
+    "coder": (0.1, 0.15, 0.2, 0.25, 0.4, 0.5, 0.6, 0.7, 0.8),
+    "thinking": (0.2, 0.3, 0.4, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75),
 }
 LOW = {
     "traceA": 1.0,
     "traceB": 1.0,
-    "coder": 0.4,
-    "thinking": 0.75,
+    "coder": 0.2,
+    "thinking": 0.3,
 }  # well below saturation
 MID = {
     "traceA": 1.5,
@@ -174,6 +176,26 @@ def E1C():
         for trace in TRACES
         for load in LOADS[trace]
     ]
+
+
+def E1M():
+    """The media-latency sweep (k = 3.75) on the corrected paper tier and on 4H+4F."""
+    cells = []
+    base = PAPER_FIXED["paper-HBF2-rank-batch"]
+    for read_us, write_us in ((8, 80), (30, 300)):
+        sweep = renamed(
+            base,
+            f"{base.name}-{read_us}us",
+            tier_overrides={"read_latency_us": read_us, "write_latency_us": write_us},
+        )
+        cells += [cell("E1M", sweep, trace=t, load=MID[t]) for t in TRACES]
+    for scale in (1.0, 3.75):
+        system = renamed(
+            hbf(4, 4, read_latency_us=4.0 * scale, write_latency_us=75.0 * scale),
+            f"4H+4F-lat{scale:g}x",
+        )
+        cells += [cell("E1M", system, trace=t, load=MID[t]) for t in TRACES]
+    return cells
 
 
 def E2():
@@ -338,6 +360,35 @@ def E6():
     return cells
 
 
+def E6B():
+    """MoE weights in HBF with the 1 TB/s consensus stack instead of HBFSim's."""
+    cells = []
+    for hbm, stacks, fraction in ((4, 4, 0.0), (4, 4, 1.0), (2, 6, 1.0)):
+        system = renamed(
+            hbf(hbm, stacks, preset="consensus_1tbps"), f"{hbm}H+{stacks}F-consensus"
+        )
+        weights = None
+        if fraction:
+            weights = {
+                "fraction": fraction,
+                "read_bandwidth_bytes_per_s": hbf_read_bandwidth_per_gpu(system),
+            }
+        for load in MOE_LOADS:
+            cells.append(
+                cell(
+                    "E6B",
+                    system,
+                    "writeback-reuse",
+                    model="qwen3-235b",
+                    load=load,
+                    extra=ZIPF + EPLB,
+                    hbf_weights=weights,
+                    label=f"w{int(100 * fraction)}",
+                )
+            )
+    return cells
+
+
 def WINDOWS():
     """Intervals: the package comparison on five 20-minute traceA windows."""
     return [
@@ -350,5 +401,20 @@ def WINDOWS():
 
 EXPERIMENTS = {
     f.__name__: f
-    for f in (SMOKE, CAL, CALMOE, E1, E1C, E2, E2B, E3, E4, E5, E6, WINDOWS)
+    for f in (SMOKE, CAL, CALMOE, E1, E1C, E1M, E2, E2B, E3, E4, E5, E6, E6B, WINDOWS)
 }
+
+
+def SUPP():
+    """Supplement: the low-load coder and thinking cells added after the first launch, and E6B."""
+    new = {"coder": (0.1, 0.15, 0.2), "thinking": (0.2, 0.3, 0.4)}
+    cells = [
+        c
+        for build in (E1, E1C, E2, E2B, E3)
+        for c in build()
+        if c["load"] in new.get(c["trace"], ())
+    ]
+    return cells + E6B()
+
+
+EXPERIMENTS["SUPP"] = SUPP

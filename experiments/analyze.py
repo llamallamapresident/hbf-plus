@@ -73,6 +73,7 @@ plt.rcParams.update(
         "savefig.dpi": 220,
         "figure.dpi": 110,
         "pdf.fonttype": 42,
+        "figure.constrained_layout.use": True,
     }
 )
 
@@ -145,12 +146,14 @@ def slo_capacity(points):
 
 
 def capacity_table(rows, experiment, systems, policy="dropin", model="qwen3-32b"):
+    """SLO capacity (requests/s) per (system, trace); ``experiment`` may be a tuple."""
+    experiments = (experiment,) if isinstance(experiment, str) else tuple(experiment)
     result = {}
     for system in systems:
         for trace in TRACES:
             cells = select(
                 rows,
-                experiment=experiment,
+                experiment=lambda e: e in experiments,
                 system=system,
                 trace=trace,
                 policy=policy,
@@ -219,33 +222,51 @@ def fig_paper(rows):
 
 
 def media_sweep(rows):
-    """Exposed fraction f from the 8/80 vs 30/300 us sweep (HBF Sucks? Eq. 7, k = 3.75)."""
+    """Exposed fraction f from a 3.75x media-latency change (HBF Sucks? Eq. 7).
+
+    f = (dT / T) / (1 - 1/k), with T the slow medium's mean E2E. Near
+    saturation queueing makes dT nonlinear, so f above 100% means the
+    first-order model does not apply there.
+    """
+    sweeps = [
+        ("paper tier as printed", "E1", "paper-HBF2-8us", "paper-HBF2-30us"),
+        (
+            "paper tier, rank share + batched I/O",
+            "E1M",
+            "paper-HBF2-rank-batch-8us",
+            "paper-HBF2-rank-batch-30us",
+        ),
+        ("4H+4F (HBFSim stack)", "E1M", "4H+4F-lat1x", "4H+4F-lat3.75x"),
+    ]
     out = []
-    for trace in TRACES:
-        fast = select(rows, experiment="E1", system="paper-HBF2-8us", trace=trace)
-        slow = select(rows, experiment="E1", system="paper-HBF2-30us", trace=trace)
-        if fast and slow:
-            tf, ts = num(fast[0]["e2e_mean_s"]), num(slow[0]["e2e_mean_s"])
-            change = (ts - tf) / ts
-            f = change / (1 - 1 / 3.75)
-            out.append(
-                [
-                    trace,
-                    fast[0]["load"],
-                    f"{ts:.2f}",
-                    f"{tf:.2f}",
-                    f"{100 * change:.2f}%",
-                    f"{100 * f:.2f}%",
-                ]
-            )
+    for label, experiment, fast_name, slow_name in sweeps:
+        for trace in TRACES:
+            fast = select(rows, experiment=experiment, system=fast_name, trace=trace)
+            slow = select(rows, experiment=experiment, system=slow_name, trace=trace)
+            if fast and slow:
+                tf, ts = num(fast[0]["e2e_mean_s"]), num(slow[0]["e2e_mean_s"])
+                change = (ts - tf) / ts
+                f = change / (1 - 1 / 3.75)
+                out.append(
+                    [
+                        label,
+                        trace,
+                        fast[0]["load"],
+                        f"{ts:.2f}",
+                        f"{tf:.2f}",
+                        f"{100 * change:.1f}%",
+                        f"{100 * f:.1f}%",
+                    ]
+                )
     if out:
         write_table(
             "t_media_sweep",
             [
+                "tier",
                 "trace",
                 "load",
-                "E2E at 30/300 us (s)",
-                "E2E at 8/80 us (s)",
+                "E2E slow (s)",
+                "E2E fast (s)",
                 "change",
                 "exposed fraction f",
             ],
@@ -258,23 +279,76 @@ def media_sweep(rows):
 # E2: package organization, SLO capacity
 # ----------------------------------------------------------------------------
 SYSTEMS = ("8H+SSD4", "4H+SSD4", "4H+4F", "8H+4F", "2H+6F")
+SYSTEMS_ALL = SYSTEMS + ("8H+SSD16", "4H+SSD16")
+
+
+def table_paper_fix(rows):
+    """HBF-2 over SSD12 as printed, with the rank share, and with batched I/O."""
+    pairs = [
+        ("as printed", "E1", "paper-SSD12", "paper-HBF2"),
+        ("rank share", "E1C", "paper-SSD12-rank", "paper-HBF2-rank"),
+        (
+            "rank share + batched I/O",
+            "E1C",
+            "paper-SSD12-rank-batch",
+            "paper-HBF2-rank-batch",
+        ),
+    ]
+    out = []
+    for label, experiment, ssd_name, hbf_name in pairs:
+        caps = capacity_table(rows, experiment, (ssd_name, hbf_name))
+        for trace in TRACES:
+            ssd_cap, hbf_cap = caps.get((ssd_name, trace)), caps.get((hbf_name, trace))
+            ratios = []
+            for cell in select(
+                rows, experiment=experiment, system=hbf_name, trace=trace, label=""
+            ):
+                base = select(
+                    rows,
+                    experiment=experiment,
+                    system=ssd_name,
+                    trace=trace,
+                    load=lambda v, l=cell["load"]: num(v) == num(l),
+                )
+                if (
+                    base
+                    and num(base[0]["slo_pct"]) >= SLO_SHARE
+                    and num(cell["slo_pct"]) >= SLO_SHARE
+                ):
+                    ratios.append(num(cell["e2e_mean_s"]) / num(base[0]["e2e_mean_s"]))
+            if ssd_cap and hbf_cap:
+                out.append(
+                    [
+                        label,
+                        trace,
+                        f"{statistics.fmean(ratios):.2f}" if ratios else "n/a",
+                        f"{hbf_cap[0] / ssd_cap[0]:.2f}",
+                    ]
+                )
+    if out:
+        write_table(
+            "t_paper_fix",
+            ["accounting", "trace", "E2E ratio (loads in SLO)", "SLO capacity ratio"],
+            out,
+        )
 
 
 def fig_capacity(rows):
-    caps = capacity_table(rows, "E2", SYSTEMS)
+    caps = capacity_table(rows, ("E2", "E2B"), SYSTEMS_ALL)
     if not caps:
         return {}
-    fig, ax = plt.subplots(figsize=(6.6, 2.1))
-    width = 0.16
+    fig, ax = plt.subplots(figsize=(6.8, 2.1))
+    width = 0.12
     table = []
-    for i, system in enumerate(SYSTEMS):
+    systems = [s for s in SYSTEMS_ALL if any((s, t) in caps for t in TRACES)]
+    for i, system in enumerate(systems):
         color, _ = STYLE[system]
         xs, ys = [], []
         for j, trace in enumerate(TRACES):
             base = caps.get(("8H+SSD4", trace))
             value = caps.get((system, trace))
             if base and value and base[0] > 0:
-                xs.append(j + (i - 2) * width)
+                xs.append(j + (i - (len(systems) - 1) / 2) * width)
                 ys.append(value[0] / base[0])
         ax.bar(xs, ys, width=width - 0.02, color=color, label=system, zorder=3)
     for trace in TRACES:
@@ -289,15 +363,22 @@ def fig_capacity(rows):
                     if (s, trace) in caps
                     else "n/a"
                 )
-                for s in SYSTEMS
+                for s in systems
             ]
         )
     ax.axhline(1.0, color=MUTED, linewidth=0.8, zorder=2)
     ax.set_xticks(range(len(TRACES)), TRACES)
     ax.set_ylabel("SLO capacity vs 8H+SSD4")
-    ax.legend(frameon=False, ncol=5, loc="upper center", bbox_to_anchor=(0.5, 1.22))
+    ax.legend(
+        frameon=False,
+        ncol=len(systems),
+        loc="upper center",
+        bbox_to_anchor=(0.5, 1.22),
+        fontsize=6.5,
+        columnspacing=1.0,
+    )
     save(fig, "f2_capacity")
-    write_table("t_capacity", ["trace"] + list(SYSTEMS), table)
+    write_table("t_capacity", ["trace"] + list(systems), table)
     return caps
 
 
@@ -342,7 +423,7 @@ POLICY_LABEL = {
     "writeback-reuse": "write-back+reuse",
 }
 MID = {"traceA": "1.5", "traceB": "1.5", "coder": "0.5", "thinking": "1"}
-LOW = {"traceA": "1", "traceB": "1", "coder": "0.4", "thinking": "0.75"}
+LOW = {"traceA": "1", "traceB": "1", "coder": "0.2", "thinking": "0.3"}
 
 
 def policy_cell(rows, system, policy, trace, load):
@@ -499,27 +580,47 @@ def table_traffic(rows):
 
 
 def fig_endurance(rows):
+    """Write volume and wear-out life per policy (node level, MID load)."""
     out = []
     for system in ("8H+SSD4", "4H+4F", "8H+4F"):
         for policy in POLICIES:
-            lives = []
+            per_day, dwpd, lives, tlc = [], [], [], []
             for trace in TRACES:
                 cell = policy_cell(rows, system, policy, trace, MID[trace])
-                if cell:
-                    lives.append(num(cell["life_years"]))
+                if not cell:
+                    continue
+                per_day.append(num(cell["flash_bytes_written_per_day"]) / 1e12)
+                dwpd.append(num(cell["dwpd"]))
+                life = num(cell["life_years"])
+                lives.append(life)
+                pe = num(cell["pe_cycles"])
+                if cell.get("flash_kind") == "hbf" and pe:
+                    tlc.append(
+                        life * 3_000 / pe
+                    )  # TLC endurance, as HBF Sucks? assumes
             if lives:
+                fmt = lambda v: f"{v:.1f}" if v < 1e4 else "> 10k"  # noqa: E731
                 out.append(
                     [
                         system,
                         POLICY_LABEL[policy],
-                        f"{min(lives):.1f}",
-                        f"{statistics.median(lives):.1f}",
+                        f"{statistics.median(per_day):.0f}",
+                        f"{statistics.median(dwpd):.2f}",
+                        fmt(min(lives)),
+                        fmt(min(tlc)) if tlc else "n/a",
                     ]
                 )
     if out:
         write_table(
             "t_endurance",
-            ["system", "policy", "shortest life (y)", "median life (y)"],
+            [
+                "system",
+                "policy",
+                "TB/day (median)",
+                "DWPD (median)",
+                "life (y, worst trace)",
+                "life at TLC 3K P/E (y)",
+            ],
             out,
         )
 
@@ -915,6 +1016,7 @@ def main():
     rows = load_rows()
     fig_paper(rows)
     media_sweep(rows)
+    table_paper_fix(rows)
     caps = fig_capacity(rows)
     fig_load_curves(rows)
     fig_policies(rows)
