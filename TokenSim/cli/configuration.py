@@ -50,7 +50,7 @@ def build_parallel_config(
         expert_parallel_size=args.expert_parallel_size,
         expert_placement_strategy=args.expert_placement_strategy,
         all2all_backend=args.all2all_backend,
-        eplb_redundant_experts=args.eplb_redundant_experts,
+        eplb_redundant_experts=args.eplb_redundant_experts,  # hbf-plus: EPLB
     )
 
 

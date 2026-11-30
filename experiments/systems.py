@@ -6,8 +6,9 @@ Naming rule, always HBM first and always per GPU:
     "<h>H+SSD<d>"    h HBM3e stacks per GPU and d SSDs shared by the node
 
 A B200 package has 8 memory sites. "4H+4F" gives half of them to HBF;
-"8H+4F" keeps all 8 HBM stacks and adds 4 HBF stacks (HBF-3-style extra
-sites), which isolates the flash tier from the loss of HBM.
+"8H+4F" keeps all 8 HBM stacks and adds 4 HBF stacks on sites beyond the
+B200's 8 (a hypothetical larger package), which isolates the flash tier from
+the loss of HBM.
 
 Units are explicit: capacities in bytes, bandwidths in bytes per second.
 Per-stack values live in the presets (examples/storage/hbf/tokensim_hbf/

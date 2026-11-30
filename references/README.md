@@ -2,9 +2,9 @@
 
 Where every mechanism, parameter and dataset in hbf-plus comes from.
 
-PDFs live in `papers/` (git-ignored). `fetch_papers.sh` downloads the arXiv and
-open papers; the IEEE CAL letters (`lca26-*.pdf`) are paywalled and must be
-added by hand.
+PDFs live in `papers/`, which git ignores.
+`fetch_papers.sh` downloads the arXiv papers and the other open papers.
+The IEEE Computer Architecture Letters (CAL, `lca26-*.pdf`) are paywalled and must be added by hand.
 
 ## Code
 
@@ -26,15 +26,15 @@ added by hand.
 
 | Trace | Source (revision) | License | Used |
 |---|---|---|---|
-| traceA, traceB, coder, thinking | [alibaba-edu/qwen-bailian-usagetraces-anon](https://github.com/alibaba-edu/qwen-bailian-usagetraces-anon) (`5f7439c5`) | see repository | all experiments |
-| conversation, toolagent | Mooncake `FAST25-release/traces` (`1d0e4c7`) | Apache-2.0 | public-trace extension |
-| freeinference | [harvardMadsys/freeinference_agentic_trace](https://huggingface.co/datasets/harvardMadsys/freeinference_agentic_trace) (`bb26cf7`) | CC BY 4.0 | public-trace extension |
-| weka | [semianalysisai/cc-traces-weka-062126](https://huggingface.co/datasets/semianalysisai/cc-traces-weka-062126) (`23f152f`) | Apache-2.0 | public-trace extension |
+| traceA, traceB, coder, thinking | [alibaba-edu/qwen-bailian-usagetraces-anon](https://github.com/alibaba-edu/qwen-bailian-usagetraces-anon) (`5f7439c5`) | Apache-2.0 | all experiments except CALX, X1 and X2 |
+| conversation, toolagent | Mooncake `FAST25-release/traces` (`1d0e4c7`) | Apache-2.0 | CALX, X1, X2 |
+| freeinference | [harvardMadsys/freeinference_agentic_trace](https://huggingface.co/datasets/harvardMadsys/freeinference_agentic_trace) (`bb26cf7`) | CC BY 4.0 | CALX, X1, X2 |
+| weka | [semianalysisai/cc-traces-weka-062126](https://huggingface.co/datasets/semianalysisai/cc-traces-weka-062126) (`23f152f`) | Apache-2.0 | CALX, X1, X2 |
 
-Considered but not used: Azure GHCP coding-agent traces and TraceLab (no
-prefix hashes or text), LMCache agentic traces (text only, no arrival times),
-ServeGen (distributions only), and the MoE expert-selection traces on Hugging
-Face (gated). `experiments/traces/` converts the traces that are used.
+The Bailian traces are Git Large File Storage (LFS) objects, so [experiments/README.md](../experiments/README.md#setup) downloads them with curl.
+`experiments/traces/` converts the other traces, and each converter's docstring gives its download command.
+
+Considered but not used: Azure GHCP coding-agent traces and TraceLab (no prefix hashes or text), LMCache agentic traces (text only, no arrival times), ServeGen (distributions only), and the mixture-of-experts (MoE) expert-selection traces on Hugging Face (gated).
 
 ## Papers
 
@@ -63,22 +63,8 @@ Face (gated). `experiments/traces/` converts the traces that are used.
 | Cost | When Is HBF Cost-Effective? (arXiv 2611.11036) | Break-even analysis | `arxiv-2611.11036.pdf` |
 | Other device | Dissecting CXL Memory (arXiv 2409.14317) | `cxl_dram` preset | `arxiv-2409.14317.pdf` |
 
-Prices in the cost model (`experiments/cost.py`) cite the AWS Pricing API
-(p6-b200.48xlarge), Capital & Compute's HBM price tracker, StorageReview's
-VDURA SSD price report and Sandisk's HBF announcement.
+Prices in the cost model (`experiments/analysis/cost.py`) cite the AWS Pricing API (p6-b200.48xlarge), Capital & Compute's HBM price tracker, StorageReview's VDURA SSD price report and Sandisk's HBF announcement.
 
 ## Related reading
 
-Not used directly, kept for context: SlipStream (arXiv 2611.14776), Beyond Capacity (arXiv 2608.14333), MoE in a Box (arXiv
-2609.15636), Potential Applications of HBF (arXiv 2608.13127), Exploring HBF
-(arXiv 2608.13868), KV Residency in Agentic Workloads (arXiv 2610.22863), The
-Storage View of KV Cache (arXiv 2611.10178), Gandalf (arXiv 2610.30791), SARIA
-(arXiv 2610.31169), EfficientAgent (arXiv 2609.33762), Write-aware KV policy
-for HBF (arXiv 2609.07175), When Fancy Eviction Fails (arXiv 2609.28870),
-STRAW (arXiv 2501.02517), Read Disturb in MLC NAND (arXiv 1805.03283), 3D NAND
-retention (arXiv 1807.05140), Managed-Retention Memory (arXiv 2501.09605), The
-Five-Minute Rule 40 Years Later (arXiv 2511.03944), TEMPO (arXiv 2608.13057),
-vExpert (arXiv 2611.06057), Fiddler (arXiv 2402.07033), DeepSeek-V3 insights
-(arXiv 2505.09343), ServeGen (arXiv 2505.09999), TraceLab (arXiv 2606.30560),
-Agentic Coding in the Wild (arXiv 2608.00101) and Patterns behind Chaos (arXiv
-2510.05497).
+Not used directly, kept for context: SlipStream (arXiv 2611.14776), Beyond Capacity (arXiv 2608.14333), MoE in a Box (arXiv 2609.15636), Potential Applications of HBF (arXiv 2608.13127), Exploring HBF (arXiv 2608.13868), KV Residency in Agentic Workloads (arXiv 2610.22863), The Storage View of KV Cache (arXiv 2611.10178), Gandalf (arXiv 2610.30791), SARIA (arXiv 2610.31169), EfficientAgent (arXiv 2609.33762), Write-aware KV policy for HBF (arXiv 2609.07175), When Fancy Eviction Fails (arXiv 2609.28870), STRAW (arXiv 2501.02517), Read Disturb in MLC NAND (arXiv 1805.03283), 3D NAND retention (arXiv 1807.05140), Managed-Retention Memory (arXiv 2501.09605), The Five-Minute Rule 40 Years Later (arXiv 2511.03944), TEMPO (arXiv 2608.13057), vExpert (arXiv 2611.06057), Fiddler (arXiv 2402.07033), DeepSeek-V3 insights (arXiv 2505.09343), ServeGen (arXiv 2505.09999), TraceLab (arXiv 2606.30560), Agentic Coding in the Wild (arXiv 2608.00101) and Patterns behind Chaos (arXiv 2510.05497).

@@ -50,6 +50,7 @@ class BlockTransferPlans:
                 "protocol": transfer.protocol,
                 "connector": self.name,
                 "pool_keys": pool_keys,
+                "link_s": self._link_seconds(transfer, offload=tier != "memory"),
             },
         )
 
@@ -103,6 +104,9 @@ class BlockTransferPlans:
                 "connector": self.name,
                 "pool_keys": pool_keys,
                 "request": req,
+                "link_s": self._link_seconds(
+                    transfer, offload=self.options.enable_offload
+                ),
             },
         )
 

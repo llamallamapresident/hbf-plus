@@ -19,7 +19,8 @@ Sources, one per policy:
   (T1/T2 lists, B1/B2 ghosts bounded by capacity, target_t1_size adapted on
   ghost hits, evict from T1 when it is at or above target).
 * ``s3fifo``: S3-FIFO (Yang et al., SOSP 2023) following the authors' C code in
-  libCacheSim,
+  the paper's artifact repository Thesys-lab/sosp23-s3fifo at commit 6bc49d9,
+  which carries its own snapshot of libCacheSim,
   https://github.com/Thesys-lab/sosp23-s3fifo/blob/6bc49d9/libCacheSim/libCacheSim/cache/eviction/S3FIFO.c
   (10% small FIFO, ghost FIFO of 90% of capacity, main FIFO with a 2-bit
   clock, move to main at frequency 2).
@@ -277,7 +278,7 @@ class ARCPolicy(EvictionPolicy):
 
 
 class S3FIFOPolicy(EvictionPolicy):
-    """S3-FIFO, following libCacheSim's ``S3FIFO.c``.
+    """S3-FIFO, following ``S3FIFO.c`` in the sosp23-s3fifo snapshot (6bc49d9).
 
     New keys enter the small FIFO unless the ghost FIFO remembers them, in
     which case they enter the main FIFO. Each hit raises a key's frequency,
@@ -323,7 +324,7 @@ class S3FIFOPolicy(EvictionPolicy):
 
     # Both queues are worked from the head in place (O(1) amortized per
     # eviction). A key the store cannot drop yet (pinned) rotates to the tail,
-    # a small departure from libCacheSim, which has no pinned objects.
+    # a small departure from the sosp23 S3FIFO.c, which has no pinned objects.
 
     def _evict_small(self, can_evict):
         for _ in range(len(self.small)):
@@ -333,7 +334,7 @@ class S3FIFOPolicy(EvictionPolicy):
                 continue
             del self.small[key]
             if self.freq[key] >= self.move_to_main_threshold:
-                # libCacheSim re-inserts the object into main as a new entry,
+                # The sosp23 S3FIFO.c re-inserts the object into main as a new entry,
                 # so its clock frequency starts again at 0.
                 self.main[key] = None
                 self.freq[key] = 0

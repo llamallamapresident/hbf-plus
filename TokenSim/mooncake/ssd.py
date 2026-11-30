@@ -87,9 +87,11 @@ class OffloadTier:
         # and the program a read waits behind.
         # Extrapolated to zero bytes from 1- and 2-byte estimates (affine there).
         self._fixed = {
-            op: max(0.0, 2 * self._latency(op, 1) - self._latency(op, 2))
-            if self.capacity_blocks > 0
-            else 0.0
+            op: (
+                max(0.0, 2 * self._latency(op, 1) - self._latency(op, 2))
+                if self.capacity_blocks > 0
+                else 0.0
+            )
             for op in ("read", "write")
         }
         self._init_segments()
@@ -163,12 +165,23 @@ class OffloadTier:
         self._open = 0
         self._fill = 0
 
-    def _place(self, key: str, blocks: int, now: float, op: OffloadOperation) -> None:
+    def _place(
+        self, key: str, blocks: int, now: float, op: OffloadOperation, channel=None
+    ) -> None:
         if self.gc == "none":
             return
         self._append(key, blocks)
+        stalled = False
         while len(self._free) < self.reserve_segments:
-            self._collect(now, op)
+            before = self._free_blocks()
+            self._collect(now, op, channel, force=stalled)
+            # One-block keys always gain space. Multi-block keys can strand
+            # the tail of a unit, or every live key can be pinned; after a
+            # pass that gains nothing the next victim is dropped outright.
+            stalled = self._free_blocks() <= before
+
+    def _free_blocks(self) -> int:
+        return (len(self._free) + 1) * self.seg_blocks - self._fill
 
     def _append(self, key: str, blocks: int) -> None:
         if self._fill + blocks > self.seg_blocks:
@@ -186,7 +199,9 @@ class OffloadTier:
         else:
             self._closed.add(self._open)
 
-    def _collect(self, now: float, op: OffloadOperation) -> None:
+    def _collect(
+        self, now: float, op: OffloadOperation, channel=None, force=False
+    ) -> None:
         victim = min(self._closed, key=self._seg_valid.__getitem__)
         self._closed.remove(victim)
         op.gc_segments += 1
@@ -195,10 +210,11 @@ class OffloadTier:
         for key in list(self._seg_keys[victim]):
             blocks = self._blocks[key]
             pinned = self._protected_until.get(key, 0) > now
+            fits = self._fill + blocks <= self.seg_blocks or bool(self._free)
             self._seg_valid[victim] -= blocks
             self._seg_keys[victim].discard(key)
             del self._seg_of[key]
-            if drop and not pinned:
+            if (drop and not pinned) or force or not fits:
                 op.gc_dropped += blocks
                 op.evicted_unread += self._reads.get(key, 0) == 0
                 op.evicted_keys.append(key)
@@ -207,7 +223,7 @@ class OffloadTier:
             # Relocate: the copy occupies the program lane like a host write.
             op.gc_copied += blocks
             copy = self._service("write", blocks * self.block_bytes, batched=False)
-            self._queued("write", copy, now, None)
+            self._queued("write", copy, now, channel)
             self._append(key, blocks)
         self._free.append(victim)
 
@@ -352,7 +368,7 @@ class OffloadTier:
             evicted_unread=unread,
             queue_wait=wait,
         )
-        self._place(key, blocks, start, op)
+        self._place(key, blocks, start, op, channel)
         return op
 
     @property
@@ -399,19 +415,24 @@ class OffloadTier:
         rw = self.config.media_rw
         lane = ("rw" if rw == "shared" else operation, where)
         start = max(issue_at, self._busy_until.get(lane, 0.0))
-        if rw == "read_priority" and operation == "read":
+        if rw == "read_priority" and operation == "read" and fixed > 0:
+            # Only an I/O's first command waits; the rest of a batch follows it.
             program = self._fixed["write"]
             busy = self._busy_until.get(("write", where), 0.0)
             if program > 0 and busy > start:
                 # Programs run back to back; the one in service finishes first.
                 start += (busy - start) % program
-        wait = start - issue_at
         depth = self.config.media_queue_depth
         if depth > 1:
-            self._busy_until[lane] = start + max(transfer, fixed / depth)
-            return max(issue_at + fixed, start + transfer) - issue_at, wait
-        self._busy_until[lane] = start + service
-        return wait + service, wait
+            # The fixed latency runs from issue, overlapped with up to
+            # ``depth`` outstanding commands; the bytes wait for the lane.
+            done = max(issue_at + fixed, start) + transfer
+            self._busy_until[lane] = max(done, start + fixed / depth)
+        else:
+            done = start + service
+            self._busy_until[lane] = done
+        latency = done - issue_at
+        return latency, max(0.0, latency - service)
 
     def _read_latency(self, bytes_: int) -> float:
         return self._latency("read", bytes_)

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Download the papers listed in references/README.md into references/papers/.
+# The IEEE CAL letters (lca26-*.pdf) are paywalled; add them by hand.
 set -euo pipefail
 cd "$(dirname "$0")" && mkdir -p papers && cd papers
 for id in 2608.11668 2503.08415 2609.39131 2610.23503 2609.09800 2611.11036 2407.00079 2506.02634 \
@@ -15,4 +16,5 @@ done
 [ -s fast03-arc-megiddo.pdf ] || curl -sSL -o fast03-arc-megiddo.pdf https://www.usenix.org/legacy/events/fast03/tech/full_papers/megiddo/megiddo.pdf
 [ -s hotinfra26-micron-hbf.pdf ] || curl -sSL -o hotinfra26-micron-hbf.pdf https://hotinfra.org/2026/papers/hotinfra26-final83.pdf
 [ -s ocp-hbf-spec-v0.7.0.pdf ] || curl -sSL -o ocp-hbf-spec-v0.7.0.pdf https://www.opencompute.org/documents/ocp-hbf-architecture-specification-v0-7-0-final-pdf
+[ -s zenodo-freeinference-sessions.pdf ] || curl -sSL -o zenodo-freeinference-sessions.pdf "https://zenodo.org/records/23903440/files/view.pdf?download=1"
 ls -1 | wc -l

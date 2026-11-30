@@ -1,14 +1,18 @@
 """Cut each Bailian trace into non-overlapping windows with timestamps rebased to 0.
 
-Every experiment cell replays one window, and each comparison repeats on
-several windows so results carry an interval across workload samples (the
-simulator itself is deterministic, so the workload is the source of variance).
+The WINDOWS experiment replays the five traceA windows to give results an
+interval across workload samples (the simulator itself is deterministic, so
+the workload is the source of variance). Every other Bailian cell replays
+the full trace. The SMOKE experiment replays the first 400 requests of
+traceA's first window, written as ``smoke_w0.jsonl``.
 
-    python experiments/prepare_windows.py            # 5 windows of 20 min per trace
+    python experiments/traces/prepare_windows.py     # 5 windows of 20 min per trace
 
 Inputs: dataset/bailian/qwen_<trace>_blksz_16.jsonl from
 https://github.com/alibaba-edu/qwen-bailian-usagetraces-anon at commit
 5f7439c51ec248a0c585f7d90a41a6f57773b912 (sha256 values in experiments/README.md).
+Outputs: dataset/windows/<trace>_w<index>.jsonl, smoke_w0.jsonl and
+windows.json (requests and mean lengths per window).
 """
 
 from __future__ import annotations
@@ -17,8 +21,9 @@ import argparse
 import json
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 TRACES = ("traceA", "traceB", "coder", "thinking")
+SMOKE_REQUESTS = 400  # the SMOKE experiment's window: traceA window 0
 
 
 def cut(trace: str, windows: int, minutes: float, out: Path) -> list[dict]:
@@ -59,6 +64,13 @@ def cut(trace: str, windows: int, minutes: float, out: Path) -> list[dict]:
     return summary
 
 
+def write_smoke(out: Path) -> None:
+    """The first SMOKE_REQUESTS requests of traceA's first window."""
+    with (out / "traceA_w0.jsonl").open() as source:
+        lines = [line for _, line in zip(range(SMOKE_REQUESTS), source)]
+    (out / "smoke_w0.jsonl").write_text("".join(lines))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--windows", type=int, default=5)
@@ -70,6 +82,8 @@ def main():
     summary = []
     for trace in args.traces:
         summary += cut(trace, args.windows, args.minutes, out)
+    if "traceA" in args.traces:
+        write_smoke(out)
     (out / "windows.json").write_text(json.dumps(summary, indent=1))
     for row in summary:
         print(row)

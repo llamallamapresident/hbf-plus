@@ -22,3 +22,26 @@ DeepGEMM
 The fused-expert work and storage estimates follow the published DeepGEMM kernel geometry.
 Retained attribution is in code and the operator-data source records.
 The upstream license is third_party/licenses/DeepGEMM-MIT.txt.
+
+hbf-plus
+hbf-plus modifies TokenSim for High-Bandwidth Flash (HBF) studies.
+As Apache-2.0 section 4(b) requires, every TokenSim file it changes carries comments marked hbf-plus that describe the changes, and its new modules live in TokenSim/hbfplus/.
+
+DeepSeek EPLB
+Copyright (c) 2025 DeepSeek.
+TokenSim/hbfplus/deepseek_eplb.py is vendored verbatim from deepseek-ai/EPLB (https://github.com/deepseek-ai/EPLB) at revision d52c72d5b2f2fb4c41afbf8eb21366820239913d under the MIT license.
+The license is third_party/licenses/DeepSeek-EPLB-MIT.txt.
+
+SGLang
+The LRU, LFU, FIFO, MRU and FILO eviction orders in TokenSim/hbfplus/eviction.py follow python/sglang/srt/mem_cache/evict_policy.py of sgl-project/sglang (https://github.com/sgl-project/sglang) at revision aa1fb7030b8b10a2cde0587964442b9465905f2d, which is licensed under Apache-2.0.
+The second-hit admission rule (TokenSim/hbfplus/admission.py) and the write-back policy of the block-store connector follow the HiCache rules of the same revision.
+
+vLLM ARC
+The ARC eviction policy in TokenSim/hbfplus/eviction.py follows vllm/v1/kv_offload/cpu/policies/arc.py of vLLM at revision 6d779a4ff1f8d1e5dd4c7990bb8c314f40b9cba5, which is licensed under Apache-2.0.
+This revision differs from the one the scheduler design above follows.
+
+S3-FIFO
+The S3-FIFO eviction policy in TokenSim/hbfplus/eviction.py follows libCacheSim's S3FIFO.c as published in Thesys-lab/sosp23-s3fifo (https://github.com/Thesys-lab/sosp23-s3fifo) at revision 6bc49d9, which its README releases under Apache-2.0.
+
+HBFSim
+The hbfsim_mbzuai preset in examples/storage/hbf/tokensim_hbf/presets.py takes its parameter values from configs/systems/2hbm-6hbf.cfg of FlashLabAE/HBFSim (https://github.com/FlashLabAE/HBFSim) at revision 8ab183c, which is licensed under MIT.

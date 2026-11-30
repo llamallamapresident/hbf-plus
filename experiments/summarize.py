@@ -117,8 +117,10 @@ def row_for(cell_dir: Path) -> dict | None:
         block_bytes = result["kv_cache_bytes_per_token_per_rank"] * (
             result.get("kv_cache_block_size") or 16
         )
-        capacity = profile.get("capacity_blocks", 0) * block_bytes * (
-            1 if cell.get("as_printed") else gpus
+        capacity = (
+            profile.get("capacity_blocks", 0)
+            * block_bytes
+            * (1 if cell.get("as_printed") else gpus)
         )
         # Physical writes: host writes times the preset's write amplification,
         # plus blocks the erase-unit reclaim copied and read-disturb rewrites.

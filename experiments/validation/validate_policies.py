@@ -5,10 +5,16 @@ is the cache simulator the S3-FIFO authors built; it implements LRU, FIFO,
 LFU, ARC and S3-FIFO in C. Both sides replay the same request streams into
 caches of unit-size objects and report miss ratios.
 
-    python experiments/validate_policies.py make      # write the request streams
-    python experiments/validate_policies.py ours      # our policies
-    python experiments/validate_policies.py lcs       # libCacheSim (Linux; WSL on Windows)
-    python experiments/validate_policies.py compare   # table + experiments/results/validation/policies.csv
+    python experiments/validation/validate_policies.py make      # write the request streams
+    python experiments/validation/validate_policies.py ours      # our policies
+    python experiments/validation/validate_policies.py lcs       # libCacheSim (Linux; WSL on Windows)
+    python experiments/validation/validate_policies.py compare   # table + experiments/validation/policies.csv
+
+The streams and both sides' miss ratios go to a scratch directory, by default
+``hbfplus-validate-policies`` under the system's temporary directory. Pass the
+same ``--work DIR`` to every step when they run on different systems (for
+example the ``lcs`` step under WSL). Only ``compare`` writes into the
+repository, to experiments/validation/policies.csv.
 
 Streams: two Zipf streams (alpha 0.8 and 1.0, 20,000 objects, 200,000
 requests, seed 0) and the first 4,000 requests of Bailian traceA as KV block
@@ -17,14 +23,17 @@ accesses (each prompt's 16-token block ids, prefix-chained as TokenSim keys).
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import random
 import sys
+import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "experiments/results/validation"
+ROOT = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+WORK = Path(tempfile.gettempdir()) / "hbfplus-validate-policies"
 POLICIES = ("lru", "fifo", "lfu", "arc", "s3fifo")
 LCS_NAMES = {
     "lru": "LRU",
@@ -36,8 +45,8 @@ LCS_NAMES = {
 SIZES = (0.01, 0.05, 0.1, 0.2)
 
 
-def make():
-    OUT.mkdir(parents=True, exist_ok=True)
+def make(work: Path):
+    work.mkdir(parents=True, exist_ok=True)
     rng = random.Random(0)
     for alpha in (0.8, 1.0):
         objects = 20_000
@@ -45,7 +54,7 @@ def make():
         order = list(range(objects))
         rng.shuffle(order)
         stream = rng.choices(order, weights=weights, k=200_000)
-        (OUT / f"zipf{alpha}.txt").write_text("\n".join(map(str, stream)))
+        (work / f"zipf{alpha}.txt").write_text("\n".join(map(str, stream)))
     ids, stream = {}, []
     with open(ROOT / "dataset/bailian/qwen_traceA_blksz_16.jsonl") as f:
         for index, line in enumerate(f):
@@ -55,14 +64,14 @@ def make():
             for block in json.loads(line)["hash_ids"]:
                 parent = ids.setdefault((parent, block), len(ids))
                 stream.append(parent)
-    (OUT / "traceA_blocks.txt").write_text("\n".join(map(str, stream)))
-    print("streams written to", OUT)
+    (work / "traceA_blocks.txt").write_text("\n".join(map(str, stream)))
+    print("streams written to", work)
 
 
-def streams():
+def streams(work: Path):
     return {
         p.stem: [int(x) for x in p.read_text().split()]
-        for p in sorted(OUT.glob("*.txt"))
+        for p in sorted(work.glob("*.txt"))
     }
 
 
@@ -96,10 +105,10 @@ def miss_ratio_lcs(name, stream, capacity):
     return misses / len(stream)
 
 
-def run(side):
+def run(work: Path, side: str):
     function = miss_ratio_ours if side == "ours" else miss_ratio_lcs
     rows = []
-    for stream_name, stream in streams().items():
+    for stream_name, stream in streams(work).items():
         unique = len(set(stream))
         for share in SIZES:
             capacity = max(10, int(unique * share))
@@ -114,17 +123,17 @@ def run(side):
                     }
                 )
                 print(rows[-1], flush=True)
-    (OUT / f"{side}.json").write_text(json.dumps(rows, indent=1))
+    (work / f"{side}.json").write_text(json.dumps(rows, indent=1))
 
 
-def compare():
+def compare(work: Path):
     ours = {
         (r["stream"], r["size"], r["policy"]): r
-        for r in json.loads((OUT / "ours.json").read_text())
+        for r in json.loads((work / "ours.json").read_text())
     }
     lcs = {
         (r["stream"], r["size"], r["policy"]): r
-        for r in json.loads((OUT / "lcs.json").read_text())
+        for r in json.loads((work / "lcs.json").read_text())
     }
     rows = []
     for key, mine in sorted(ours.items()):
@@ -139,13 +148,10 @@ def compare():
                 "abs_diff": round(abs(mine["miss_ratio"] - theirs), 4),
             }
         )
-    with (OUT / "policies.csv").open("w", newline="") as f:
+    with (HERE / "policies.csv").open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    tracked = ROOT / "experiments/validation/policies.csv"
-    tracked.parent.mkdir(exist_ok=True)
-    tracked.write_text((OUT / "policies.csv").read_text())
     for policy in POLICIES:
         diffs = [r["abs_diff"] for r in rows if r["policy"] == policy]
         print(
@@ -153,10 +159,19 @@ def compare():
         )
 
 
-if __name__ == "__main__":
-    {
+def main():
+    steps = {
         "make": make,
-        "ours": lambda: run("ours"),
-        "lcs": lambda: run("lcs"),
+        "ours": lambda work: run(work, "ours"),
+        "lcs": lambda work: run(work, "lcs"),
         "compare": compare,
-    }[sys.argv[1]]()
+    }
+    parser = argparse.ArgumentParser()
+    parser.add_argument("step", choices=list(steps))
+    parser.add_argument("--work", type=Path, default=WORK, help="scratch directory")
+    args = parser.parse_args()
+    steps[args.step](args.work)
+
+
+if __name__ == "__main__":
+    main()

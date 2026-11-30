@@ -10,26 +10,25 @@ AWS_SHARED_CREDENTIALS_FILE and AWS_PROFILE). Each instance runs one shard
 (``run.py --shard i/n``), syncs experiments/results to S3 every two minutes,
 writes a DONE marker and terminates itself. A hard shutdown timer
 (``--cap-min``) bounds the cost if anything hangs. Nothing here needs SSH.
+The code package leaves out .git, so ``package`` adds a CODE_VERSION file
+with the local commit and dirty flag, which run.py copies into every cell.json.
 """
 
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import subprocess
+import sys
 import tarfile
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SETUP = json.loads(
-    Path(
-        os.environ.get("HBFPLUS_AWS_SETUP", ROOT / "experiments/aws/setup.json")
-    ).read_text()
-)
-BUCKET = SETUP["bucket"]
-PREFIX = f"s3://{BUCKET}/hbfplus-v2"  # v1 results live under hbfplus/
+SETUP: dict = {}  # experiments/aws/setup.json, loaded by main()
+PREFIX = ""  # s3://<bucket>/<prefix>
 TRACE_URL = (
     "https://media.githubusercontent.com/media/alibaba-edu/qwen-bailian-usagetraces-anon/"
     "5f7439c51ec248a0c585f7d90a41a6f57773b912/qwen_{t}_blksz_16.jsonl"
@@ -57,7 +56,14 @@ def aws(*args, capture=False):
 
 
 def package() -> Path:
+    """Tar the checkout without data, results or .git, plus CODE_VERSION."""
+    sys.path.insert(0, str(ROOT / "experiments"))
+    from run import git_version
+
     path = Path(tempfile.gettempdir()) / "hbfplus-code.tar.gz"
+    version = git_version(ROOT) or {"commit": None, "dirty": None}
+    version_bytes = json.dumps(version).encode()
+    print("code version", version)
 
     def keep(info):
         name = info.name
@@ -70,6 +76,9 @@ def package() -> Path:
                 or item.name == "experiments"
             ):
                 tar.add(item, arcname=item.name, filter=keep)
+        info = tarfile.TarInfo("CODE_VERSION")
+        info.size = len(version_bytes)
+        tar.addfile(info, io.BytesIO(version_bytes))
     return path
 
 
@@ -95,7 +104,7 @@ aws s3 sync --only-show-errors {prefix}/dataset/external/ dataset/external/
 uv venv -q --python 3.12 .venv
 uv pip install -q --python .venv/bin/python -e . -e examples/storage/hbf
 uv pip install -q --python .venv/bin/python torch --index-url https://download.pytorch.org/whl/cpu
-.venv/bin/python experiments/prepare_windows.py
+.venv/bin/python experiments/traces/prepare_windows.py
 .venv/bin/python experiments/run.py {experiments} --shard {shard} --workers {workers} > run.log 2>&1 &
 RUN=$!
 while kill -0 $RUN 2>/dev/null; do
@@ -227,8 +236,6 @@ def pull(_args):
 
 def data(_args):
     """Upload the converted traces the experiment matrix uses to S3."""
-    import sys
-
     sys.path.insert(0, str(ROOT / "experiments"))
     sys.path.insert(0, str(ROOT / "examples/storage/hbf"))
     import matrix
@@ -252,6 +259,16 @@ def data(_args):
         print("uploaded", name)
 
 
+def load_setup() -> None:
+    """Read setup.json (see setup.example.json) and set the S3 prefix."""
+    global PREFIX
+    path = os.environ.get("HBFPLUS_AWS_SETUP", ROOT / "experiments/aws/setup.json")
+    SETUP.update(json.loads(Path(path).read_text()))
+    PREFIX = f"s3://{SETUP['bucket']}/{SETUP.get('prefix', 'hbfplus')}"
+    if SETUP.get("region"):
+        os.environ.setdefault("AWS_DEFAULT_REGION", SETUP["region"])
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
@@ -261,8 +278,10 @@ def main():
     p.add_argument("--machines", type=int, default=3)
     p.add_argument("--instance-type", default="m7a.16xlarge")
     p.add_argument("--workers", type=int, default=60)
-    p.add_argument("--cap-min", type=int, default=240)
-    p.add_argument("--tag", default="", help="names this launch's logs and DONE markers")
+    p.add_argument("--cap-min", type=int, default=360)
+    p.add_argument(
+        "--tag", default="", help="names this launch's logs and DONE markers"
+    )
     p.add_argument(
         "--indices",
         type=int,
@@ -273,6 +292,7 @@ def main():
     sub.add_parser("status").set_defaults(func=status)
     sub.add_parser("pull").set_defaults(func=pull)
     args = parser.parse_args()
+    load_setup()
     args.func(args)
 
 

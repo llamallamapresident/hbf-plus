@@ -4,8 +4,10 @@ hbf-plus adds three things, all optional, so existing configurations behave
 as before:
 
 * ``preset`` and ``stacks``: start from a named device in ``presets.py``
-  (default device: HBFSim MBZUAI) and scale capacity and bandwidth by the
-  device count. Explicit keys override the preset.
+  and scale capacity and bandwidth by the device count. Explicit keys
+  override the preset. The experiments default to the HBFSim (MBZUAI) stack
+  (``hbfsim_mbzuai``); without a preset the plugin keeps the defaults below,
+  128 GiB/s each way and 12/120 us read/write latency.
 * endurance and energy metadata (``pe_cycles``, ``dwpd_rating``,
   ``write_amplification``, ``*_energy_pj_per_bit``, ``idle_power_w``) that the
   analysis scripts read from the result's offload profile.

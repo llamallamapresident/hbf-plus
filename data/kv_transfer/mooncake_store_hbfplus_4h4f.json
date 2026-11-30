@@ -1,0 +1,31 @@
+{
+    "kv_connector": "MooncakeStoreConnector",
+    "kv_connector_extra_config": {
+        "mode": "standalone-store",
+        "protocol": "rdma",
+        "global_segment_size_gb": 1,
+        "local_buffer_size_gb": 1,
+        "memory_capacity_blocks": 1,
+        "replica_num": 1,
+        "admission_policy": "always",
+        "eviction_policy": "lru",
+        "load_async": false,
+        "transfer_overlap": false,
+        "media_queue": "shared",
+        "batch_io": true,
+        "offload_path": "package",
+        "overlap_loads": true,
+        "media_queue_depth": 32,
+        "media_rw": "read_priority",
+        "gc_mode": "drop",
+        "read_reclaim_threshold": 1000000.0,
+        "offload": {
+            "backend": "tokensim_hbf:HBFBackend",
+            "name": "hbf",
+            "config": {
+                "preset": "hbfsim_mbzuai",
+                "stacks": 4
+            }
+        }
+    }
+}

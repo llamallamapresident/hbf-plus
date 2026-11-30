@@ -232,6 +232,7 @@ def build_parser():
         default=None,
         help="Ranks per expert-parallel group; validated against the TP/DP layout and the scope.",
     )
+    # hbf-plus: "eplb" placement and its spare slots (TokenSim/hbfplus/moe.py)
     parser.add_argument(
         "--expert_placement_strategy",
         choices=["linear", "round_robin", "eplb"],
@@ -255,6 +256,7 @@ def build_parser():
         default=None,
         help="Expert-parallel dispatch/combine implementation used for communication cost.",
     )
+    # hbf-plus: "zipf" routing and its exponent (TokenSim/moe/config.py)
     parser.add_argument(
         "--moe_routing_distribution",
         choices=["uniform", "skew", "hot", "burst", "zipf"],

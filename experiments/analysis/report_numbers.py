@@ -1,0 +1,101 @@
+"""LaTeX macros for the numbers the report's text quotes (tables/numbers.tex)."""
+
+from __future__ import annotations
+
+import math
+import statistics
+
+from . import common
+from .common import TRACES, num, select, slo_capacity
+from .package import geo_ratio, mean_ci, window_ratios
+from .paper import in_slo_e2e_ratios, media_sweep
+from .policies import LOW, policy_cell
+
+PCT = "\\%"
+
+
+def price_swing(a, b):
+    """Cost-per-token ratios at the ends of the HBF price sweep, in words."""
+    lo, hi = sorted((a, b))
+    if hi < 1:
+        return f"{100 * (1 - hi):.0f} to {100 * (1 - lo):.0f}{PCT} less"
+    if lo > 1:
+        return f"{100 * (lo - 1):.0f} to {100 * (hi - 1):.0f}{PCT} more"
+    return f"between {100 * (1 - lo):.0f}{PCT} less and {100 * (hi - 1):.0f}{PCT} more"
+
+
+def write_numbers(rows, caps, costs, fixes):
+    """LaTeX macros for the numbers the report's text quotes (tables/numbers.tex)."""
+    pct = lambda v: f"{100 * v:.0f}" + PCT if not math.isnan(v) else "n/a"  # noqa: E731
+    values = {}
+    # Paper as printed, traceA, loads where both systems meet the SLO.
+    ratios = in_slo_e2e_ratios(rows, "E1", "paper-SSD12", "paper-HBF2", "traceA")
+    values["PAPERTRACEA"] = f"{statistics.fmean(ratios):.2f}" if ratios else "n/a"
+    sweep = {(r[0], r[1]): r for r in media_sweep(rows)}
+    printed = sweep.get(("paper tier as printed", "traceA"))
+    fixed = sweep.get(("paper tier, full correction", "traceA"))
+    values["MEDIAASPRINTED"] = printed[5].replace("%", PCT) if printed else "n/a"
+    values["MEDIAFIXED"] = fixed[5].replace("%", PCT) if fixed else "n/a"
+    values["PKGLOSS"] = pct(1 - geo_ratio(caps, "4H+SSD4"))
+    values["MEDIAGAIN"] = pct(geo_ratio(caps, "8H+4F") - 1)
+    values["SSDSIXTEENGAIN"] = pct(geo_ratio(caps, "8H+SSD16") - 1)
+    values["HBFTWOLOSS"] = pct(1 - geo_ratio(caps, "4H+4F"))
+    base = [caps[("8H+SSD4", t)][0] for t in TRACES if ("8H+SSD4", t) in caps]
+    values["BASECAPS"] = (
+        ", ".join(f"{v:.3g}" for v in base[:-1]) + f" and {base[-1]:.3g}"
+        if len(base) > 1
+        else "n/a"
+    )
+    windows = select(rows, experiment="WINDOWS")
+    for name, system in (("WINFOURFOUR", "4H+4F"), ("WINEIGHTFOUR", "8H+4F")):
+        mean, half = mean_ci(window_ratios(windows, system, "1"))
+        values[name] = (
+            f"{100 * abs(mean - 1):.0f}{PCT} ($\\pm${100 * half:.0f}{PCT})"
+            if not math.isnan(mean)
+            else "n/a"
+        )
+    for name, system in (("ASYNCSSD", "8H+SSD4"), ("ASYNCHBF", "8H+4F")):
+        cell = policy_cell(rows, system, "async", "traceA", LOW["traceA"])
+        values[name] = f"{num(cell['e2e_mean_s']):.2f}\\,s" if cell else "n/a"
+    cuts = []
+    for trace in TRACES:
+        base = policy_cell(rows, "4H+4F", "dropin", trace, LOW[trace])
+        for policy in ("selective", "writeback-reuse"):
+            cell = policy_cell(rows, "4H+4F", policy, trace, LOW[trace])
+            if base and cell and num(base["flash_write_bytes"]) > 0:
+                cuts.append(
+                    1 - num(cell["flash_write_bytes"]) / num(base["flash_write_bytes"])
+                )
+    values["WRITECUT"] = (
+        f"{100 * min(cuts):.0f} to {100 * max(cuts):.0f}{PCT}" if cuts else "n/a"
+    )
+    moe = select(rows, experiment=lambda e: e in ("E6", "E6B"), model="qwen3-235b")
+
+    def moe_cap(system, label):
+        pts = [
+            (num(r["load"]), num(r["slo_pct"]))
+            for r in select(moe, system=system, label=label)
+        ]
+        return slo_capacity(pts)[0] if pts else math.nan
+
+    values["MOEPKG"] = pct(1 - moe_cap("4H+4F", "w0") / moe_cap("8H+SSD4", "w0"))
+    values["MOEPKGSSD"] = pct(1 - moe_cap("4H+SSD4", "w0") / moe_cap("8H+SSD4", "w0"))
+    values["MOECONSHBM"] = (
+        f"{moe_cap('4H+4F-consensus', 'w100') / moe_cap('4H+4F', 'w0'):.2f}"
+    )
+    eight = costs.get("rows", {}).get("8H+4F")
+    values["BREAKEVEN"] = "\\$" + (eight[3] if eight else "n/a")
+    ends = costs.get("ends", {}).get("8H+4F")
+    values["PRICESWING"] = price_swing(*ends) if ends else "n/a"
+    by_trace = {r[1]: r for r in fixes if r[0] == "+ device model"}
+    a = by_trace.get("traceA")
+    values["COMPAREFIXED"] = f"{a[2]} times" if a else "n/a"
+    caps_fixed = [(t, num(r[3])) for t, r in by_trace.items()]
+    lower = [f"{t} {100 * (1 - c):.0f}{PCT} lower" for t, c in caps_fixed if c < 0.995]
+    higher = [
+        f"{t} {100 * (c - 1):.0f}{PCT} higher" for t, c in caps_fixed if c > 1.005
+    ]
+    values["COMPARECAP"] = ", ".join(lower + higher) or "n/a"
+    lines = ["\\newcommand{\\" + k + "}{" + v + "}" for k, v in values.items()]
+    (common.TABLES / "numbers.tex").write_text("\n".join(lines) + "\n")
+    return values

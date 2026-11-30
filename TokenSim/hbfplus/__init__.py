@@ -1,0 +1,32 @@
+"""hbf-plus: swappable KV, flash and expert policies for HBF studies.
+
+docs/hbf-plus.md documents every option. Modules in this package:
+
+* ``eviction``: eviction orders for the store's tiers (LRU, FIFO, LFU, MRU,
+  FILO, ARC, S3-FIFO).
+* ``admission``: flash admission rules and the drive-writes-per-day budget.
+* ``moe``: expert load vectors and EPLB placement.
+* ``deepseek_eplb``: DeepSeek's Expert Parallelism Load Balancer, vendored
+  verbatim (MIT).
+* ``weights``: model weights held in HBF instead of HBM.
+
+Hooks in existing TokenSim files carry an ``hbf-plus`` comment
+(``git grep -n hbf-plus``):
+
+* Flash tier: ``mooncake/config.py`` (options), ``mooncake/ssd.py`` (policies,
+  media queue, batched I/O, erase-unit and read reclaim), ``mooncake/store.py``
+  (host-tier order, refused writes), ``mooncake/metrics.py`` and
+  ``storage/metrics.py`` (counters).
+* Write path: ``kv_transfer/connectors/block_store/core.py`` and ``plans.py``
+  (write-back, asynchronous saves, access path, overlapped loads), with the
+  GPU-eviction callback in ``block/kv_cache_manager.py`` and
+  ``llm/llm_scheduler.py``.
+* Weights in HBF: ``config/cache_config.py``, ``config/cluster_config.py`` and
+  ``llm/engine/worker.py``.
+* MoE: ``config/parallel_config.py``, ``moe/config.py``, ``moe/placement.py``,
+  ``moe/routing.py`` and ``latency/operator_table/composition.py`` (Zipf
+  routing, EPLB replicas), and ``operator_data/workload.py`` (the
+  distinct-expert fix).
+* Results and command line: ``reporting/export.py``, ``results.py`` and
+  ``cli/arguments.py``, ``cli/configuration.py``, ``cli/run.py``.
+"""

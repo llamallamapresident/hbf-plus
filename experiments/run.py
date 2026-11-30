@@ -3,10 +3,15 @@
     python experiments/run.py --list                      # experiments and cell counts
     python experiments/run.py E2 E3 --workers 12          # run (skips finished cells)
     python experiments/run.py E2 --shard 0/2              # half of E2 (for a second machine)
+    python experiments/run.py E2 --match coder_wfull_x0.5 # only cells whose id contains this
 
 Each cell writes experiments/results/<experiment>/<cell>/ with cluster.json,
-kv_transfer.json, cell.json (the cell's settings), cmd.txt, log.txt and
-result.json (TokenSim's result). A cell is finished when result.json exists.
+kv_transfer.json, cell.json (the cell's settings), cmd.txt (the TokenSim
+command), log.txt, status.json and result.json (TokenSim's result). A cell is
+finished when result.json exists. cell.json records the code revision under
+``code_version``: the git commit and whether files outside the results differ
+from it (``dirty``), or, in a checkout without .git, the CODE_VERSION file that
+experiments/aws/launch.py writes into its code package.
 
 Every cell uses the same latency model (TokenSim's analytical rooflines, the
 only backend that sees a change of HBM bandwidth), the same scheduler limits
@@ -16,6 +21,7 @@ and open-loop arrivals at the trace's own timestamps, scaled by the load.
 from __future__ import annotations
 
 import argparse
+import functools
 import glob
 import json
 import os
@@ -34,6 +40,7 @@ import matrix  # noqa: E402
 from systems import cluster_config, kv_transfer_config  # noqa: E402
 
 RESULTS = ROOT / "experiments/results"
+CODE_VERSION = ROOT / "CODE_VERSION"  # written by aws/launch.py into its package
 MODELS = {
     "qwen3-32b": ("data/models/qwen3-32b.yaml", False),
     "qwen3-235b": ("data/models/qwen3-235b-a22b.yaml", True),
@@ -57,6 +64,37 @@ COMMON_ARGS = [
 ]
 
 
+def git_version(root: Path = ROOT) -> dict | None:
+    """The checkout's commit and whether its files differ from it (None without git).
+
+    Results under experiments/results are data, so they do not count as changes.
+    """
+    if not (root / ".git").exists():
+        return None
+    try:
+        commit, changes = (
+            subprocess.run(
+                ["git", *args], cwd=root, capture_output=True, text=True, check=True
+            ).stdout.strip()
+            for args in (
+                ["rev-parse", "HEAD"],
+                ["status", "--porcelain", "--", ".", ":!experiments/results"],
+            )
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return {"commit": commit, "dirty": bool(changes)}
+
+
+@functools.cache
+def code_version() -> dict:
+    """The code revision recorded in every cell.json."""
+    version = git_version()
+    if version is None and CODE_VERSION.exists():
+        version = json.loads(CODE_VERSION.read_text())
+    return version or {"commit": None, "dirty": None}
+
+
 def cell_dir(cell: dict) -> Path:
     return RESULTS / cell["experiment"] / cell["id"]
 
@@ -77,6 +115,7 @@ def prepare(cell: dict) -> list[str]:
     # write volume is GPUS x the rank's, and an as-printed tier is node-wide.
     meta["gpus"] = 8
     meta["as_printed"] = cell["system"].as_printed
+    meta["code_version"] = code_version()
     (out / "cell.json").write_text(json.dumps(meta, indent=1, default=str))
     trace = ROOT / f"dataset/windows/{cell['trace']}_w{cell['window']}.jsonl"
     if cell.get("full_trace"):
@@ -147,6 +186,9 @@ def main():
     parser.add_argument(
         "--shard", default="0/1", help="i/n: run every n-th cell starting at i"
     )
+    parser.add_argument(
+        "--match", default="", help="run only cells whose id contains this text"
+    )
     parser.add_argument("--list", action="store_true")
     args = parser.parse_args()
     if args.list or not args.experiments:
@@ -159,7 +201,8 @@ def main():
         return
     index, count = (int(x) for x in args.shard.split("/"))
     cells = [c for name in args.experiments for c in matrix.EXPERIMENTS[name]()]
-    cells = cells[index::count]
+    cells = [c for c in cells if args.match in c["id"]][index::count]
+    code_version()  # once, before the worker threads
     # Longest first: full traces and high loads.
     cells.sort(key=lambda c: (not c.get("full_trace"), -c["load"]))
     print(f"{len(cells)} cells on {args.workers} workers", flush=True)

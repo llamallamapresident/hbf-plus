@@ -1,8 +1,10 @@
-"""Known-answer tests for the hbf-plus additions (TokenSim/hbfplus).
+"""Known-answer tests for the hbf-plus policies, presets, weights and EPLB.
 
+The device model and the KV write path are in test_hbfplus_device.py.
 Each case is small enough to check by hand.
 """
 
+import importlib.util
 import unittest
 from types import SimpleNamespace
 
@@ -229,96 +231,6 @@ class BatchIOTest(unittest.TestCase):
                 self.assertAlmostEqual(timing.blocking_latency, expected)
 
 
-def device_tier(media=None, **options):
-    """An offload tier of 64 B blocks on a 64 B/s device with 1 s latencies."""
-    media_config = {
-        "capacity_bytes": 64 * 64,
-        "seq_read_bandwidth_bytes_per_s": 64,
-        "seq_write_bandwidth_bytes_per_s": 64,
-        "random_4k_read_bandwidth_bytes_per_s": 64,
-        "random_4k_write_bandwidth_bytes_per_s": 64,
-        "read_latency_us": 1e6,
-        "write_latency_us": 1e6,
-        **(media or {}),
-    }
-    config = parse_mooncake_config(
-        {
-            "memory_capacity_blocks": 1,
-            "media_queue": "shared",
-            "offload": {
-                "backend": "tokensim_hbf:HBFBackend",
-                "name": "hbf",
-                "config": media_config,
-            },
-            **options,
-        }
-    )
-    return MooncakeStore(config, block_bytes=64).offload
-
-
-class DeviceModelTest(unittest.TestCase):
-    def test_queue_depth_overlaps_fixed_latency(self):
-        # Two 1-block reads at t=0, each 1 s fixed + 1 s transfer. In turn the
-        # second takes 2 s queued + 2 s; with 32 outstanding its fixed latency
-        # overlaps the first read and only the transfers serialize.
-        for depth, expected in ((1, 4.0), (32, 2.0)):
-            t = device_tier(media_queue_depth=depth)
-            for name in "ab":
-                t.write(name, 1, now=0.0)
-            t.read("a", now=100.0)
-            with self.subTest(depth=depth):
-                self.assertAlmostEqual(t.read("b", now=100.0).latency, expected)
-
-    def test_read_waits_for_program_in_service(self):
-        # A 2 s write (1 s program + 1 s transfer) issued at 10 s holds the
-        # medium until 12 s. A read at 10.5 s: split lanes never wait, a shared
-        # lane waits for the whole write, read priority waits out one program.
-        for rw, wait in (("split", 0.0), ("shared", 1.5), ("read_priority", 0.5)):
-            t = device_tier(media_rw=rw)
-            t.write("old", 1, now=0.0)
-            t.write("new", 1, now=10.0)
-            with self.subTest(rw=rw):
-                self.assertAlmostEqual(t.read("old", now=10.5).queue_wait, wait)
-
-    GEOMETRY = {"capacity_bytes": 12 * 64, "planes": 2, "pages_per_block": 1, "page_bytes": 64}
-
-    def test_erase_unit_reclaim(self):
-        # 6 erase units of 2 blocks; 1 unit of slack plus 2 working units
-        # leave 6 live blocks. Reading a, c and e keeps one live block in each
-        # of the first three units while LRU evicts b, d and f. When fewer than
-        # two units are free, the emptiest unit is reclaimed: "copy" rewrites
-        # its live block, "drop" evicts it.
-        for mode in ("copy", "drop"):
-            t = device_tier(self.GEOMETRY, gc_mode=mode, gc_reserve=0.0)
-            for name in "abcdef":
-                t.write(name, 1, now=0.0)
-            for name in "ace":
-                t.read(name, now=1.0)
-            ops = [t.write(name, 1, now=2.0) for name in "ghi"]
-            with self.subTest(mode=mode):
-                self.assertEqual(sum(op.gc_segments for op in ops), 1)
-                self.assertEqual(sum(op.gc_copied for op in ops), mode == "copy")
-                self.assertEqual(sum(op.gc_dropped for op in ops), mode == "drop")
-                kept = sum(t.contains(name) for name in "ace")
-                self.assertEqual(kept, 3 if mode == "copy" else 2)
-                self.assertFalse(any(t.contains(name) for name in "bdf"))
-
-    def test_fifo_needs_no_copies(self):
-        # With FIFO eviction whole erase units die together: write
-        # amplification stays at 1.
-        geometry = self.GEOMETRY
-        t = device_tier(geometry, gc_mode="copy", gc_reserve=0.0, offload_eviction_policy="fifo")
-        copied = sum(t.write(f"k{i}", 1, now=float(i)).gc_copied for i in range(40))
-        self.assertEqual(copied, 0)
-
-    def test_read_reclaim_bytes(self):
-        # A 100-page block rewritten every 1e6 page reads: each byte read
-        # causes 1e-4 bytes of reclaim writes.
-        t = device_tier({"pages_per_block": 100}, read_reclaim_threshold=1e6)
-        t.write("a", 1, now=0.0)
-        self.assertAlmostEqual(t.read("a", now=10.0).reclaim_bytes, 64 * 1e-4)
-
-
 class PresetTest(unittest.TestCase):
     def test_mbzuai_stack_and_scaling(self):
         from tokensim_hbf.backend import HBFBackend
@@ -466,6 +378,10 @@ class BandwidthAndUnitsTest(unittest.TestCase):
 
 
 class EPLBTest(unittest.TestCase):
+    @unittest.skipUnless(
+        importlib.util.find_spec("torch"),
+        "the vendored DeepSeek EPLB needs torch: pip install -e '.[eplb]'",
+    )
     def test_eplb_balances_zipf_load(self):
         from TokenSim.hbfplus.moe import eplb_rank_to_experts, routing_weights
         from TokenSim.moe.config import RoutingConfig

@@ -23,7 +23,8 @@ GB = 10**9
 TB = 10**12
 
 PRESETS = {
-    # Default device. HBFSim (MBZUAI) "2hbm-6hbf" system, OCP HBF v0.7.0 grade 2.
+    # The experiments' default device (experiments/systems.py). HBFSim (MBZUAI)
+    # "2hbm-6hbf" system, OCP HBF v0.7.0 grade 2.
     # https://github.com/FlashLabAE/HBFSim/blob/8ab183c/configs/systems/2hbm-6hbf.cfg
     # (arXiv 2610.23503). Per stack: 16 channels x 1 die x 16 planes x 2048
     # blocks x 256 pages x 4 KiB = 512 GiB; tR 4 us, tPROG 75 us.

@@ -1,42 +1,51 @@
 # hbf-plus: TokenSim for High-Bandwidth Flash studies
 
-hbf-plus is a fork of [TokenSim](https://github.com/pku-lemonade/TokenSim)'s
-`hbf` branch for studying High-Bandwidth Flash (HBF) as a KV-cache and weight
-tier in LLM serving. It revisits "HBF Sucks?" (arXiv 2608.11668) with
-swappable cache policies, a device model drawn from the published HBF
-simulators, and public traces. Every addition is a switch whose default
-reproduces upstream TokenSim, and each cites the code or paper it follows.
+hbf-plus is a fork of [TokenSim](https://github.com/pku-lemonade/TokenSim)'s `hbf` branch for studying High-Bandwidth Flash (HBF) as a key/value (KV) cache and weight tier in large language model (LLM) serving.
+It revisits "HBF Sucks?" (arXiv 2608.11668) with swappable cache policies, a device model drawn from the published HBF simulators, and public traces.
+Each addition cites the code or paper it follows.
+Every addition is an option whose default reproduces upstream TokenSim, except the fix to the mixture-of-experts (MoE) expert count, which has no option and changes MoE results ([docs/hbf-plus.md](docs/hbf-plus.md#fixes-to-upstream-behavior)).
 
 ## Repository map
 
 | Path | What is there |
 |---|---|
-| [`docs/hbf-plus.md`](docs/hbf-plus.md) | Every switch hbf-plus adds, its options, default and source |
-| [`TokenSim/hbfplus/`](TokenSim/hbfplus/) | Eviction, admission, expert placement and weights-in-HBF modules |
+| [`docs/hbf-plus.md`](docs/hbf-plus.md) | Every option hbf-plus adds, its values, default and source, the device model and a runnable example |
+| [`TokenSim/hbfplus/`](TokenSim/hbfplus/) | Eviction, admission, expert placement and weights-in-HBF modules, and the list of hooks in other TokenSim files |
 | [`TokenSim/mooncake/ssd.py`](TokenSim/mooncake/ssd.py) | The flash tier: queues, reads behind programs, erase-unit reclaim, read reclaim |
-| [`examples/storage/hbf/tokensim_hbf/`](examples/storage/hbf/tokensim_hbf/) | HBF and SSD device presets and the bandwidth bound |
+| [`TokenSim/kv_transfer/connectors/block_store/core.py`](TokenSim/kv_transfer/connectors/block_store/core.py) | The KV write path: write-back, asynchronous saves, access path, overlapped loads |
+| [`examples/storage/hbf/tokensim_hbf/`](examples/storage/hbf/tokensim_hbf/) | HBF and SSD device presets and the bandwidth bound ([README](examples/storage/hbf/README.md)) |
 | [`experiments/`](experiments/) | Systems, experiment matrix, runner, AWS launcher, analysis, figures and tables ([README](experiments/README.md)) |
-| [`experiments/traces/`](experiments/traces/) | Converters for the public traces |
-| [`tests/test_hbfplus.py`](tests/test_hbfplus.py) | Known-answer tests for every hbf-plus mechanism |
+| [`experiments/traces/`](experiments/traces/) | Bailian windows and converters for the public traces |
+| [`experiments/validation/`](experiments/validation/) | Checks against upstream TokenSim and libCacheSim, and their outputs |
+| [`tests/test_hbfplus.py`](tests/test_hbfplus.py), [`tests/test_hbfplus_device.py`](tests/test_hbfplus_device.py) | Known-answer tests for the hbf-plus mechanisms |
 | [`references/`](references/) | Sources for every mechanism, parameter and dataset ([README](references/README.md)) |
-| `overleaf/` | The report (git-ignored, built with pdflatex) |
 
 ## Quick start
 
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate           # Windows: .venv\Scripts\activate
-python -m pip install -e '.[dev]' -e examples/storage/hbf
-python -m pytest tests -q           # 84 tests
+python -m pip install \
+  -e '.[dev,eplb,experiments]' \
+  -e examples/storage/hbf \
+  --extra-index-url https://download.pytorch.org/whl/cpu
+python -m pytest tests -q           # 91 tests
+```
 
-# Smoke test: six cells on 400 Bailian requests (download the traces first,
-# see experiments/README.md, then run experiments/prepare_windows.py)
+The `eplb` extra installs PyTorch for the vendored DeepSeek EPLB placement, and the extra index supplies its CPU build.
+Without it, the EPLB test is skipped and MoE cells with `--expert_placement_strategy eplb` fail.
+The `experiments` extra adds plotting and the public-trace converters' dependencies.
+
+The smoke test runs six cells, one per feature, on 400 requests of the Bailian traceA.
+Download the traces and cut the windows as in [experiments/README.md](experiments/README.md#setup), then run it.
+
+```bash
 python experiments/run.py SMOKE
 ```
 
-To reproduce the study, download the traces (`experiments/README.md`), run
-the experiments locally or on AWS spot instances, then
-`python experiments/summarize.py` and `python experiments/analyze.py`.
+The Bailian traces are Git Large File Storage (LFS) objects, so the setup downloads them with curl instead of through the `dataset/qwen-bailian-usagetraces-anon` submodule, which pins the same commit.
+To reproduce the study, run the experiments locally or on AWS spot instances, then run `python experiments/summarize.py` and `python experiments/analyze.py`.
+[docs/hbf-plus.md](docs/hbf-plus.md#example) shows one system run directly with `tokensim`.
 
 ## Upstream TokenSim
 
@@ -72,6 +81,8 @@ The project paper is [TokenSim: Enabling Hardware and Software Exploration for L
 ### Installation
 
 Python 3.12 is recommended.
+The following commands install upstream TokenSim from its own repository.
+To install hbf-plus from this checkout, use the [quick start](#quick-start) above.
 
 ```bash
 git clone https://github.com/pku-lemonade/TokenSim.git

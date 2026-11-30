@@ -3,23 +3,33 @@
 Every comparison changes one knob against a named control. Main experiments
 replay the full two-hour Bailian traces, as HBF Sucks? does, because flash
 only matters once reuse outlives the GPU's KV cache. Load is a multiplier on
-the trace's own arrival rate (timestamps divided by the load). The load grids
-bracket each trace's saturation point, found by short calibration runs.
+the trace's own arrival rate (timestamps divided by the load). Each trace's
+load grid brackets its saturation load, past which the systems stop meeting
+the SLO (see LOADS). EXTRA adds coder loads for the systems that saturate
+above coder's grid and files its cells under E1, E1C, E2 and E2B.
 WINDOWS repeats the headline comparison on five non-overlapping 20-minute
-windows of traceA to give intervals across workload samples. BLOCK, ABL,
-CALX, X1 and X2 extend the study to block sizes, the device model and public
-traces.
+windows of traceA to give intervals across workload samples. BLOCK and ABL
+extend the study to block sizes and the device model, and CALX, X1 and X2
+(matrix_public.py) to public traces.
+
+``EXPERIMENTS`` at the end of this file maps each experiment name to its
+function, in the order ``run.py --list`` prints them.
 """
 
 from __future__ import annotations
 
+from cells import cell, renamed
+from matrix_public import (
+    CALX,
+    EXTERNAL,
+    X1,
+    X2,
+)  # noqa: F401 (EXTERNAL: analysis/traces.py)
 from systems import (
     DEFAULT,
     PAPER,
     PAPER_FIXED,
-    POLICIES,
     STRONG_SSD,
-    System,
     hbf,
     hbf_read_bandwidth_per_gpu,
     DEVICE_MODEL,
@@ -28,8 +38,8 @@ from systems import (
 
 GIB = 1 << 30
 TRACES = ("traceA", "traceB", "coder", "thinking")
-# Loads bracketing each trace's saturation: coder saturates below its
-# native rate, thinking near 1.3x, traceA and traceB near 1.8x.
+# Saturation loads: coder saturates below its native rate, thinking near
+# 1.3x, traceA and traceB near 1.8x.
 LOADS = {
     "traceA": (0.5, 1.0, 1.25, 1.5, 1.75, 2.0),
     "traceB": (0.5, 1.0, 1.25, 1.5, 1.75, 2.0),
@@ -53,45 +63,6 @@ MID = {
 MOE_LOADS = (0.25, 0.5, 0.625, 0.75, 0.875, 1.0)
 ZIPF = ["--moe_routing_distribution", "zipf", "--moe_zipf_s", "1.0"]
 EPLB = ["--expert_placement_strategy", "eplb", "--eplb_redundant_experts", "8"]
-
-
-def renamed(system: System, name: str, **changes) -> System:
-    return System(**{**system.__dict__, "name": name, **changes})
-
-
-def cell(
-    experiment,
-    system,
-    policy="dropin",
-    *,
-    model="qwen3-32b",
-    trace="traceA",
-    window="full",
-    load=1.0,
-    extra=None,
-    label=None,
-    **fields,
-):
-    policy_options = dict(POLICIES[policy]) if isinstance(policy, str) else dict(policy)
-    policy_name = policy if isinstance(policy, str) else label
-    parts = [model, trace, f"w{window}", f"x{load:g}", system.name, policy_name]
-    if label and isinstance(policy, str):
-        parts.append(label)
-    return {
-        "experiment": experiment,
-        "id": "_".join(str(p) for p in parts).replace("+", "p"),
-        "model": model,
-        "trace": trace,
-        "window": window,
-        "full_trace": window == "full",
-        "load": load,
-        "system": system,
-        "policy": policy_options,
-        "policy_name": policy_name,
-        "label": label,
-        "extra_args": list(extra or []),
-        **fields,
-    }
 
 
 def SMOKE():
@@ -156,7 +127,13 @@ def E1C():
 
 
 def E1M():
-    """The media-latency sweep (k = 3.75) on the corrected paper tier and on 4H+4F."""
+    """The media-latency sweep on the corrected paper tier and on 4H+4F.
+
+    The paper sweeps its HBF read and write latencies from 8/80 us to 30/300
+    us, a factor k = 30 / 8 = 3.75. The 4H+4F arm scales the HBFSim stack's
+    4/75 us by the same k, so HBF Sucks? Eq. 7 gives the fraction of media
+    latency exposed in end-to-end time from either pair (analysis/paper.py).
+    """
     cells = []
     for base in (
         PAPER_FIXED["paper-HBF2-rank-batch"],
@@ -166,7 +143,10 @@ def E1M():
             sweep = renamed(
                 base,
                 f"{base.name}-{read_us}us",
-                tier_overrides={"read_latency_us": read_us, "write_latency_us": write_us},
+                tier_overrides={
+                    "read_latency_us": read_us,
+                    "write_latency_us": write_us,
+                },
             )
             cells += [cell("E1M", sweep, trace=t, load=MID[t]) for t in TRACES]
     for scale in (1.0, 3.75):
@@ -244,8 +224,7 @@ def E4():
     return cells
 
 
-# E4 ran before the coder grid was extended; coder at 0.4x is below every
-# HBF system's saturation point, so E4 keeps it.
+# One load per trace for E4, below every HBF system's saturation point.
 E4_LOAD = {"traceA": 1.0, "coder": 0.4}
 
 E5_VARIANTS = {
@@ -393,12 +372,6 @@ def WINDOWS():
     ]
 
 
-EXPERIMENTS = {
-    f.__name__: f
-    for f in (SMOKE, E1, E1C, E1M, E2, E2B, E3, E4, E5, E6, E6B, WINDOWS)
-}
-
-
 def EXTRA():
     """Coder loads above 0.8x for the full-HBM systems, whose capacity lies above the first grid."""
     eight = [DEFAULT["8H+SSD4"], DEFAULT["8H+4F"], STRONG_SSD["8H+SSD16"]]
@@ -418,14 +391,13 @@ def EXTRA():
     return cells
 
 
-EXPERIMENTS["EXTRA"] = EXTRA
-
-
 def BLOCK():
-    """Block granularity (extension): traceA paged and shared at 16, 128 and 512 tokens.
+    """Block granularity (extension): traceA paged and shared at 128 and 512 tokens.
 
     The 128- and 512-token traces come from experiments/traces/coarsen.py and
-    run with a matching --block_size, as in HBF Sucks? Section 7.
+    run with a matching --block_size, as in HBF Sucks? Section 7. The
+    16-token cells of the comparison are E2's traceA cells, which use the
+    same systems and loads.
     """
     cells = []
     for system in (DEFAULT["8H+SSD4"], DEFAULT["4H+4F"], DEFAULT["8H+4F"]):
@@ -444,13 +416,16 @@ def BLOCK():
     return cells
 
 
-EXPERIMENTS["BLOCK"] = BLOCK
-
-
 def ABL():
-    """Device-model ablation: each piece added in turn, from TokenSim's timing to the full model."""
+    """Device-model ablation: each piece added in turn.
+
+    "base" is the per-rank tier with batched I/O and no device-model piece.
+    Each step runs with drop-in saves and with asynchronous saves. Only the
+    latter leave programs running when the next step's reads arrive, so only
+    they can show reads waiting behind programs ("rw").
+    """
     steps = (
-        ("none", NO_DEVICE_MODEL),
+        ("base", NO_DEVICE_MODEL),
         ("path", frozenset({"path"})),
         ("overlap", frozenset({"path", "overlap"})),
         ("rw", frozenset({"path", "overlap", "rw"})),
@@ -467,76 +442,33 @@ def ABL():
             system = renamed(base, f"{name}-dev-{step}", device=device)
             for trace in ("traceA", "coder"):
                 for load in (LOW[trace], MID[trace]):
-                    cells.append(cell("ABL", system, trace=trace, load=load))
+                    for policy in ("dropin", "async"):
+                        cells.append(
+                            cell("ABL", system, policy, trace=trace, load=load)
+                        )
     return cells
 
 
-EXPERIMENTS["ABL"] = ABL
-
-# Public traces converted by experiments/traces/ (dataset/external/), capped
-# to a 128K context. Each is a different kind of serving: chat with documents
-# (Mooncake conversation), a tool-using agent (Mooncake toolagent), human-driven
-# coding agents (FreeInference) and Claude Code with subagents (WEKA).
-EXTERNAL = {
-    "conversation": "mooncake/mooncake_conversation_blksz_16.jsonl",
-    "toolagent": "mooncake/mooncake_toolagent_blksz_16.jsonl",
-    "freeinference": "freeinference_agentic/freeinference_agentic_20260706T10_2h_ctx128k_blksz_16.jsonl",
-    "weka": "weka_062126/weka_062126_lanes64_ctx128k_h11-13_blksz_16.jsonl",
+EXPERIMENTS = {
+    f.__name__: f
+    for f in (
+        SMOKE,
+        E1,
+        E1C,
+        E1M,
+        E2,
+        E2B,
+        E3,
+        E4,
+        E5,
+        E6,
+        E6B,
+        WINDOWS,
+        EXTRA,
+        BLOCK,
+        ABL,
+        CALX,
+        X1,
+        X2,
+    )
 }
-CALX_LOADS = {
-    "conversation": (0.5, 1, 1.5, 2, 3),
-    "toolagent": (0.5, 1, 1.5, 2, 3),
-    "freeinference": (1, 2, 4, 8, 16),
-    "weka": (1, 2, 4, 8, 16),
-}
-
-
-def CALX():
-    """Calibration for the public traces: where each saturates."""
-    return [
-        cell("CALX", DEFAULT[name], trace=trace, load=load, external=path)
-        for trace, path in EXTERNAL.items()
-        for name in ("8H+SSD4", "4H+4F")
-        for load in CALX_LOADS[trace]
-    ]
-
-
-EXPERIMENTS["CALX"] = CALX
-
-# Grids from CALX under the long-context SLO: the Mooncake traces saturate
-# below half their native rate, WEKA near it, FreeInference near 8x.
-XLOADS = {
-    "conversation": (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.75, 1),
-    "toolagent": (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.75, 1),
-    "freeinference": (2, 4, 5, 6, 7, 8, 10, 12),
-    "weka": (0.2, 0.35, 0.5, 0.65, 0.8, 1, 1.5),
-}
-XLOW = {"conversation": 0.2, "toolagent": 0.2, "freeinference": 4, "weka": 0.5}
-XMID = {"conversation": 0.4, "toolagent": 0.4, "freeinference": 8, "weka": 1}
-
-
-def X1():
-    """Public traces: package organization, drop-in policy."""
-    done = {(c["system"].name, c["trace"], c["load"]) for c in CALX()}
-    return [
-        cell("X1", system, trace=trace, load=load, external=path)
-        for system in list(DEFAULT.values()) + list(STRONG_SSD.values())
-        for trace, path in EXTERNAL.items()
-        for load in XLOADS[trace]
-        if (system.name, trace, load) not in done
-    ]
-
-
-def X2():
-    """Public traces: write policies on SSD and HBF systems."""
-    return [
-        cell("X2", system, policy, trace=trace, load=load, external=path)
-        for system in (DEFAULT["8H+SSD4"], DEFAULT["4H+4F"], DEFAULT["8H+4F"])
-        for policy in ("async", "selective", "writeback", "writeback-reuse")
-        for trace, path in EXTERNAL.items()
-        for load in (XLOW[trace], XMID[trace])
-    ]
-
-
-EXPERIMENTS["X1"] = X1
-EXPERIMENTS["X2"] = X2

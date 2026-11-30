@@ -18,9 +18,10 @@ from ..metadata import (
     KVConnectorWorkerMetadata,
 )
 from .plans import BlockTransferPlans
+from .paths import TransferPaths
 
 
-class BlockStore(BlockTransferPlans, BaseKVConnector):
+class BlockStore(TransferPaths, BlockTransferPlans, BaseKVConnector):
     """Uniform Mooncake block-store runtime and connector lifecycle."""
 
     name = "MooncakeStoreConnector"
@@ -110,40 +111,6 @@ class BlockStore(BlockTransferPlans, BaseKVConnector):
         self._bind_service(len(worker.engine.workers), worker.env, worker.engine)
         self.host_link = worker.hardware_context.link(worker.device.host_link)
         self.network_link = worker.hardware_context.link(worker.nettype)
-
-    def _transfer_latency(self, transfer, *, offload: bool = False):
-        """Time to move a transfer between the GPU and the store.
-
-        hbf-plus ``offload_path``: "store" keeps TokenSim's cross-node store
-        transfer plus the host link. "local" is a node-local tier behind the
-        host link only. "package" is on-package HBF: offload traffic pays only
-        the package link's latency, since the media model already bounds the
-        bytes by min(array, link, power). Host-memory traffic keeps the host
-        link in both local modes.
-        """
-        path = self.options.offload_path
-        if path == "package" and offload:
-            return self.options.package_link_latency_us / 1e6
-        if path in {"local", "package"} and self.host_link is not None:
-            return self.host_link.latency_us / 1e6 + transfer.bytes / (
-                self.host_link.bandwidth_per_direction_bytes_per_s
-                * self.options.transfer_utilization
-            )
-        if self.host_link is None:
-            return transfer.latency
-        host = self.host_link.latency_us / 1e6 + transfer.bytes / (
-            self.host_link.bandwidth_per_direction_bytes_per_s
-            * self.options.transfer_utilization
-        )
-        if self.options.mode == "embedded":
-            return host
-        transfer.bandwidth_bytes_per_s = min(
-            transfer.bandwidth_bytes_per_s * transfer.parallel_paths,
-            self.network_link.bandwidth_per_direction_bytes_per_s
-            * self.options.transfer_utilization,
-        )
-        transfer.parallel_paths = 1
-        return transfer.latency + host
 
     def get_num_new_matched_tokens(
         self,
@@ -301,7 +268,7 @@ class BlockStore(BlockTransferPlans, BaseKVConnector):
                 stats=self.mooncake_stats,
                 channel=self.config.kv_rank,
             )
-            done = plan.latency + disk_latency
+            done = plan.latency + max(disk_latency, plan.extra.get("link_s", 0.0))
             before = latency
             latency = max(latency, done) if overlap else latency + done
             # The wait this load adds to the step (its whole latency in turn).
@@ -309,13 +276,13 @@ class BlockStore(BlockTransferPlans, BaseKVConnector):
             self.stats.record_transfer(
                 blocks=plan.blocks,
                 bytes_=plan.bytes,
-                latency=plan.latency + disk_latency,
+                latency=done,
                 kind="load",
                 blocking_latency=share,
             )
             self.mooncake_stats.record_transfer(
                 bytes_=plan.bytes,
-                latency=plan.latency + disk_latency,
+                latency=done,
                 kind="store_load",
                 blocking_latency=(
                     0.0
@@ -346,8 +313,9 @@ class BlockStore(BlockTransferPlans, BaseKVConnector):
                 admission_policy=self.options.admission_policy,
                 channel=self.config.kv_rank,
             )
-            total_latency = plan.latency + store_timing.accounting_latency
-            blocking_latency = plan.latency + store_timing.blocking_latency
+            link = plan.extra.get("link_s", 0.0)
+            total_latency = plan.latency + max(store_timing.accounting_latency, link)
+            blocking_latency = plan.latency + max(store_timing.blocking_latency, link)
             if self.options.save_async:
                 # hbf-plus: the step does not wait for the write; the block
                 # still becomes readable only when the write completes.
@@ -355,7 +323,9 @@ class BlockStore(BlockTransferPlans, BaseKVConnector):
                 blocking_latency = 0.0
             before = latency
             latency = (
-                max(latency, blocking_latency) if overlap else latency + blocking_latency
+                max(latency, blocking_latency)
+                if overlap
+                else latency + blocking_latency
             )
             blocking_latency = latency - before  # this save's share of the step
             self.stats.record_transfer(

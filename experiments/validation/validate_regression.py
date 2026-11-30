@@ -1,6 +1,6 @@
 """Check that hbf-plus with default options reproduces upstream TokenSim exactly.
 
-    python experiments/validate_regression.py --upstream PATH/TO/TokenSim@ca65c0c --upstream-python PY
+    python experiments/validation/validate_regression.py --upstream PATH/TO/TokenSim@ca65c0c --upstream-python PY
 
 Runs the same configuration through upstream TokenSim (branch ``hbf`` at
 ``ca65c0c``, with its HBF example plugin installed) and through this fork, on
@@ -20,7 +20,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 KV = {
     "kv_connector": "MooncakeStoreConnector",
     "kv_connector_extra_config": {

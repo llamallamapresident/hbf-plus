@@ -75,6 +75,17 @@ Devices without an upstream system file (H20, RTX 4090, V100) borrow the values 
 Experimental HBF1/HBF2 memory variants in `hbf/` are independent catalog entries with grade D memory assumptions and separate device IDs.
 See [HBF examples](../../docs/hbf.md) for their parameters and storage selection.
 
+The `hbfplus/` entries are B200 packages for the hbf-plus package comparisons.
+Each keeps the B200's compute and links and holds 8, 4 or 2 HBM3e stacks at 24 GiB and 1.0 TB/s per stack, a grade D assumption taken from TokenSim's HBF-2 B200 variant.
+The package sites without HBM are left for High-Bandwidth Flash (HBF) stacks, which the storage plugin models.
+See [hbf-plus](../../docs/hbf-plus.md#devices-and-units) for how the experiments use them.
+
+| Device ID | HBM3e stacks | Capacity per GPU | Bandwidth per GPU | Package sites left for HBF |
+| --- | --- | --- | --- | --- |
+| `b200_sxm_8hbm` | 8 | 192 GiB | 8.0 TB/s | 0 |
+| `b200_sxm_4hbm` | 4 | 96 GiB | 4.0 TB/s | 4 |
+| `b200_sxm_2hbm` | 2 | 48 GiB | 2.0 TB/s | 6 |
+
 1. Copy the YAML for the closest device and change `device_id`, `display_name` and `aliases`.
    Names such as `B200`, `B300` and `H100` identify the SXM/HGX devices.
    Superchip entries (`gb200`, `gb300`) use only `GB...` aliases, keeping `B300` distinct from the NVL72 superchip.
