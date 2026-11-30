@@ -19,9 +19,14 @@ marked `hbf-plus`.
 | When KV is written | `write_policy` | `write_through` (at prefill), `write_back` (on GPU eviction) | `write_through` | SGLang HiCache `write_back`; demotion rule of arXiv 2609.39131 |
 | Reuse gate for write-back | `write_back_min_hits` | GPU hits a block needs before it is written | 0 | the old project's `demote_admit=reuse` |
 | Writes off the critical path | `save_async` | `true`, `false` | `false` | Mooncake's asynchronous SSD offload |
-| Media contention | `media_queue`, `media_channels` | `none`, `shared`, `per_rank` | `none` | one FIFO server per direction per medium (one per GPU with `per_rank`); reads never wait behind writes |
+| Media contention | `media_queue`, `media_channels` | `none`, `shared`, `per_rank` | `none` | one FIFO server per direction per medium (one per GPU with `per_rank`); see `media_rw` for reads behind writes |
+| Access path (device model) | `offload_path`, `package_link_latency_us` | `store`, `local`, `package` | `store` | `store`: cross-node RDMA plus host PCIe (TokenSim, HBF Sucks?); `local`: host PCIe only (node SSDs); `package`: on-package HBF pays only the link latency, bytes bounded by the media model (HBFSim MBZUAI, OCP spec) |
+| Overlapped I/O (device model) | `overlap_loads`, `media_queue_depth` | `true`/`false`, commands in flight | `false`, 1 | a step's loads and blocking saves issue together; fixed latency overlaps across outstanding commands (UCSC HBFSim, OCP command credits) |
+| Reads and programs (device model) | `media_rw` | `split`, `shared`, `read_priority` | `split` | `read_priority`: a read waits out the page program in service, flash without program suspend (HBFSim MBZUAI, OCP); `shared`: one FIFO (cost model 2611.11036) |
+| Space reclaim (device model) | `gc_mode`, `gc_reserve` | `none`, `drop`, `copy`; reserve fraction | `none`, 0.05 | erase-unit log over every plane; reclaim the emptiest unit when fewer than two are free; `copy` measures write amplification (OCP host reclaim, HBFSim greedy GC) |
+| Read reclaim (device model) | `read_reclaim_threshold` | page reads per erase block | off | rewrite bytes = read bytes x pages per block / threshold (Choi et al., IEEE CAL 2026) |
 | Batched flash I/O | `batch_io` | `true`, `false` | `false` | a store call's blocks form one I/O, as deep NVMe queues and HBF's outstanding page commands allow |
-| Flash device | `offload.config.preset`, `stacks` | `hbfsim_mbzuai`, `consensus_1tbps`, `char_hbf`, `hbf_sucks`, `kioxia_cm7v`, `micron_9550`, `cxl_dram` | none | `examples/storage/hbf/tokensim_hbf/presets.py` |
+| Flash device | `offload.config.preset`, `stacks` | `hbfsim_mbzuai`, `consensus_1tbps`, `char_hbf`, `hbf_sucks`, `hbfsim_ecnu`, `sandisk_1p6`, `kioxia_cm7v`, `micron_9550`, `cxl_dram` | none | `examples/storage/hbf/tokensim_hbf/presets.py` |
 | Bandwidth bound | `link_bandwidth_bytes_per_s`, `power_budget_w`, `thermal_cap` | per device | array rate only | min(array, link, power), HBF Sucks? Eq. 2 |
 | Weights in HBF | cluster worker group `hbf_weights` | `fraction`, `read_bandwidth_bytes_per_s`, `read_latency_us`, `prefetch` | off | H3, FLINT, arXiv 2611.11036 |
 | Expert placement | `--expert_placement_strategy`, `--eplb_redundant_experts` | `linear`, `round_robin`, `eplb` | `linear` | DeepSeek EPLB (vendored) |

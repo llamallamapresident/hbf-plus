@@ -10,6 +10,7 @@ in a fixed order per system (never cycled), and marker shapes as a second cue.
 from __future__ import annotations
 
 import csv
+import json
 import math
 import statistics
 from collections import defaultdict
@@ -151,12 +152,32 @@ def slo_capacity(points):
     return points[-1][0], "high"
 
 
-def capacity_table(rows, experiment, systems, policy="dropin", model="qwen3-32b"):
+def native_qps(trace):
+    """Requests per second at load 1: Bailian constants, else from the file."""
+    if trace in NATIVE_QPS:
+        return NATIVE_QPS[trace]
+    if trace not in _NATIVE_CACHE:
+        import matrix
+
+        times = [
+            json.loads(line)["timestamp"]
+            for line in open(ROOT / "dataset/external" / matrix.EXTERNAL[trace])
+        ]
+        _NATIVE_CACHE[trace] = len(times) / (max(times) - min(times))
+    return _NATIVE_CACHE[trace]
+
+
+_NATIVE_CACHE = {}
+
+
+def capacity_table(
+    rows, experiment, systems, policy="dropin", model="qwen3-32b", traces=TRACES
+):
     """SLO capacity (requests/s) per (system, trace); ``experiment`` may be a tuple."""
     experiments = (experiment,) if isinstance(experiment, str) else tuple(experiment)
     result = {}
     for system in systems:
-        for trace in TRACES:
+        for trace in traces:
             cells = select(
                 rows,
                 experiment=lambda e: e in experiments,
@@ -168,7 +189,7 @@ def capacity_table(rows, experiment, systems, policy="dropin", model="qwen3-32b"
             pts = [(num(r["load"]), num(r["slo_pct"])) for r in cells]
             if pts:
                 load, censored = slo_capacity(pts)
-                result[(system, trace)] = (load * NATIVE_QPS[trace], censored, cells)
+                result[(system, trace)] = (load * native_qps(trace), censored, cells)
     return result
 
 
@@ -242,6 +263,12 @@ def media_sweep(rows):
             "paper-HBF2-rank-batch-8us",
             "paper-HBF2-rank-batch-30us",
         ),
+        (
+            "paper tier, full correction",
+            "E1M",
+            "paper-HBF2-rank-batch-device-8us",
+            "paper-HBF2-rank-batch-device-30us",
+        ),
         ("4H+4F (HBFSim stack)", "E1M", "4H+4F-lat1x", "4H+4F-lat3.75x"),
     ]
     out = []
@@ -289,15 +316,22 @@ SYSTEMS_ALL = SYSTEMS + ("8H+SSD16", "4H+SSD16")
 
 
 def table_paper_fix(rows):
-    """HBF-2 over SSD12 as printed, with the rank share, and with batched I/O."""
+    """HBF-2 over SSD12 as printed and with each correction added in turn."""
     pairs = [
         ("as printed", "E1", "paper-SSD12", "paper-HBF2"),
         ("rank share", "E1C", "paper-SSD12-rank", "paper-HBF2-rank"),
+        ("+ batched I/O", "E1C", "paper-SSD12-rank-batch", "paper-HBF2-rank-batch"),
         (
-            "rank share + batched I/O",
+            "+ access path",
             "E1C",
-            "paper-SSD12-rank-batch",
-            "paper-HBF2-rank-batch",
+            "paper-SSD12-rank-batch-path",
+            "paper-HBF2-rank-batch-path",
+        ),
+        (
+            "+ device model",
+            "E1C",
+            "paper-SSD12-rank-batch-device",
+            "paper-HBF2-rank-batch-device",
         ),
     ]
     out = []
@@ -666,18 +700,30 @@ def fig_eviction(rows):
                     continue
                 xs.append(j + (i - 2) * 0.16)
                 ys.append(num(cell[0]["flash_hit_tokens"]) / 1e6)
-                table.append(
-                    [
-                        f"{cap} GiB",
-                        trace,
-                        names[eviction],
-                        admission.replace("_", "-"),
-                        f"{num(cell[0]['flash_hit_tokens']) / 1e6:.2f}",
-                        f"{num(cell[0]['flash_bytes_written_per_day']) / 1e12:.0f}",
-                        f"{100 * num(cell[0]['evicted_unread_blocks']) / max(1.0, num(cell[0]['evicted_blocks'])):.0f}",
-                        f"{num(cell[0]['e2e_mean_s']):.2f}",
-                    ]
-                )
+                for mode, suffix in (("drop", ""), ("copy", "-gccopy")):
+                    row = select(
+                        cells,
+                        system=f"4H+4F-cap{cap}G{suffix}",
+                        trace=trace,
+                        label=f"{eviction}-{admission}",
+                    )
+                    if not row:
+                        continue
+                    r = row[0]
+                    table.append(
+                        [
+                            f"{cap} GiB",
+                            mode,
+                            trace,
+                            names[eviction],
+                            admission.replace("_", "-"),
+                            f"{num(r['flash_hit_tokens']) / 1e6:.2f}",
+                            f"{num(r['flash_bytes_written_per_day']) / 1e12:.0f}",
+                            f"{num(r.get('waf', 'nan')):.2f}",
+                            f"{100 * num(r['evicted_unread_blocks']) / max(1.0, num(r['evicted_blocks'])):.0f}",
+                            f"{num(r['e2e_mean_s']):.2f}",
+                        ]
+                    )
             ax.bar(xs, ys, width=0.14, color=colors[i], zorder=3)
         ax.set_xticks(
             range(len(groups)),
@@ -692,11 +738,13 @@ def fig_eviction(rows):
         "t_eviction",
         [
             "HBF for KV",
+            "reclaim",
             "trace",
             "eviction",
             "admission",
             "flash hits (M tok)",
             "written (TB/day)",
+            "WAF",
             "evicted unread (%)",
             "E2E (s)",
         ],
@@ -830,6 +878,7 @@ def fig_moe(rows):
                 f"{load * NATIVE_QPS['traceA']:.2f}" + ("*" if censored else ""),
                 f"{num(arm[0]['kv_capacity_tokens_per_gpu']) / 1e6:.2f}",
                 f"{num(arm[0].get('hbf_weight_bytes_per_gpu') or 0) / 1e9:.0f}",
+                reclaim_life(arm),
             ]
         )
     for ax, title in zip(
@@ -850,6 +899,7 @@ def fig_moe(rows):
             "SLO capacity (req/s)",
             "KV (M tok/GPU)",
             "HBF weights (GB/GPU)",
+            "reclaim life (y)",
         ],
         table,
     )
@@ -1057,6 +1107,300 @@ def geo_ratio(caps, system, base="8H+SSD4"):
     )
 
 
+# ----------------------------------------------------------------------------
+# Extension: device-model ablation, block granularity, public traces
+# ----------------------------------------------------------------------------
+ABL_STEPS = ("none", "path", "overlap", "rw", "gc", "full", "gccopy")
+ABL_LABEL = {
+    "none": "TokenSim timing",
+    "path": "+ access path",
+    "overlap": "+ overlapped I/O",
+    "rw": "+ read behind program",
+    "gc": "+ erase-unit reclaim",
+    "full": "+ read reclaim",
+    "gccopy": "reclaim by copying",
+}
+
+
+def table_ablation(rows):
+    """Mean E2E change against TokenSim's timing as each device piece is added."""
+    cells = select(rows, experiment="ABL")
+    if not cells:
+        return []
+    out = []
+    columns = [(t, l) for t in ("traceA", "coder") for l in (LOW[t], MID[t])]
+    for name in ("8H+SSD4", "4H+4F", "8H+4F"):
+        for step in ABL_STEPS:
+            row = [name, ABL_LABEL[step]]
+            seen = False
+            for trace, load in columns:
+                at = lambda v, l=load: num(v) == num(l)  # noqa: E731
+                base = select(cells, system=f"{name}-dev-none", trace=trace, load=at)
+                cell = select(cells, system=f"{name}-dev-{step}", trace=trace, load=at)
+                if base and cell:
+                    seen = True
+                    change = num(cell[0]["e2e_mean_s"]) / num(base[0]["e2e_mean_s"]) - 1
+                    row.append(f"{100 * change:+.1f}%")
+                else:
+                    row.append("")
+            if seen:
+                out.append(row)
+    write_table(
+        "t_ablation",
+        ["system", "device model"] + [f"{t} {l}x" for t, l in columns],
+        out,
+    )
+    return out
+
+
+def table_block(rows):
+    """traceA paged and shared at 16, 128 and 512 tokens (BLOCK, with E2 at 16)."""
+    out, caps = [], {}
+    systems = ("8H+SSD4", "4H+4F", "8H+4F")
+    for block, experiment, trace in (
+        (16, "E2", "traceA"),
+        (128, "BLOCK", "traceA-b128"),
+        (512, "BLOCK", "traceA-b512"),
+    ):
+        cells = select(rows, experiment=experiment, trace=trace, policy="dropin")
+        for system in systems:
+            own = select(cells, system=system)
+            pts = [(num(r["load"]), num(r["slo_pct"])) for r in own]
+            if not pts:
+                continue
+            load, censored = slo_capacity(pts)
+            caps[(system, block)] = load * NATIVE_QPS["traceA"]
+            at1 = select(own, load=lambda v: num(v) == 1.0)
+            r = at1[0] if at1 else {}
+            out.append(
+                [
+                    str(block),
+                    system,
+                    f"{load * NATIVE_QPS['traceA']:.2f}" + (" (>)" if censored == "high" else ""),
+                    f"{num(r.get('gpu_prefix_hit_rate', 'nan')):.3f}",
+                    f"{num(r.get('flash_hit_tokens', 'nan')) / 1e6:.2f}",
+                    f"{num(r.get('flash_bytes_written_per_day', 'nan')) / 1e12:.0f}",
+                    f"{num(r.get('e2e_mean_s', 'nan')):.2f}",
+                ]
+            )
+    if not out:
+        return {}
+    write_table(
+        "t_block",
+        [
+            "block (tokens)",
+            "system",
+            "SLO capacity (req/s)",
+            "GPU hit rate at 1x",
+            "flash hits at 1x (M tok)",
+            "written at 1x (TB/day)",
+            "E2E at 1x (s)",
+        ],
+        out,
+    )
+    fig, ax = plt.subplots(figsize=(3.4, 2.1))
+    for i, system in enumerate(systems):
+        color, marker = STYLE[system]
+        blocks = [b for b in (16, 128, 512) if (system, b) in caps]
+        ax.plot(
+            blocks,
+            [caps[(system, b)] for b in blocks],
+            color=color,
+            marker=marker,
+            label=system,
+        )
+    ax.set_xscale("log", base=2)
+    ax.set_xticks([16, 128, 512], ["16", "128", "512"])
+    ax.set_xlabel("KV block (tokens)")
+    ax.set_ylabel("traceA SLO capacity (req/s)")
+    ax.legend(frameon=False)
+    save(fig, "f10_block")
+    return caps
+
+
+def fig_traces(rows):
+    """SLO capacity on the public traces, relative to 8H+SSD4 (CALX and X1)."""
+    import matrix
+
+    traces = tuple(matrix.EXTERNAL)
+    caps = capacity_table(rows, ("CALX", "X1"), SYSTEMS_ALL, traces=traces)
+    if not caps:
+        return {}
+    systems = [s for s in SYSTEMS_ALL if any((s, t) in caps for t in traces)]
+    fig, ax = plt.subplots(figsize=(6.8, 2.1))
+    width = 0.8 / max(1, len(systems))
+    table = []
+    for i, system in enumerate(systems):
+        color, _ = STYLE[system]
+        xs, ys = [], []
+        for j, trace in enumerate(traces):
+            base, own = caps.get(("8H+SSD4", trace)), caps.get((system, trace))
+            if base and own and base[0] > 0:
+                xs.append(j + (i - (len(systems) - 1) / 2) * width)
+                ys.append(own[0] / base[0])
+        ax.bar(xs, ys, width=width * 0.92, color=color, label=system, zorder=3)
+    for trace in traces:
+        table.append(
+            [trace, f"{native_qps(trace):.2f}"]
+            + [
+                (
+                    f"{caps[(s, trace)][0]:.2f}"
+                    + {"high": " (>)", "low": " (<)"}.get(caps[(s, trace)][1], "")
+                )
+                if (s, trace) in caps
+                else "n/a"
+                for s in systems
+            ]
+        )
+    ax.axhline(1.0, color=MUTED, linewidth=0.8)
+    ax.set_xticks(range(len(traces)), traces)
+    ax.set_ylabel("SLO capacity vs 8H+SSD4")
+    fig.legend(frameon=False, ncol=len(systems), loc="outside upper center")
+    save(fig, "f11_traces")
+    write_table("t_traces", ["trace", "native req/s"] + systems, table)
+    return caps
+
+
+def table_trace_policies(rows):
+    """Write policies on the public traces (X2), against drop-in at the same load."""
+    import matrix
+
+    cells = select(rows, experiment=lambda e: e in ("X1", "X2", "CALX"))
+    out = []
+    for trace in matrix.EXTERNAL:
+        for system in ("8H+SSD4", "4H+4F", "8H+4F"):
+            for r in select(cells, system=system, trace=trace, policy=lambda p: p != "dropin"):
+                at = lambda v, l=r["load"]: num(v) == num(l)  # noqa: E731
+                base = select(cells, system=system, trace=trace, policy="dropin", load=at)
+                if not base:
+                    continue
+                b = base[0]
+                written = num(b["flash_write_bytes"])
+                out.append(
+                    [
+                        trace,
+                        system,
+                        r["load"],
+                        POLICY_LABEL.get(r["policy"], r["policy"]),
+                        f"{100 * (1 - num(r['flash_write_bytes']) / written):.0f}%"
+                        if written
+                        else "n/a",
+                        f"{num(r['reads_per_write']):.2f}",
+                        f"{100 * (num(r['e2e_mean_s']) / num(b['e2e_mean_s']) - 1):+.1f}%",
+                        f"{num(r['slo_pct']):.0f} vs {num(b['slo_pct']):.0f}",
+                    ]
+                )
+    if out:
+        write_table(
+            "t_trace_policies",
+            [
+                "trace",
+                "system",
+                "load",
+                "policy",
+                "write cut",
+                "reads per write",
+                "E2E vs drop-in",
+                "in SLO (%)",
+            ],
+            out,
+        )
+    return out
+
+
+def table_presets(rows):
+    """Whole stacks from other HBF sources against the HBFSim stack (E5)."""
+    import matrix
+
+    cells = select(rows, experiment="E5")
+    out = []
+    for preset in matrix.E5_PRESETS:
+        row = [preset]
+        for policy in ("dropin", "writeback-reuse"):
+            for trace in ("traceA", "coder"):
+                base = select(cells, system="4H+4F-base", policy=policy, trace=trace)
+                cell = select(cells, system=f"4H+4F-{preset}", policy=policy, trace=trace)
+                if base and cell:
+                    change = num(cell[0]["e2e_mean_s"]) / num(base[0]["e2e_mean_s"]) - 1
+                    row.append(f"{100 * change:+.1f}%")
+                else:
+                    row.append("")
+        out.append(row)
+    if any(any(c for c in r[1:]) for r in out):
+        write_table(
+            "t_presets",
+            ["stack", "traceA drop-in", "coder drop-in", "traceA wb+reuse", "coder wb+reuse"],
+            out,
+        )
+    return out
+
+
+def weights_reclaim_life(row, pages_per_block=256, threshold=1e6):
+    """Years until read-disturb reclaim alone wears out a GPU's HBF.
+
+    Each block of ``pages_per_block`` pages is rewritten after ``threshold``
+    page reads (Choi et al.), so reclaim writes are read bytes x N / T.
+    """
+    read = num(row.get("hbf_weight_read_bytes_per_gpu", "nan"))
+    duration = num(row.get("duration_s", "nan"))
+    capacity = num(row.get("flash_capacity_bytes", "nan")) / 8  # per GPU
+    pe = num(row.get("pe_cycles", "nan"))
+    if not (read > 0 and duration > 0 and capacity > 0 and pe > 0):
+        return math.nan
+    per_day = read * pages_per_block / threshold / duration * 86_400
+    return capacity * pe / per_day / 365
+
+
+def trace_stats_table():
+    """Workload statistics for the Bailian and public traces the study replays."""
+    import matrix
+
+    files = {t: ROOT / f"dataset/bailian/qwen_{t}_blksz_16.jsonl" for t in TRACES}
+    files.update({t: ROOT / "dataset/external" / f for t, f in matrix.EXTERNAL.items()})
+    out = []
+    for trace, path in files.items():
+        if not path.exists():
+            continue
+        seen, blocks, repeated, times, inputs, outputs = set(), 0, 0, [], [], []
+        for line in open(path):
+            r = json.loads(line)
+            times.append(r["timestamp"])
+            inputs.append(r["input_length"])
+            outputs.append(r["output_length"])
+            for h in r["hash_ids"]:
+                blocks += 1
+                repeated += h in seen
+                seen.add(h)
+        span = max(times) - min(times)
+        out.append(
+            [
+                trace,
+                f"{len(times):,}",
+                f"{span / 60:.0f}",
+                f"{len(times) / span:.2f}",
+                f"{statistics.fmean(inputs) / 1e3:.1f}",
+                f"{statistics.median(inputs) / 1e3:.1f}",
+                f"{statistics.fmean(outputs):.0f}",
+                f"{100 * repeated / max(1, blocks):.0f}%",
+            ]
+        )
+    write_table(
+        "t_trace_stats",
+        [
+            "trace",
+            "requests",
+            "minutes",
+            "req/s",
+            "mean input (K tok)",
+            "median input (K tok)",
+            "mean output (tok)",
+            "repeated blocks",
+        ],
+        out,
+    )
+    return out
+
+
 PCT = "\\%"
 
 
@@ -1085,7 +1429,7 @@ def write_numbers(rows, caps):
     values["PAPERTRACEA"] = f"{statistics.fmean(ratios):.2f}" if ratios else "n/a"
     sweep = {(r[0], r[1]): r for r in media_sweep(rows)}
     printed = sweep.get(("paper tier as printed", "traceA"))
-    fixed = sweep.get(("paper tier, rank share + batched I/O", "traceA"))
+    fixed = sweep.get(("paper tier, full correction", "traceA"))
     values["MEDIAASPRINTED"] = printed[5].replace("%", PCT) if printed else "n/a"
     values["MEDIAFIXED"] = fixed[5].replace("%", PCT) if fixed else "n/a"
     values["PKGLOSS"] = pct(1 - geo_ratio(caps, "4H+SSD4"))
@@ -1144,7 +1488,7 @@ def write_numbers(rows, caps):
     )
     with (TABLES / "t_paper_fix.csv").open() as f:
         fixed_rows = [
-            r for r in csv.DictReader(f) if r["accounting"].endswith("batched I/O")
+            r for r in csv.DictReader(f) if r["accounting"] == "+ device model"
         ]
     by_trace = {r["trace"]: r for r in fixed_rows}
     a = by_trace.get("traceA", {})
@@ -1175,6 +1519,12 @@ def main():
     fig_moe(rows)
     fig_windows(rows)
     fig_cost(rows, caps)
+    table_ablation(rows)
+    table_block(rows)
+    fig_traces(rows)
+    table_trace_policies(rows)
+    table_presets(rows)
+    trace_stats_table()
     print(write_numbers(rows, caps))
     print("figures ->", FIGS, "tables ->", TABLES)
 
