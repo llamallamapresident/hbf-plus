@@ -377,6 +377,15 @@ def table_paper_fix(rows):
             ["accounting", "trace", "E2E ratio (loads in SLO)", "SLO capacity ratio"],
             out,
         )
+        # Compact view for the report: one row per accounting step, each
+        # trace as "E2E ratio / capacity ratio".
+        cells = {(r[0], r[1]): f"{r[2]} / {r[3]}" for r in out}
+        steps = list(dict.fromkeys(r[0] for r in out))
+        write_table(
+            "t_paper_fix_wide",
+            ["accounting"] + list(TRACES),
+            [[step] + [cells.get((step, t), "") for t in TRACES] for step in steps],
+        )
 
 
 def fig_capacity(rows):
@@ -1236,30 +1245,60 @@ def table_block(rows):
     return caps
 
 
+TRACE_SHARE = 90.0  # public traces plateau below 95% (Section 6.2)
+
+
 def fig_traces(rows):
-    """SLO capacity on the public traces, relative to 8H+SSD4 (CALX and X1)."""
+    """Long-context SLO attainment against load on the public traces (CALX, X1).
+
+    Some requests miss the SLO at any load, so attainment plateaus below 95%
+    on two traces. The figure shows the whole curve and the table the largest
+    load with at least 90% of requests in SLO.
+    """
     import matrix
 
     traces = tuple(matrix.EXTERNAL)
-    # Long-context SLO (summarize.py): these prompts are 5-20x longer.
-    caps = capacity_table(
-        rows, ("CALX", "X1"), SYSTEMS_ALL, traces=traces, slo="slo_long_pct"
+    cells = select(
+        rows, experiment=lambda e: e in ("CALX", "X1"), policy="dropin"
     )
-    if not caps:
+    if not cells:
         return {}
-    systems = [s for s in SYSTEMS_ALL if any((s, t) in caps for t in traces)]
-    fig, ax = plt.subplots(figsize=(6.8, 2.1))
-    width = 0.8 / max(1, len(systems))
-    table = []
-    for i, system in enumerate(systems):
-        color, _ = STYLE[system]
-        xs, ys = [], []
-        for j, trace in enumerate(traces):
-            base, own = caps.get(("8H+SSD4", trace)), caps.get((system, trace))
-            if base and own and base[0] > 0:
-                xs.append(j + (i - (len(systems) - 1) / 2) * width)
-                ys.append(own[0] / base[0])
-        ax.bar(xs, ys, width=width * 0.92, color=color, label=system, zorder=3)
+    fig, axes = plt.subplots(1, len(traces), figsize=(7.0, 1.9))
+    caps, table = {}, []
+    systems = [s for s in SYSTEMS_ALL if select(cells, system=s)]
+    for ax, trace in zip(axes, traces):
+        for system in systems:
+            pts = sorted(
+                (num(r["load"]), num(r["slo_long_pct"]))
+                for r in select(cells, system=system, trace=trace)
+            )
+            if not pts:
+                continue
+            color, marker = STYLE[system]
+            ax.plot(
+                [p[0] for p in pts],
+                [p[1] for p in pts],
+                color=color,
+                marker=marker,
+                markersize=3,
+                label=system,
+            )
+            share = SLO_SHARE
+            globals()["SLO_SHARE"] = TRACE_SHARE
+            try:
+                load, censored = slo_capacity(pts)
+            finally:
+                globals()["SLO_SHARE"] = share
+            caps[(system, trace)] = (load * native_qps(trace), censored)
+        ax.axhline(TRACE_SHARE, color=MUTED, linestyle=(0, (3, 2)), linewidth=0.8)
+        ax.set_xscale("log")
+        ax.set_title(trace)
+        ax.set_xlabel("load (x native rate)")
+        ax.set_ylim(0, 102)
+    axes[0].set_ylabel("requests within SLO (%)")
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, frameon=False, ncol=len(systems), loc="outside upper center")
+    save(fig, "f11_traces")
     for trace in traces:
         table.append(
             [trace, f"{native_qps(trace):.2f}"]
@@ -1273,11 +1312,6 @@ def fig_traces(rows):
                 for s in systems
             ]
         )
-    ax.axhline(1.0, color=MUTED, linewidth=0.8)
-    ax.set_xticks(range(len(traces)), traces)
-    ax.set_ylabel("SLO capacity vs 8H+SSD4")
-    fig.legend(frameon=False, ncol=len(systems), loc="outside upper center")
-    save(fig, "f11_traces")
     write_table("t_traces", ["trace", "native req/s"] + systems, table)
     return caps
 
