@@ -20,6 +20,8 @@ from systems import (
     System,
     hbf,
     hbf_read_bandwidth_per_gpu,
+    DEVICE_MODEL,
+    NO_DEVICE_MODEL,
 )
 
 GIB = 1 << 30
@@ -169,7 +171,7 @@ def E1():
 
 
 def E1C():
-    """The paper's systems with each accounting fix: rank share of the tier, then batched I/O."""
+    """The paper's systems with each fix in turn: rank share, batched I/O, access path, device model."""
     return [
         cell("E1C", system, trace=trace, load=load)
         for system in PAPER_FIXED.values()
@@ -181,14 +183,17 @@ def E1C():
 def E1M():
     """The media-latency sweep (k = 3.75) on the corrected paper tier and on 4H+4F."""
     cells = []
-    base = PAPER_FIXED["paper-HBF2-rank-batch"]
-    for read_us, write_us in ((8, 80), (30, 300)):
-        sweep = renamed(
-            base,
-            f"{base.name}-{read_us}us",
-            tier_overrides={"read_latency_us": read_us, "write_latency_us": write_us},
-        )
-        cells += [cell("E1M", sweep, trace=t, load=MID[t]) for t in TRACES]
+    for base in (
+        PAPER_FIXED["paper-HBF2-rank-batch"],
+        PAPER_FIXED["paper-HBF2-rank-batch-device"],
+    ):
+        for read_us, write_us in ((8, 80), (30, 300)):
+            sweep = renamed(
+                base,
+                f"{base.name}-{read_us}us",
+                tier_overrides={"read_latency_us": read_us, "write_latency_us": write_us},
+            )
+            cells += [cell("E1M", sweep, trace=t, load=MID[t]) for t in TRACES]
     for scale in (1.0, 3.75):
         system = renamed(
             hbf(4, 4, read_latency_us=4.0 * scale, write_latency_us=75.0 * scale),
@@ -233,11 +238,16 @@ def E3():
 def E4():
     """Flash eviction and admission when KV gets only part of the flash."""
     cells = []
-    for cap_gib in (32, 128):
+    for cap_gib, gc in ((32, "drop"), (128, "drop"), (32, "copy"), (128, "copy")):
         # Overrides are per stack: cap_gib per GPU over its 4 stacks.
         system = renamed(
-            hbf(4, 4, capacity_bytes=cap_gib * GIB / 4), f"4H+4F-cap{cap_gib}G"
+            hbf(4, 4, capacity_bytes=cap_gib * GIB / 4),
+            f"4H+4F-cap{cap_gib}G" + ("-gccopy" if gc == "copy" else ""),
         )
+        if gc == "copy":
+            system = renamed(
+                system, system.name, device=DEVICE_MODEL - {"gc"} | {"gc-copy"}
+            )
         for eviction in ("lru", "fifo", "lfu", "arc", "s3fifo"):
             for admission in ("always", "second_hit"):
                 policy = {
@@ -298,17 +308,22 @@ E5_VARIANTS = {
 }
 
 
+# Whole stacks from other HBF simulators and papers (presets.py).
+E5_PRESETS = ("hbfsim_ecnu", "consensus_1tbps", "sandisk_1p6", "char_hbf", "hbf_sucks")
+
+
 def E5():
-    """Device sensitivity: what if HBF is slower than its specs say."""
-    return [
-        cell(
-            "E5",
-            renamed(hbf(4, 4, **overrides), f"4H+4F-{name}"),
-            policy,
-            trace=trace,
-            load=MID[trace],
-        )
+    """Device sensitivity: one stack parameter at a time, and other sources' stacks."""
+    systems = [
+        renamed(hbf(4, 4, **overrides), f"4H+4F-{name}")
         for name, overrides in E5_VARIANTS.items()
+    ]
+    systems += [
+        renamed(hbf(4, 4, preset=preset), f"4H+4F-{preset}") for preset in E5_PRESETS
+    ]
+    return [
+        cell("E5", system, policy, trace=trace, load=MID[trace])
+        for system in systems
         for policy in ("dropin", "writeback-reuse")
         for trace in ("traceA", "coder")
     ]
@@ -427,10 +442,8 @@ EXPERIMENTS["SUPP"] = SUPP
 def EXTRA():
     """Coder loads above 0.8x for the full-HBM systems, whose capacity lies above the first grid."""
     eight = [DEFAULT["8H+SSD4"], DEFAULT["8H+4F"], STRONG_SSD["8H+SSD16"]]
-    paper = [
-        PAPER["paper-SSD12"],
-        PAPER_FIXED["paper-SSD12-rank"],
-        PAPER_FIXED["paper-SSD12-rank-batch"],
+    paper = [PAPER["paper-SSD12"]] + [
+        s for name, s in PAPER_FIXED.items() if name.startswith("paper-SSD12")
     ]
     cells = [
         cell("E2" if s in eight[:2] else "E2B", s, trace="coder", load=load)
@@ -446,3 +459,86 @@ def EXTRA():
 
 
 EXPERIMENTS["EXTRA"] = EXTRA
+
+
+def BLOCK():
+    """Block granularity (extension): traceA paged and shared at 16, 128 and 512 tokens.
+
+    The 128- and 512-token traces come from experiments/traces/coarsen.py and
+    run with a matching --block_size, as in HBF Sucks? Section 7.
+    """
+    cells = []
+    for system in (DEFAULT["8H+SSD4"], DEFAULT["4H+4F"], DEFAULT["8H+4F"]):
+        for load in LOADS["traceA"]:
+            for block in (128, 512):
+                cells.append(
+                    cell(
+                        "BLOCK",
+                        system,
+                        trace=f"traceA-b{block}",
+                        load=load,
+                        extra=["--block_size", str(block)],
+                        external=f"coarse/traceA_blksz_{block}.jsonl",
+                    )
+                )
+    return cells
+
+
+EXPERIMENTS["BLOCK"] = BLOCK
+
+
+def ABL():
+    """Device-model ablation: each piece added in turn, from TokenSim's timing to the full model."""
+    steps = (
+        ("none", NO_DEVICE_MODEL),
+        ("path", frozenset({"path"})),
+        ("overlap", frozenset({"path", "overlap"})),
+        ("rw", frozenset({"path", "overlap", "rw"})),
+        ("gc", frozenset({"path", "overlap", "rw", "gc"})),
+        ("full", DEVICE_MODEL),
+        ("gccopy", DEVICE_MODEL - {"gc"} | {"gc-copy"}),
+    )
+    cells = []
+    for name in ("8H+SSD4", "4H+4F", "8H+4F"):
+        base = DEFAULT[name]
+        for step, device in steps:
+            if base.tier == "ssd" and step in {"gc", "full", "gccopy"}:
+                continue  # SSD media have no gc or reclaim pieces
+            system = renamed(base, f"{name}-dev-{step}", device=device)
+            for trace in ("traceA", "coder"):
+                for load in (LOW[trace], MID[trace]):
+                    cells.append(cell("ABL", system, trace=trace, load=load))
+    return cells
+
+
+EXPERIMENTS["ABL"] = ABL
+
+# Public traces converted by experiments/traces/ (dataset/external/), capped
+# to a 128K context. Each is a different kind of serving: chat with documents
+# (Mooncake conversation), a tool-using agent (Mooncake toolagent), human-driven
+# coding agents (FreeInference) and Claude Code with subagents (WEKA).
+EXTERNAL = {
+    "conversation": "mooncake/mooncake_conversation_blksz_16.jsonl",
+    "toolagent": "mooncake/mooncake_toolagent_blksz_16.jsonl",
+    "freeinference": "freeinference_agentic/freeinference_agentic_20260706T10_2h_ctx128k_blksz_16.jsonl",
+    "weka": "weka_062126/weka_062126_lanes64_ctx128k_h11-13_blksz_16.jsonl",
+}
+CALX_LOADS = {
+    "conversation": (0.5, 1, 1.5, 2, 3),
+    "toolagent": (0.5, 1, 1.5, 2, 3),
+    "freeinference": (1, 2, 4, 8, 16),
+    "weka": (1, 2, 4, 8, 16),
+}
+
+
+def CALX():
+    """Calibration for the public traces: where each saturates."""
+    return [
+        cell("CALX", DEFAULT[name], trace=trace, load=load, external=path)
+        for trace, path in EXTERNAL.items()
+        for name in ("8H+SSD4", "4H+4F")
+        for load in CALX_LOADS[trace]
+    ]
+
+
+EXPERIMENTS["CALX"] = CALX

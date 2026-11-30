@@ -108,13 +108,19 @@ def row_for(cell_dir: Path) -> dict | None:
         gpus = cell.get("gpus", 1)
         written = metrics["write_bytes"] * gpus
         read = metrics["read_bytes"] * gpus
-        capacity = (
-            profile.get("capacity_blocks", 0)
-            * result["kv_cache_bytes_per_token_per_rank"]
-            * 16
-        ) * (1 if cell.get("as_printed") else gpus)
+        block_bytes = result["kv_cache_bytes_per_token_per_rank"] * (
+            result.get("kv_cache_block_size") or 16
+        )
+        capacity = profile.get("capacity_blocks", 0) * block_bytes * (
+            1 if cell.get("as_printed") else gpus
+        )
+        # Physical writes: host writes times the preset's write amplification,
+        # plus blocks the erase-unit reclaim copied and read-disturb rewrites.
         wa = media.get("write_amplification") or 1.0
-        per_day = written * wa / duration * 86_400 if duration else 0.0
+        copied = metrics.get("gc_copied_blocks", 0) * block_bytes * gpus
+        reclaim = metrics.get("reclaim_write_bytes", 0.0) * gpus
+        physical = written * wa + copied + reclaim
+        per_day = physical / duration * 86_400 if duration else 0.0
         pe = media.get("pe_cycles")
         dwpd_rating = media.get("dwpd_rating")
         if pe is None and dwpd_rating:
@@ -125,7 +131,7 @@ def row_for(cell_dir: Path) -> dict | None:
         if media.get("read_energy_pj_per_bit"):
             energy_j += read * 8 * media["read_energy_pj_per_bit"] * 1e-12
         if media.get("write_energy_pj_per_bit"):
-            energy_j += written * wa * 8 * media["write_energy_pj_per_bit"] * 1e-12
+            energy_j += physical * 8 * media["write_energy_pj_per_bit"] * 1e-12
         # Devices in the node: the rank's share times the GPUs, or the whole
         # as-printed tier.
         devices = stacks * channels * (1 if cell.get("as_printed") else gpus)
@@ -156,6 +162,11 @@ def row_for(cell_dir: Path) -> dict | None:
                 "evicted_blocks": metrics.get("evicted_blocks", 0),
                 "evicted_unread_blocks": metrics.get("evicted_unread_blocks", 0),
                 "queue_wait_s": metrics.get("queue_wait_seconds", 0.0),
+                "waf": physical / written if written else math.nan,
+                "gc_copied_bytes": copied,
+                "gc_dropped_blocks": metrics.get("gc_dropped_blocks", 0),
+                "gc_segments": metrics.get("gc_segments", 0),
+                "reclaim_write_bytes": reclaim,
                 "read_bound": (
                     (media.get("binding_bounds") or {}).get("read") or {}
                 ).get("binding", ""),
@@ -172,6 +183,9 @@ def row_for(cell_dir: Path) -> dict | None:
                 "hbf_resident_bytes_per_worker"
             ]
             row["hbf_weight_added_s"] = backend["hbf_weights"]["added_seconds"]
+            row["hbf_weight_read_bytes_per_gpu"] = backend["hbf_weights"].get(
+                "read_bytes", 0.0
+            )
     row["moe_imbalance"] = result.get("moe_expert_load_imbalance_ratio", 0.0)
     status = cell_dir / "status.json"
     if status.exists():

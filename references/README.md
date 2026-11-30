@@ -62,6 +62,33 @@ this fork came from. PDFs are in `papers/` (kept out of git; run
 | SETA: Lifecycle-Aware Session Execution Tiering in Agentic LLM Serving with HBF (Park et al.), IEEE CAL 2026 (accepted), doi 10.1109/LCA.2026.3746209 | Counterexample where HBF replaces HBM (mature agentic sessions); 10^6 P/E relaxed-retention SLC; HBF stack at 0.1x an HBM stack | `lca26-seta.pdf` |
 | Prompt Caching on Flash: Achieving Memory-Class Latency for LLM Inference (Lee et al.; SK hynix), IEEE CAL 25(2):295-298, 2026, doi 10.1109/LCA.2026.3711675 | Evidence that queue-depth-1 I/O underuses flash (supports batched I/O); SSD DWPD sizing on the Bailian trace | `lca26-prompt-caching-flash.pdf` |
 
-## Not yet obtained
+## Found in the earlier project's reading list (added 2026-11-29)
 
-* Kyung, Moon, Cho and Ahn, "High-Bandwidth Flash for KV Caches: Endurance and Performance Implications", IEEE CAL 25(1):210-213, 2026. Cited by the read-reclaim paper as prior work on KV caches in HBF. Directly on this project's topic.
+| Paper | Used for | File |
+|---|---|---|
+| HBF-Sim: An Extensible HBF Simulator for Large-scale GPU Memory Systems (arXiv 2609.29246) | Accel-Sim HBF model; tR 15 us, tPROG 200 us, tBERS 2 ms; 4 KiB request merging; per-channel limits | `arxiv-2609.29246.pdf` |
+| HBF-EventLab: Discrete-Event Simulator for Host-Device Coordination in HBF (arXiv 2611.19861) | OCP v0.7.0 transaction model, command credits, 64 B write-fragment assembly; github.com/sjtu-epcc/HBF-EventLab | `arxiv-2611.19861.pdf` |
+| Hot-Cold Tiering of HBM and HBF for Agentic LLM Serving (arXiv 2609.25782, IEEE CAL 25(2)) | Closest prior work; write-once-on-eviction, lifetime formula, read-energy sweep | `arxiv-2609.25782.pdf` |
+| LaFlash: Capacity-Driven Acceleration for Coding Agent Workflows via QLC-HBF (arXiv 2611.22746) | QLC and relaxed-retention parameters, plane-parallelism requirement | `arxiv-2611.22746.pdf` |
+| SlipStream: Enabling HBF for GPU Systems (arXiv 2611.14776, HPCA'27) | 20 us read latency, usage-paced prefetch buffer sizing | `arxiv-2611.14776.pdf` |
+| Beyond Capacity: Scalable MoE Inference via HBF with Direct GPU and HBM Paths (arXiv 2608.14333) | Expert reads split across direct and HBM paths | `arxiv-2608.14333.pdf` |
+| Trillion-Parameter MoE in a Box (arXiv 2609.15636) | Memory provisioning once weights live in HBF | `arxiv-2609.15636.pdf` |
+| Potential Applications of HBF in LLM Serving Systems (arXiv 2608.13127) | Read-mostly residency uses of HBF | `arxiv-2608.13127.pdf` |
+| Understanding KV Residency in Production-Scale Agentic LLM Workloads (arXiv 2610.22863) | M365 agentic KV residency statistics (traces not released) | `arxiv-2610.22863.pdf` |
+| The Storage View of KV Cache (arXiv 2611.10178) | 11 traces re-hashed to chained 16-token blocks; intra- vs cross-session reuse | `arxiv-2611.10178.pdf` |
+| Gandalf: Flash Shall Not Die! (arXiv 2610.30791) | Wear-aware admission of KV to flash | `arxiv-2610.30791.pdf` |
+| SARIA: Persistence-Aware KV Caching (arXiv 2610.31169) | Write to flash only if reused after DRAM eviction | `arxiv-2610.31169.pdf` |
+| EfficientAgent (arXiv 2609.33762) | Stack-distance sizing of the offload tier for agents | `arxiv-2609.33762.pdf` |
+| STRAW: Stress-Aware WL-Based Read Reclaim (arXiv 2501.02517, IEEE CAL) | Read-reclaim granularity; single-page reread tolerance | `arxiv-2501.02517.pdf` |
+| Read Disturb Errors in MLC NAND Flash (arXiv 1805.03283) | Read-disturb error growth | `arxiv-1805.03283.pdf` |
+| Improving 3D NAND Lifetime by Tolerating Early Retention Loss (arXiv 1807.05140) | Retention models | `arxiv-1807.05140.pdf` |
+| Managed-Retention Memory (arXiv 2501.09605, HotOS'25) | Trading retention for read bandwidth in AI memory | `arxiv-2501.09605.pdf` |
+| The Five-Minute Rule 40 Years Later (arXiv 2511.03944, ISCA'26) | Break-even interval method; MQSim-Next | `arxiv-2511.03944.pdf` |
+
+## Not yet obtained (paywalled or not on arXiv)
+
+* Kyung, Moon, Cho and Ahn, "High-Bandwidth Flash for KV Caches: Endurance and Performance Implications", IEEE CAL 25(1):210-213, 2026, doi 10.1109/LCA.2026.3695938. Directly on this project's topic.
+* "Efficient Long-Context LLM Inference With Sparse Attention Over HBM-HBF Tiered Memory" (SparseTier), IEEE CAL 25(2):415-418, 2026, doi 10.1109/LCA.2026.3737915.
+* "HBM-HBF-Centric Memory Pooling Architecture With Custom Base Die", IEEE CAL 25(2):259-262, 2026, doi 10.1109/LCA.2026.3703982.
+* Atassi, Zilberman and Awad, "Hardware-Managed Heterogeneous HBM and Flash in LLM Inference Systems", IEEE CAL 25(2):371-374, 2026, doi 10.1109/LCA.2026.3723326 (an open copy may exist at ora.ox.ac.uk).
+* Nixon et al., "From Requests to Sessions: A Large-Scale Characterization of Human-Driven Agentic Workloads", Zenodo doi 10.5281/zenodo.23903440 (the FreeInference agentic trace, CC BY 4.0).

@@ -23,3 +23,5 @@ __pycache__/
 /experiments/aws/setup.json
 /references/papers/
 /overleaf/
+/dataset/external/
+/experiments/results-v1/

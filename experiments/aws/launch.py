@@ -3,6 +3,7 @@
     python experiments/aws/launch.py up E1 E2 --machines 3     # package code, launch 3 shards
     python experiments/aws/launch.py status                    # DONE markers and cell counts
     python experiments/aws/launch.py pull                      # copy results into experiments/results
+    python experiments/aws/launch.py data                      # upload dataset/external traces
 
 Credentials come from the AWS CLI's usual configuration (set
 AWS_SHARED_CREDENTIALS_FILE and AWS_PROFILE). Each instance runs one shard
@@ -28,7 +29,7 @@ SETUP = json.loads(
     ).read_text()
 )
 BUCKET = SETUP["bucket"]
-PREFIX = f"s3://{BUCKET}/hbfplus"
+PREFIX = f"s3://{BUCKET}/hbfplus-v2"  # v1 results live under hbfplus/
 TRACE_URL = (
     "https://media.githubusercontent.com/media/alibaba-edu/qwen-bailian-usagetraces-anon/"
     "5f7439c51ec248a0c585f7d90a41a6f57773b912/qwen_{t}_blksz_16.jsonl"
@@ -87,6 +88,8 @@ for t in traceA traceB coder thinking; do
   curl -sSL -o dataset/bailian/qwen_${{t}}_blksz_16.jsonl "{trace_url}"
 done
 sha256sum dataset/bailian/*.jsonl > dataset/sha256.txt
+# Converted public traces (experiments/traces/), uploaded by `launch.py data`.
+aws s3 sync --only-show-errors {prefix}/dataset/external/ dataset/external/
 uv venv -q --python 3.12 .venv
 uv pip install -q --python .venv/bin/python -e . -e examples/storage/hbf
 uv pip install -q --python .venv/bin/python torch --index-url https://download.pytorch.org/whl/cpu
@@ -95,13 +98,13 @@ uv pip install -q --python .venv/bin/python torch --index-url https://download.p
 RUN=$!
 while kill -0 $RUN 2>/dev/null; do
   aws s3 sync --only-show-errors experiments/results {prefix}/results/
-  aws s3 cp --only-show-errors run.log {prefix}/logs/shard{index}.log
+  aws s3 cp --only-show-errors run.log {prefix}/logs/shard{tag}{index}.log
   sleep 120
 done
 aws s3 sync --only-show-errors experiments/results {prefix}/results/
-aws s3 cp run.log {prefix}/logs/shard{index}.log
-aws s3 cp /var/log/hbfplus.log {prefix}/logs/boot{index}.log
-echo done | aws s3 cp - {prefix}/DONE/shard{index}
+aws s3 cp run.log {prefix}/logs/shard{tag}{index}.log
+aws s3 cp /var/log/hbfplus.log {prefix}/logs/boot{tag}{index}.log
+echo done | aws s3 cp - {prefix}/DONE/shard{tag}{index}
 shutdown -h now
 """
 
@@ -117,6 +120,7 @@ def up(args):
             experiments=" ".join(args.experiments),
             shard=f"{index}/{args.machines}",
             index=index,
+            tag=args.tag,
             workers=args.workers,
         )
         with tempfile.NamedTemporaryFile(
@@ -160,7 +164,7 @@ def up(args):
                     {
                         "ResourceType": "instance",
                         "Tags": [
-                            {"Key": "Name", "Value": f"hbfplus-shard{index}"},
+                            {"Key": "Name", "Value": f"hbfplus-shard{args.tag}{index}"},
                             {"Key": "project", "Value": "hbfplus"},
                         ],
                     }
@@ -218,15 +222,44 @@ def pull(_args):
     )
 
 
+def data(_args):
+    """Upload the converted traces the experiment matrix uses to S3."""
+    import sys
+
+    sys.path.insert(0, str(ROOT / "experiments"))
+    sys.path.insert(0, str(ROOT / "examples/storage/hbf"))
+    import matrix
+
+    files = sorted(
+        {
+            cell["external"]
+            for build in matrix.EXPERIMENTS.values()
+            for cell in build()
+            if cell.get("external")
+        }
+    )
+    for name in files:
+        aws(
+            "s3",
+            "cp",
+            "--only-show-errors",
+            str(ROOT / "dataset/external" / name),
+            f"{PREFIX}/dataset/external/{name}",
+        )
+        print("uploaded", name)
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("data").set_defaults(func=data)
     p = sub.add_parser("up")
     p.add_argument("experiments", nargs="+")
     p.add_argument("--machines", type=int, default=3)
     p.add_argument("--instance-type", default="m7a.16xlarge")
     p.add_argument("--workers", type=int, default=60)
     p.add_argument("--cap-min", type=int, default=240)
+    p.add_argument("--tag", default="", help="names this launch's logs and DONE markers")
     p.set_defaults(func=up)
     sub.add_parser("status").set_defaults(func=status)
     sub.add_parser("pull").set_defaults(func=pull)

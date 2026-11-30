@@ -418,6 +418,7 @@ class MooncakeStore:
         backend = self._backend_stats(stats)
         backend.record_io("read", op.blocks, op.bytes, op.latency)
         backend.queue_wait_seconds += op.queue_wait
+        backend.reclaim_write_bytes += op.reclaim_bytes
         if self.offload.legacy_ssd:
             stats.ssd_read_blocks += op.blocks
             stats.ssd_read_bytes += op.bytes
@@ -432,6 +433,9 @@ class MooncakeStore:
         backend.evicted_blocks += len(op.evicted_keys) - (op.rejected_by is not None)
         backend.evicted_unread_blocks += op.evicted_unread
         backend.queue_wait_seconds += op.queue_wait
+        backend.gc_copied_blocks += op.gc_copied
+        backend.gc_dropped_blocks += op.gc_dropped
+        backend.gc_segments += op.gc_segments
         if self.offload.legacy_ssd:
             stats.ssd_write_blocks += op.blocks
             stats.ssd_write_bytes += op.bytes

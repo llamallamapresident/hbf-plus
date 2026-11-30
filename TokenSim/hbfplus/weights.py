@@ -162,6 +162,7 @@ class HBFWeightStreamingBackend(LatencyBackend):
         "moe_token_multiplier",
         "added_seconds",
         "steps",
+        "read_bytes",
     }
 
     def __init__(
@@ -177,6 +178,8 @@ class HBFWeightStreamingBackend(LatencyBackend):
         self.moe_token_multiplier = moe_token_multiplier
         self.added_seconds = 0.0
         self.steps = 0
+        # Bytes read from HBF-resident weights, for read-disturb wear.
+        self.read_bytes = 0.0
 
     def __getattr__(self, name):
         # Delegate stats, describe() helpers and MoE counters to the base.
@@ -214,6 +217,7 @@ class HBFWeightStreamingBackend(LatencyBackend):
             touched_bytes = info.bytes_per_layer
             flops = 2.0 * tokens * info.params_per_unit * info.units_per_layer
         compute = flops / self.peak
+        self.read_bytes += touched_bytes * info.layers
         slow = max(touched_bytes / self.placement.read_bandwidth_bytes_per_s, compute)
         fast = max(touched_bytes / self.hbm_bandwidth, compute)
         extra = max(0.0, slow - fast) * info.layers
@@ -232,5 +236,6 @@ class HBFWeightStreamingBackend(LatencyBackend):
             "prefetch": self.placement.prefetch,
             "added_seconds": self.added_seconds,
             "steps": self.steps,
+            "read_bytes": self.read_bytes,
         }
         return description

@@ -41,7 +41,7 @@ class BlockTransferPlans:
             target_worker_id=self.config.kv_rank,
             blocks=blocks,
             bytes=bytes_,
-            latency=self._transfer_latency(transfer),
+            latency=self._transfer_latency(transfer, offload=tier != "memory"),
             kind="load",
             keys=keys,
             tier=tier,
@@ -89,7 +89,11 @@ class BlockTransferPlans:
             source_worker_id=self.config.kv_rank,
             blocks=blocks,
             bytes=bytes_,
-            latency=self._transfer_latency(transfer),
+            # Saves land in the offload tier when there is one (the host
+            # tier is a pass-through in hbf-plus systems).
+            latency=self._transfer_latency(
+                transfer, offload=self.options.enable_offload
+            ),
             kind="save",
             keys=key_strings,
             tier="memory",

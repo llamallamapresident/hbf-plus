@@ -81,6 +81,10 @@ def prepare(cell: dict) -> list[str]:
     trace = ROOT / f"dataset/windows/{cell['trace']}_w{cell['window']}.jsonl"
     if cell.get("full_trace"):
         trace = ROOT / f"dataset/bailian/qwen_{cell['trace']}_blksz_16.jsonl"
+    if cell.get("external"):
+        # Converted public traces (experiments/traces/), one file per trace
+        # and block granularity under dataset/external/<name>/.
+        trace = ROOT / "dataset/external" / cell["external"]
     args = [
         sys.executable,
         str(ROOT / "benchmark.py"),

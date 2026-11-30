@@ -26,6 +26,9 @@ SUPPORTED_OFFLOAD_ADMISSION_POLICIES = set(ADMISSION_RULES)
 SUPPORTED_WRITE_POLICIES = {"write_through", "write_back"}
 SUPPORTED_MEDIA_QUEUES = {"none", "shared", "per_rank"}
 SUPPORTED_SAVE_POLICIES = {"mooncake", "every_step", "once"}
+SUPPORTED_OFFLOAD_PATHS = {"store", "local", "package"}
+SUPPORTED_MEDIA_RW = {"split", "shared", "read_priority"}
+SUPPORTED_GC_MODES = {"none", "drop", "copy"}
 
 _GB = 1 << 30
 
@@ -88,6 +91,28 @@ class MooncakeConfig:
     write_policy: str = "write_through"
     write_back_min_hits: int = 0
     save_async: bool = False
+    # hbf-plus device fidelity (docs/hbf-plus.md, "Device model"). Defaults
+    # keep TokenSim's timing.
+    # Where the offload tier sits: "store" prices every transfer as a
+    # cross-node store transfer plus the host link (TokenSim); "local" is a
+    # node-local tier behind the host PCIe link; "package" is on-package HBF
+    # reached over its own package link.
+    offload_path: str = "store"
+    package_link_latency_us: float = 0.1
+    # Issue a step's loads (and blocking saves) together instead of in turn.
+    overlap_loads: bool = False
+    # Outstanding I/Os per medium: fixed latency overlaps across this many.
+    media_queue_depth: int = 1
+    # Reads and programs on one medium: "split" lanes (TokenSim, or an SSD
+    # with program suspend), one "shared" FIFO, or "read_priority" where a
+    # read still waits for the page program in service (no suspend).
+    media_rw: str = "split"
+    # Erase-unit reclaim of the flash log: "none" (write amplification 1),
+    # "drop" the reclaimed segment's live blocks, or "copy" them (measured WAF).
+    gc_mode: str = "none"
+    gc_reserve: float = 0.05
+    # Read-disturb reclaim: page reads per block before a rewrite (None: off).
+    read_reclaim_threshold: float | None = None
 
     def __post_init__(self) -> None:
         for name in ("master_server_address", "tenant_id", "cache_prefix"):
@@ -169,6 +194,24 @@ class MooncakeConfig:
             _finite_number(self.write_budget_dwpd, "write_budget_dwpd", positive=True)
         if not isinstance(self.save_async, bool):
             raise ConfigurationError("save_async must be a boolean")
+        _choice(self.offload_path, SUPPORTED_OFFLOAD_PATHS, "offload_path")
+        _choice(self.media_rw, SUPPORTED_MEDIA_RW, "media_rw")
+        _choice(self.gc_mode, SUPPORTED_GC_MODES, "gc_mode")
+        _finite_number(self.package_link_latency_us, "package_link_latency_us")
+        if not isinstance(self.overlap_loads, bool):
+            raise ConfigurationError("overlap_loads must be a boolean")
+        if (
+            isinstance(self.media_queue_depth, bool)
+            or not isinstance(self.media_queue_depth, Integral)
+            or self.media_queue_depth < 1
+        ):
+            raise ConfigurationError("media_queue_depth must be a positive integer")
+        if not 0.0 <= float(self.gc_reserve) < 0.5:
+            raise ConfigurationError("gc_reserve must lie in [0, 0.5)")
+        if self.read_reclaim_threshold is not None:
+            _finite_number(
+                self.read_reclaim_threshold, "read_reclaim_threshold", positive=True
+            )
         if not isinstance(self.batch_io, bool):
             raise ConfigurationError("batch_io must be a boolean")
         if self.save_policy not in SUPPORTED_SAVE_POLICIES:

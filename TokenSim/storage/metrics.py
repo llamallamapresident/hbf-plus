@@ -28,6 +28,12 @@ class BackendMetrics:
     evicted_blocks: int = 0
     evicted_unread_blocks: int = 0
     queue_wait_seconds: float = 0.0
+    # hbf-plus device model: erase-unit reclaim (blocks copied or dropped,
+    # segments reclaimed) and read-disturb reclaim writes (expected bytes).
+    gc_copied_blocks: int = 0
+    gc_dropped_blocks: int = 0
+    gc_segments: int = 0
+    reclaim_write_bytes: float = 0.0
 
     def aggregate(self, other):
         if (self.backend, self.profile) != (other.backend, other.profile):

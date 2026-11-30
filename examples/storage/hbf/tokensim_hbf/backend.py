@@ -53,6 +53,12 @@ class HBFConfig:
     power_budget_w: float | None = None
     link_bandwidth_bytes_per_s: float | None = None
     thermal_cap: bool = True
+    # Geometry per device, for erase-unit reclaim and read-disturb accounting
+    # (not scaled by ``stacks``): planes, pages per erase block, page size.
+    planes: int | None = None
+    pages_per_block: int | None = None
+    page_bytes: int = 4096
+    erase_latency_us: float | None = None
     source: str | None = None
     binding_bounds: dict | None = None  # filled in: which bound sets each rate
 

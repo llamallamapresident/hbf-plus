@@ -111,7 +111,24 @@ class BlockStore(BlockTransferPlans, BaseKVConnector):
         self.host_link = worker.hardware_context.link(worker.device.host_link)
         self.network_link = worker.hardware_context.link(worker.nettype)
 
-    def _transfer_latency(self, transfer):
+    def _transfer_latency(self, transfer, *, offload: bool = False):
+        """Time to move a transfer between the GPU and the store.
+
+        hbf-plus ``offload_path``: "store" keeps TokenSim's cross-node store
+        transfer plus the host link. "local" is a node-local tier behind the
+        host link only. "package" is on-package HBF: offload traffic pays only
+        the package link's latency, since the media model already bounds the
+        bytes by min(array, link, power). Host-memory traffic keeps the host
+        link in both local modes.
+        """
+        path = self.options.offload_path
+        if path == "package" and offload:
+            return self.options.package_link_latency_us / 1e6
+        if path in {"local", "package"} and self.host_link is not None:
+            return self.host_link.latency_us / 1e6 + transfer.bytes / (
+                self.host_link.bandwidth_per_direction_bytes_per_s
+                * self.options.transfer_utilization
+            )
         if self.host_link is None:
             return transfer.latency
         host = self.host_link.latency_us / 1e6 + transfer.bytes / (
@@ -270,22 +287,31 @@ class BlockStore(BlockTransferPlans, BaseKVConnector):
 
     def start_load_kv(self) -> float:
         latency = 0.0
+        # hbf-plus overlap_loads: every load of the step is issued at once and
+        # the step waits for the slowest; the media queue still serializes
+        # bytes. Otherwise loads run one after another (TokenSim).
+        overlap = self.options.overlap_loads
         for plan in self._own_plans(self._metadata.loads):
             keys = self._pool_keys_from_plan(plan)
             disk_latency = self.service.store.get(
                 keys,
                 plan.tier,
                 now=self.simulation_time,
-                initial_delay=latency + plan.latency,
+                initial_delay=plan.latency if overlap else latency + plan.latency,
                 stats=self.mooncake_stats,
                 channel=self.config.kv_rank,
             )
-            latency += plan.latency + disk_latency
+            done = plan.latency + disk_latency
+            before = latency
+            latency = max(latency, done) if overlap else latency + done
+            # The wait this load adds to the step (its whole latency in turn).
+            share = latency - before
             self.stats.record_transfer(
                 blocks=plan.blocks,
                 bytes_=plan.bytes,
                 latency=plan.latency + disk_latency,
                 kind="load",
+                blocking_latency=share,
             )
             self.mooncake_stats.record_transfer(
                 bytes_=plan.bytes,
@@ -294,7 +320,7 @@ class BlockStore(BlockTransferPlans, BaseKVConnector):
                 blocking_latency=(
                     0.0
                     if plan.async_transfer and self.options.transfer_overlap
-                    else plan.latency + disk_latency
+                    else share
                 ),
             )
             self.mooncake_stats.record_pool_keys(plan.keys)
@@ -305,6 +331,7 @@ class BlockStore(BlockTransferPlans, BaseKVConnector):
 
     def wait_for_save(self) -> float:
         latency = 0.0
+        overlap = self.options.overlap_loads
         for plan in self._own_plans(self._metadata.saves):
             request = plan.extra.get("request")
             if request is not None and request.cancel_requested:
@@ -314,7 +341,7 @@ class BlockStore(BlockTransferPlans, BaseKVConnector):
                 keys,
                 blocks=plan.blocks,
                 now=self.simulation_time,
-                initial_delay=latency + plan.latency,
+                initial_delay=plan.latency if overlap else latency + plan.latency,
                 stats=self.mooncake_stats,
                 admission_policy=self.options.admission_policy,
                 channel=self.config.kv_rank,
@@ -326,7 +353,11 @@ class BlockStore(BlockTransferPlans, BaseKVConnector):
                 # still becomes readable only when the write completes.
                 self.mooncake_stats.save_seconds_off_critical_path += blocking_latency
                 blocking_latency = 0.0
-            latency += blocking_latency
+            before = latency
+            latency = (
+                max(latency, blocking_latency) if overlap else latency + blocking_latency
+            )
+            blocking_latency = latency - before  # this save's share of the step
             self.stats.record_transfer(
                 blocks=plan.blocks,
                 bytes_=plan.bytes,
@@ -345,7 +376,10 @@ class BlockStore(BlockTransferPlans, BaseKVConnector):
                 ),
             )
             self.mooncake_stats.record_pool_keys(plan.keys)
-        latency += self._write_demotions(latency)
+        if overlap:
+            latency = max(latency, self._write_demotions(0.0))
+        else:
+            latency += self._write_demotions(latency)
         if self.options.load_async and self.options.transfer_overlap:
             self.mooncake_stats.pending_async_jobs += len(self._metadata.saves)
             return 0.0
@@ -371,7 +405,7 @@ class BlockStore(BlockTransferPlans, BaseKVConnector):
             kind="store",
             topology="cross_node",
         )
-        copy = self._transfer_latency(transfer)
+        copy = self._transfer_latency(transfer, offload=self.options.enable_offload)
         timing = store.put_with_timing(
             keys,
             blocks=len(keys),

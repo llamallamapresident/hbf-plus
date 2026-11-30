@@ -48,19 +48,23 @@ PRESETS = {
         "write_energy_pj_per_bit": 150.0,
         "idle_power_w": 2.0,
         "power_budget_w": 20.0,
+        "planes": 256,
+        "pages_per_block": 256,
+        "erase_latency_us": 2000.0,
         "source": "HBFSim (MBZUAI) 2hbm-6hbf, github.com/FlashLabAE/HBFSim@8ab183c, arXiv 2610.23503",
     },
     # The field's consensus stack: the same geometry with 64 planes per die so
     # 4 us reads deliver about 1 TB/s, the per-stack rate H3, FLINT, SPLASH
-    # and char-hbf assume (often set equal to an HBM3e stack). 16 GB/s writes
-    # and an 80 W envelope follow the old project's survey of 25 HBF papers.
+    # and char-hbf assume (often set equal to an HBM3e stack). Programs use
+    # the same 1,024 planes: 1024 x 4 KiB / 75 us = 55.9 GB/s, in line with
+    # Kyung et al.'s write = read x tR / tPROG (IEEE CAL 25(1)). 80 W envelope.
     "consensus_1tbps": {
         "kind": "hbf",
         "capacity_bytes": 512 * GIB,
         "seq_read_bandwidth_bytes_per_s": 1 * TB,
-        "seq_write_bandwidth_bytes_per_s": 16 * GB,
+        "seq_write_bandwidth_bytes_per_s": 55.9 * GB,
         "random_4k_read_bandwidth_bytes_per_s": 1 * TB,
-        "random_4k_write_bandwidth_bytes_per_s": 16 * GB,
+        "random_4k_write_bandwidth_bytes_per_s": 55.9 * GB,
         "link_bandwidth_bytes_per_s": OCP_GRADE2_LINK,
         "read_latency_us": 4.0,
         "write_latency_us": 75.0,
@@ -69,11 +73,15 @@ PRESETS = {
         "write_energy_pj_per_bit": 150.0,
         "idle_power_w": 2.0,
         "power_budget_w": 80.0,
+        "planes": 1024,
+        "pages_per_block": 256,
+        "erase_latency_us": 2000.0,
         "source": "consensus of HBF papers: 1 TB/s per stack (H3, FLINT 2608.25062, SPLASH 2609.23816, char-hbf 2609.39131)",
     },
     # "Characterizing High Bandwidth Flash for LLM Serving", arXiv 2609.39131,
     # Table 1: 375 GB per stack, 1,000 GB/s read with 20 us startup, 8 GB/s
-    # write with 250 us startup (SSD-derived), 6.8 pJ/bit, SLC 100K P/E.
+    # write with 250 us startup (SSD-derived), 6.8 / 10 pJ/bit read / program,
+    # SLC 100K P/E. The paper gives no idle power.
     "char_hbf": {
         "kind": "hbf",
         "capacity_bytes": 375 * GB,
@@ -85,8 +93,8 @@ PRESETS = {
         "write_latency_us": 250.0,
         "pe_cycles": 100_000,
         "read_energy_pj_per_bit": 6.8,
-        "write_energy_pj_per_bit": 150.0,
-        "idle_power_w": 2.0,
+        "write_energy_pj_per_bit": 10.0,
+        "idle_power_w": None,
         "power_budget_w": None,
         "source": "char-hbf, arXiv 2609.39131 Table 1",
     },
@@ -110,6 +118,48 @@ PRESETS = {
         "idle_power_w": 0.0,
         "power_budget_w": 53.72,
         "source": "HBF Sucks?, arXiv 2608.11668 Table 3(c), Sections 4.4 and 8",
+    },
+    # A slow stack: HBF-Sim (ECNU, arXiv 2609.29246), an Accel-Sim extension.
+    # tR 15 us, tPROG 200 us, tBERS 2 ms; its simulated array delivers 139.3
+    # GB/s of reads. Programs follow write = read x tR / tPROG (10.4 GB/s).
+    # Capacity is the OCP cube size; energy and power as the HBFSim stack.
+    "hbfsim_ecnu": {
+        "kind": "hbf",
+        "capacity_bytes": 512 * GIB,
+        "seq_read_bandwidth_bytes_per_s": 139.3 * GB,
+        "seq_write_bandwidth_bytes_per_s": 10.4 * GB,
+        "random_4k_read_bandwidth_bytes_per_s": 139.3 * GB,
+        "random_4k_write_bandwidth_bytes_per_s": 10.4 * GB,
+        "link_bandwidth_bytes_per_s": OCP_GRADE2_LINK,
+        "read_latency_us": 15.0,
+        "write_latency_us": 200.0,
+        "pe_cycles": 100_000,
+        "read_energy_pj_per_bit": 8.0,
+        "write_energy_pj_per_bit": 150.0,
+        "idle_power_w": 2.0,
+        "power_budget_w": 20.0,
+        "erase_latency_us": 2000.0,
+        "source": "HBF-Sim (ECNU), arXiv 2609.29246 Table 2 and Section 5",
+    },
+    # A fast stack: Sandisk's HBF fact sheet as used by Choi et al. (IEEE CAL
+    # 25(2), read reclaim): 512 GB and 1.6 TB/s per stack, 3 us reads, writes
+    # 30 times slower than reads. 1.6 TB/s exceeds OCP grade 2, so grade 3.
+    "sandisk_1p6": {
+        "kind": "hbf",
+        "capacity_bytes": 512 * GB,
+        "seq_read_bandwidth_bytes_per_s": 1600 * GB,
+        "seq_write_bandwidth_bytes_per_s": 53.3 * GB,
+        "random_4k_read_bandwidth_bytes_per_s": 1600 * GB,
+        "random_4k_write_bandwidth_bytes_per_s": 53.3 * GB,
+        "link_bandwidth_bytes_per_s": 2 * OCP_GRADE2_LINK,
+        "read_latency_us": 3.0,
+        "write_latency_us": 75.0,
+        "pe_cycles": 100_000,
+        "read_energy_pj_per_bit": 8.0,
+        "write_energy_pj_per_bit": 150.0,
+        "idle_power_w": 2.0,
+        "power_budget_w": 80.0,
+        "source": "Sandisk HBF fact sheet via Choi et al., IEEE CAL 2026 (doi 10.1109/LCA.2026.3742410)",
     },
     # KIOXIA CM7-V 3.2 TB (the SSD HBF Sucks? names): 14.0 / 6.75 GB/s
     # sequential, 3 DWPD; 3 TB modeled usable per drive as in the paper.

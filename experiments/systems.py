@@ -32,6 +32,18 @@ from dataclasses import dataclass, field, replace
 GPUS = 8  # one HGX B200 node, TP8
 HBM_DEVICE = {8: "b200_sxm_8hbm", 4: "b200_sxm_4hbm", 2: "b200_sxm_2hbm"}
 
+# The device model (docs/hbf-plus.md, "Device model"), as named pieces:
+#   path     HBF over its package link, SSDs over the node's PCIe (not the
+#            cross-node store path TokenSim and HBF Sucks? use for both)
+#   overlap  a step's loads issue together; 32 outstanding I/Os per medium
+#   rw       HBF reads wait out the page program in service (no suspend);
+#            SSD reads use their own lane (program suspend, DRAM buffer)
+#   gc       HBF space is reclaimed by erase unit, dropping live blocks
+#   gc-copy  the same, copying live blocks instead (measured WAF)
+#   reclaim  HBF read-disturb rewrites every 1e6 page reads of a block
+DEVICE_MODEL = frozenset({"path", "overlap", "rw", "gc", "reclaim"})
+NO_DEVICE_MODEL = frozenset()
+
 
 @dataclass(frozen=True)
 class System:
@@ -48,6 +60,7 @@ class System:
     as_printed: bool = False  # the paper's convention: rank 0 gets the whole node tier
     device_id: str | None = None  # override the GPU device (paper reproduction)
     tier_overrides: dict = field(default_factory=dict)  # per-device values
+    device: frozenset = DEVICE_MODEL  # which device-model pieces are on
 
     @property
     def gpu_device(self) -> str:
@@ -123,6 +136,7 @@ PAPER = {
         queue=False,
         batch_io=False,
         as_printed=True,
+        device=NO_DEVICE_MODEL,
     ),
     "paper-HBF2": System(
         name="paper-HBF2",
@@ -135,17 +149,46 @@ PAPER = {
         batch_io=False,
         as_printed=True,
         device_id="b200_sxm_hbf2",  # 96 GiB at 4.0 TB/s, as b200_sxm_4hbm
+        device=NO_DEVICE_MODEL,
     ),
 }
 
-# The same two systems with each fix applied in turn: rank 0 sees its 1/8
-# share of the tier ("-rank"), then also batched I/O ("-rank-batch").
+# The same two systems with each fix applied in turn, one change per step:
+# rank 0 sees its 1/8 share of the tier ("-rank"), a request's blocks form one
+# I/O ("-batch"), each tier sits on its real access path ("-path"), and the
+# rest of the device model is on ("-device", which also turns on the media
+# queue).
 PAPER_FIXED = {}
 for _base in PAPER.values():
-    _rank = replace(_base, name=f"{_base.name}-rank", as_printed=False, queue=True)
-    PAPER_FIXED[_rank.name] = _rank
+    _rank = replace(_base, name=f"{_base.name}-rank", as_printed=False)
     _batch = replace(_rank, name=f"{_base.name}-rank-batch", batch_io=True)
-    PAPER_FIXED[_batch.name] = _batch
+    _path = replace(
+        _batch, name=f"{_base.name}-rank-batch-path", device=frozenset({"path"})
+    )
+    _device = replace(
+        _path, name=f"{_base.name}-rank-batch-device", queue=True, device=DEVICE_MODEL
+    )
+    for _system in (_rank, _batch, _path, _device):
+        PAPER_FIXED[_system.name] = _system
+
+
+def device_options(system: System) -> dict:
+    """Store options for the system's device-model pieces."""
+    on = system.device
+    flash = system.tier == "hbf"
+    options = {}
+    if "path" in on:
+        options["offload_path"] = "package" if flash else "local"
+    if "overlap" in on:
+        options["overlap_loads"] = True
+        options["media_queue_depth"] = 32
+    if "rw" in on:
+        options["media_rw"] = "read_priority" if flash else "split"
+    if flash and ("gc" in on or "gc-copy" in on):
+        options["gc_mode"] = "copy" if "gc-copy" in on else "drop"
+    if flash and "reclaim" in on:
+        options["read_reclaim_threshold"] = 1e6
+    return options
 
 
 def kv_transfer_config(system: System, policy: dict) -> dict:
@@ -168,6 +211,7 @@ def kv_transfer_config(system: System, policy: dict) -> dict:
         options.update(copy.deepcopy(system.tier_overrides))
         extra["media_queue"] = "shared" if system.queue else "none"
         extra["batch_io"] = system.batch_io
+        extra.update(device_options(system))
         extra["offload"] = {
             "backend": "tokensim_hbf:HBFBackend",
             "name": system.tier,
