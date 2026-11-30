@@ -17,7 +17,7 @@ marked `hbf-plus`.
 | Flash-tier admission | `offload_admission_policy` | `always`, `second_hit` | `always` | SGLang HiCache `write_through_selective` (threshold 2) |
 | Write budget | `write_budget_dwpd`, `write_budget_burst_s` | drive writes per day, seconds of burst | off | token bucket held to a DWPD rating |
 | When KV is written | `write_policy` | `write_through` (at prefill), `write_back` (on GPU eviction) | `write_through` | SGLang HiCache `write_back`; demotion rule of arXiv 2609.39131 |
-| Reuse gate for write-back | `write_back_min_hits` | GPU hits a block needs before it is written | 0 | the old project's `demote_admit=reuse` |
+| Reuse gate for write-back | `write_back_min_hits` | GPU hits a block needs before it is written | 0 | write a demoted block only if the GPU cache hit it, after char-HBF's demotion rule |
 | Writes off the critical path | `save_async` | `true`, `false` | `false` | Mooncake's asynchronous SSD offload |
 | Media contention | `media_queue`, `media_channels` | `none`, `shared`, `per_rank` | `none` | one FIFO server per direction per medium (one per GPU with `per_rank`); see `media_rw` for reads behind writes |
 | Access path (device model) | `offload_path`, `package_link_latency_us` | `store`, `local`, `package` | `store` | `store`: cross-node RDMA plus host PCIe (TokenSim, HBF Sucks?); `local`: host PCIe only (node SSDs); `package`: on-package HBF pays only the link latency, bytes bounded by the media model (HBFSim MBZUAI, OCP spec) |

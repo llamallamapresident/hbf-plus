@@ -7,7 +7,15 @@ rank share,traceA,1.01,1.02
 rank share,traceB,0.85,1.29
 rank share,coder,1.12,1.00
 rank share,thinking,1.30,0.80
-rank share + batched I/O,traceA,1.13,0.90
-rank share + batched I/O,traceB,0.98,1.14
-rank share + batched I/O,coder,1.21,0.88
-rank share + batched I/O,thinking,1.32,0.79
++ batched I/O,traceA,1.13,0.90
++ batched I/O,traceB,0.98,1.14
++ batched I/O,coder,1.21,0.88
++ batched I/O,thinking,1.32,0.79
++ access path,traceA,1.13,0.92
++ access path,traceB,0.98,1.13
++ access path,coder,1.20,0.89
++ access path,thinking,1.32,0.79
++ device model,traceA,1.13,0.92
++ device model,traceB,0.99,1.11
++ device model,coder,1.20,0.89
++ device model,thinking,1.32,0.79

@@ -1,16 +1,16 @@
 system,policy,TB/day (median),DWPD (median),"life (y, worst trace)",life at TLC 3K P/E (y)
-8H+SSD4,drop-in,155,12.90,0.6,n/a
+8H+SSD4,drop-in,155,12.91,0.6,n/a
 8H+SSD4,async,155,12.91,0.6,n/a
 8H+SSD4,second-hit,28,2.35,2.1,n/a
 8H+SSD4,write-back,149,12.44,0.6,n/a
 8H+SSD4,write-back+reuse,24,2.01,2.5,n/a
-4H+4F,drop-in,146,8.27,16.2,0.5
-4H+4F,async,146,8.28,16.2,0.5
+4H+4F,drop-in,146,8.28,16.2,0.5
+4H+4F,async,146,8.29,16.2,0.5
 4H+4F,second-hit,26,1.45,60.3,1.8
-4H+4F,write-back,158,8.97,14.8,0.4
+4H+4F,write-back,158,8.98,14.8,0.4
 4H+4F,write-back+reuse,19,1.09,71.4,2.1
-8H+4F,drop-in,154,8.78,15.4,0.5
-8H+4F,async,154,8.78,15.4,0.5
+8H+4F,drop-in,155,8.78,15.4,0.5
+8H+4F,async,155,8.78,15.4,0.5
 8H+4F,second-hit,28,1.61,55.8,1.7
 8H+4F,write-back,149,8.47,15.5,0.5
 8H+4F,write-back+reuse,24,1.37,67.3,2.0

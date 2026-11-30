@@ -15,8 +15,8 @@ counts; here the estimate is the synthetic routing distribution itself:
   experts, the rest spread evenly (TokenSim's existing synthetic routing).
 * ``zipf``: expert load proportional to ``1 / rank ** zipf_s`` over a seeded
   random order of experts. Zipf fits of real routing traces are common
-  (for example TensorRT-LLM's wide-EP imbalance study, which the old project
-  fitted at s of about 1); ``zipf_s = 0`` is uniform.
+  (for example TensorRT-LLM's wide-EP imbalance study, where s is about 1);
+  ``zipf_s = 0`` is uniform.
 """
 
 from __future__ import annotations

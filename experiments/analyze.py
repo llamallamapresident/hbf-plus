@@ -298,6 +298,13 @@ def media_sweep(rows):
                     ]
                 )
     if out:
+        cells = {(r[0], r[1]): f"{r[5]} ({r[6]})" for r in out}
+        tiers = list(dict.fromkeys(r[0] for r in out))
+        write_table(
+            "t_media_wide",
+            ["tier"] + list(TRACES),
+            [[tier] + [cells.get((tier, t), "") for t in TRACES] for tier in tiers],
+        )
         write_table(
             "t_media_sweep",
             [
@@ -676,6 +683,25 @@ def fig_endurance(rows):
                 "life at TLC 3K P/E (y)",
             ],
             out,
+        )
+        # Compact view: one row per policy, SSD and HBF side by side.
+        by = {(r[0], r[1]): r for r in out}
+        compact = []
+        for policy in ("drop-in", "second-hit", "write-back+reuse"):
+            ssd, hbf = by.get(("8H+SSD4", policy)), by.get(("4H+4F", policy))
+            if ssd and hbf:
+                compact.append([policy, ssd[2], ssd[4], hbf[2], hbf[4], hbf[5]])
+        write_table(
+            "t_endurance_compact",
+            [
+                "policy",
+                "SSD TB/day",
+                "SSD life (y)",
+                "HBF TB/day",
+                "SLC life (y)",
+                "TLC life (y)",
+            ],
+            compact,
         )
 
 
@@ -1150,31 +1176,39 @@ ABL_LABEL = {
 
 
 def table_ablation(rows):
-    """Mean E2E change against TokenSim's timing as each device piece is added."""
+    """Largest mean-latency change each device piece adds, per system (ABL).
+
+    Pieces are added in turn; each column is the change from the previous
+    step, the largest in magnitude over traceA and coder at two loads.
+    """
     cells = select(rows, experiment="ABL")
     if not cells:
         return []
-    out = []
+    steps = ("none", "path", "overlap", "rw", "gc", "full")
     columns = [(t, l) for t in ("traceA", "coder") for l in (LOW[t], MID[t])]
+    out = []
     for name in ("8H+SSD4", "4H+4F", "8H+4F"):
-        for step in ABL_STEPS:
-            row = [name, ABL_LABEL[step]]
-            seen = False
+        row = [name]
+        for prev, step in zip(steps, steps[1:]):
+            changes = []
             for trace, load in columns:
                 at = lambda v, l=load: num(v) == num(l)  # noqa: E731
-                base = select(cells, system=f"{name}-dev-none", trace=trace, load=at)
-                cell = select(cells, system=f"{name}-dev-{step}", trace=trace, load=at)
-                if base and cell:
-                    seen = True
-                    change = num(cell[0]["e2e_mean_s"]) / num(base[0]["e2e_mean_s"]) - 1
-                    row.append(f"{100 * change:+.1f}%")
-                else:
-                    row.append("")
-            if seen:
-                out.append(row)
+                a = select(cells, system=f"{name}-dev-{prev}", trace=trace, load=at)
+                b = select(cells, system=f"{name}-dev-{step}", trace=trace, load=at)
+                if a and b:
+                    changes.append(num(b[0]["e2e_mean_s"]) / num(a[0]["e2e_mean_s"]) - 1)
+            row.append(f"{100 * max(changes, key=abs):+.1f}%" if changes else "n/a")
+        out.append(row)
     write_table(
         "t_ablation",
-        ["system", "device model"] + [f"{t} {l}x" for t, l in columns],
+        [
+            "system",
+            "access path",
+            "overlapped I/O",
+            "read behind program",
+            "erase-unit reclaim",
+            "read reclaim",
+        ],
         out,
     )
     return out

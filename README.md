@@ -1,4 +1,46 @@
-# TokenSim
+# hbf-plus: TokenSim for High-Bandwidth Flash studies
+
+hbf-plus is a fork of [TokenSim](https://github.com/pku-lemonade/TokenSim)'s
+`hbf` branch for studying High-Bandwidth Flash (HBF) as a KV-cache and weight
+tier in LLM serving. It revisits "HBF Sucks?" (arXiv 2608.11668) with
+swappable cache policies, a device model drawn from the published HBF
+simulators, and public traces. Every addition is a switch whose default
+reproduces upstream TokenSim, and each cites the code or paper it follows.
+
+## Repository map
+
+| Path | What is there |
+|---|---|
+| [`docs/hbf-plus.md`](docs/hbf-plus.md) | Every switch hbf-plus adds, its options, default and source |
+| [`TokenSim/hbfplus/`](TokenSim/hbfplus/) | Eviction, admission, expert placement and weights-in-HBF modules |
+| [`TokenSim/mooncake/ssd.py`](TokenSim/mooncake/ssd.py) | The flash tier: queues, reads behind programs, erase-unit reclaim, read reclaim |
+| [`examples/storage/hbf/tokensim_hbf/`](examples/storage/hbf/tokensim_hbf/) | HBF and SSD device presets and the bandwidth bound |
+| [`experiments/`](experiments/) | Systems, experiment matrix, runner, AWS launcher, analysis, figures and tables ([README](experiments/README.md)) |
+| [`experiments/traces/`](experiments/traces/) | Converters for the public traces |
+| [`tests/test_hbfplus.py`](tests/test_hbfplus.py) | Known-answer tests for every hbf-plus mechanism |
+| [`references/`](references/) | Sources for every mechanism, parameter and dataset ([README](references/README.md)) |
+| `overleaf/` | The report (git-ignored, built with pdflatex) |
+
+## Quick start
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate           # Windows: .venv\Scripts\activate
+python -m pip install -e '.[dev]' -e examples/storage/hbf
+python -m pytest tests -q           # 84 tests
+
+# Smoke test: six cells on 400 Bailian requests (download the traces first,
+# see experiments/README.md, then run experiments/prepare_windows.py)
+python experiments/run.py SMOKE
+```
+
+To reproduce the study, download the traces (`experiments/README.md`), run
+the experiments locally or on AWS spot instances, then
+`python experiments/summarize.py` and `python experiments/analyze.py`.
+
+## Upstream TokenSim
+
+The rest of this file is TokenSim's own documentation.
 
 TokenSim is a deterministic discrete-event simulator for large language model (LLM) serving.
 It estimates request latency and throughput using model dimensions, hardware descriptions and operator measurements.
@@ -7,15 +49,7 @@ It runs on a CPU without requiring the simulated accelerators or model weights.
 
 The project paper is [TokenSim: Enabling Hardware and Software Exploration for Large Language Model Inference Systems](https://arxiv.org/abs/2503.08415).
 
-> **This fork (branch `hbf-plus`)** extends TokenSim's `hbf` branch for High-Bandwidth Flash studies.
-> It adds swappable flash eviction (LRU, FIFO, LFU, MRU, FILO, ARC, S3-FIFO), admission (second-hit, DWPD write budget),
-> write policies (write-through, write-back on GPU eviction, async saves), media contention, HBF device presets with a
-> min(array, link, power) bandwidth bound, model weights held in HBF, and DeepSeek EPLB expert placement.
-> With default options it reproduces upstream TokenSim exactly for dense models.
-> See [docs/hbf-plus.md](docs/hbf-plus.md), [experiments/README.md](experiments/README.md) and
-> [references/README.md](references/README.md) for where every idea and number comes from.
-
-## Features
+### Features
 
 - TokenSim supports static, dynamic and paged-attention batching.
   The paged scheduler follows vLLM V1 and shares a per-step token limit between prompt processing (prefill) and output token generation (decode).
@@ -35,7 +69,7 @@ The project paper is [TokenSim: Enabling Hardware and Software Exploration for L
 - Communication time follows the cluster's hierarchy of interconnects and combines fixed transfer latency with message size divided by effective bandwidth.
 - Workloads include generated request lengths, JSON and JSONL traces, and AgentX coding-agent traces whose requests follow their recorded dependencies.
 
-## Installation
+### Installation
 
 Python 3.12 is recommended.
 
@@ -47,7 +81,7 @@ source .venv/bin/activate
 python -m pip install -e '.[dev]'
 ```
 
-## Quick start
+### Quick start
 
 The following command simulates 100 generated requests for Llama-7B on one A100 using formula-based latency estimates.
 
@@ -89,7 +123,7 @@ tokensim --model data/models/llama-7b.yaml \
 `python benchmark.py` runs the same command line from a checkout.
 Run `tokensim --help` for every option.
 
-## Configuration
+### Configuration
 
 | Input | Location | Contents |
 | --- | --- | --- |
@@ -101,7 +135,7 @@ Run `tokensim --help` for every option.
 | KV transfer | `data/kv_transfer/*.json`, `--kv_transfer_config` | Connector and storage settings |
 | Workload | CLI options or `--workload_config` | Arrival rate and distribution, lengths, SLO targets |
 
-### Workload
+#### Workload
 
 Request generation and latency targets are independent of the model.
 A workload file can set them as shown below, and explicit CLI values take precedence.
@@ -136,7 +170,7 @@ See the [AgentX guide](docs/agentx.md) for trace downloads, warmup and replay op
 Model, hardware and operator data are loaded from the checkout or installed package.
 Select another data directory with `--data_root` or `TOKENSIM_DATA_ROOT`.
 
-## Results
+### Results
 
 Results are written to `--results_path`, which defaults to `results/<model>/<cluster directory>/<cluster>`.
 
@@ -147,7 +181,7 @@ Results are written to `--results_path`, which defaults to `results/<model>/<clu
 - `failure.json` records diagnostics for runs stopped before normal completion or with an error, alongside saved partial results.
   `failed.txt` records the error message when the run fails.
 
-## Documentation
+### Documentation
 
 The [`docs/`](docs/) directory contains detailed feature descriptions, configuration examples and explanations of result metrics.
 
@@ -167,7 +201,7 @@ The [`docs/`](docs/) directory contains detailed feature descriptions, configura
 The [collection scripts](scripts/collect/README.md) provide commands for measuring hardware.
 The [hardware catalog](data/devices/README.md) and [source grades guide](TokenSim/hardware/README.md) describe device specifications and their evidence sources.
 
-## Testing
+### Testing
 
 ```bash
 python -m unittest discover \
@@ -178,7 +212,7 @@ python -m unittest discover \
 Tests use small deterministic cases to check scheduling order, transfer and cache allocation accounting, request dependency timing, time limits, saved results and configuration validation.
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Citation
+### Citation
 
 If you use TokenSim in your research, cite the following paper.
 
@@ -194,7 +228,7 @@ If you use TokenSim in your research, cite the following paper.
 }
 ```
 
-## License and acknowledgments
+### License and acknowledgments
 
 TokenSim is licensed under [Apache-2.0](LICENSE).
 It builds on SimPy.

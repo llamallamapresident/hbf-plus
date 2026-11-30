@@ -31,6 +31,7 @@ Trace checksums (sha256):
 ```bash
 python experiments/run.py --list                  # experiments and how many cells are done
 python experiments/run.py E2 --workers 12         # run locally (finished cells are skipped)
+python experiments/aws/launch.py data            # upload converted public traces once
 python experiments/aws/launch.py up E1 E2 E3 E4 E5 E6 --machines 4   # or on AWS spot instances
 python experiments/aws/launch.py status
 python experiments/aws/launch.py pull
@@ -91,6 +92,15 @@ hash ids under `dataset/external/` (git-ignored); each script's docstring gives
 the source, revision, license and conversion rule. `cap_context.py` drops
 requests above 128K tokens and `coarsen.py` builds the BLOCK traces.
 `launch.py data` uploads the files the matrix uses.
+
+```bash
+python -I experiments/traces/mooncake.py                 # conversation, toolagent
+python -I experiments/traces/freeinference_agentic.py    # busiest two hours
+python -I experiments/traces/weka.py weka_062126         # busiest two hours
+python experiments/traces/cap_context.py   dataset/external/freeinference_agentic/freeinference_agentic_20260706T10_2h_blksz_16.jsonl 131072
+python experiments/traces/coarsen.py dataset/bailian/qwen_traceA_blksz_16.jsonl 128
+python experiments/traces/coarsen.py dataset/bailian/qwen_traceA_blksz_16.jsonl 512
+```
 
 | trace | source | license |
 |---|---|---|

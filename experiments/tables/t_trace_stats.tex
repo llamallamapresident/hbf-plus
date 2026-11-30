@@ -1,0 +1,14 @@
+\begin{tabular}{lrrrrrrr}
+\toprule
+trace & requests & minutes & req/s & mean input (K tok) & median input (K tok) & mean output (tok) & repeated blocks \\
+\midrule
+traceA & 43,058 & 120 & 5.98 & 2.3 & 1.0 & 430 & 60\% \\
+traceB & 172,800 & 120 & 24.00 & 0.9 & 0.6 & 92 & 62\% \\
+coder & 43,011 & 120 & 5.97 & 5.7 & 4.5 & 808 & 66\% \\
+thinking & 10,812 & 120 & 1.50 & 4.8 & 3.7 & 3651 & 46\% \\
+conversation & 12,031 & 59 & 3.40 & 12.0 & 6.9 & 343 & 37\% \\
+toolagent & 23,608 & 59 & 6.67 & 8.6 & 6.3 & 182 & 57\% \\
+freeinference & 4,737 & 120 & 0.66 & 27.9 & 23.6 & 189 & 97\% \\
+weka & 3,181 & 120 & 0.44 & 46.3 & 38.6 & 783 & 91\% \\
+\bottomrule
+\end{tabular}

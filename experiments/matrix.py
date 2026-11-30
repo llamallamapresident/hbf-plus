@@ -4,9 +4,11 @@ Every comparison changes one knob against a named control. Main experiments
 replay the full two-hour Bailian traces, as HBF Sucks? does, because flash
 only matters once reuse outlives the GPU's KV cache. Load is a multiplier on
 the trace's own arrival rate (timestamps divided by the load). The load grids
-bracket each trace's saturation point, found by the CAL experiment.
+bracket each trace's saturation point, found by short calibration runs.
 WINDOWS repeats the headline comparison on five non-overlapping 20-minute
-windows of traceA to give intervals across workload samples.
+windows of traceA to give intervals across workload samples. BLOCK, ABL,
+CALX, X1 and X2 extend the study to block sizes, the device model and public
+traces.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ from systems import (
 
 GIB = 1 << 30
 TRACES = ("traceA", "traceB", "coder", "thinking")
-# Loads bracketing each trace's saturation (CAL): coder saturates below its
+# Loads bracketing each trace's saturation: coder saturates below its
 # native rate, thinking near 1.3x, traceA and traceB near 1.8x.
 LOADS = {
     "traceA": (0.5, 1.0, 1.25, 1.5, 1.75, 2.0),
@@ -121,33 +123,6 @@ def SMOKE():
             extra=ZIPF + EPLB,
             label="w100-eplb",
         ),
-    ]
-
-
-def CAL():
-    """Calibration: where each trace saturates (one 20-minute window, two systems)."""
-    return [
-        cell("CAL", DEFAULT[name], load=load, trace=trace, window=1)
-        for trace in TRACES
-        for name in ("8H+SSD4", "4H+4F")
-        for load in (1, 2, 3, 4, 6, 8)
-    ]
-
-
-def CALMOE():
-    """Calibration for the MoE model (Qwen3-235B-A22B, EP8, Zipf routing, EPLB)."""
-    return [
-        cell(
-            "CALMOE",
-            DEFAULT[name],
-            model="qwen3-235b",
-            load=load,
-            trace="traceA",
-            window=1,
-            extra=ZIPF + EPLB,
-        )
-        for name in ("8H+SSD4", "4H+4F")
-        for load in (0.25, 0.5, 1, 2)
     ]
 
 
@@ -420,23 +395,8 @@ def WINDOWS():
 
 EXPERIMENTS = {
     f.__name__: f
-    for f in (SMOKE, CAL, CALMOE, E1, E1C, E1M, E2, E2B, E3, E4, E5, E6, E6B, WINDOWS)
+    for f in (SMOKE, E1, E1C, E1M, E2, E2B, E3, E4, E5, E6, E6B, WINDOWS)
 }
-
-
-def SUPP():
-    """Supplement: the low-load coder and thinking cells added after the first launch, and E6B."""
-    new = {"coder": (0.1, 0.15, 0.2), "thinking": (0.2, 0.3, 0.4)}
-    cells = [
-        c
-        for build in (E1, E1C, E2, E2B, E3)
-        for c in build()
-        if c["load"] in new.get(c["trace"], ())
-    ]
-    return cells + E6B()
-
-
-EXPERIMENTS["SUPP"] = SUPP
 
 
 def EXTRA():

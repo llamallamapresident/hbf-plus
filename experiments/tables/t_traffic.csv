@@ -1,5 +1,5 @@
 trace,paper W/R,paper HBF-2 W/R,4H+4F W/R,4H+4F WB+reuse W/R,GPU prefix hit %,paper prefix hit %
 traceA,2.14,3.28,3.28,2.54,56.9,38.2
-traceB,4.90,15.65,15.66,0.45,54.0,52.5
+traceB,4.90,15.65,15.67,0.45,54.0,52.5
 coder,1.14,2.35,2.36,1.51,63.8,45.6
 thinking,2.20,27.16,27.15,9.37,46.2,44.1
