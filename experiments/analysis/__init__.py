@@ -1,7 +1,8 @@
 """Figures and tables from experiments/results/summary.csv.
 
-``main`` writes PDF and PNG figures to experiments/figures/ and CSV and LaTeX
-tables to experiments/tables/. Every figure uses one y-axis, the same
+``main`` writes PDF figures to experiments/figures/ (with PNG copies of the
+README's figures) and CSV tables to experiments/tables/ (with LaTeX copies of
+the report's tables). Every figure uses one y-axis, the same
 categorical colors in a fixed order per system (never cycled), and marker
 shapes as a second cue. ``experiments/analyze.py`` runs it, and the package
 expects ``experiments/`` on ``sys.path`` because the public-trace analyses

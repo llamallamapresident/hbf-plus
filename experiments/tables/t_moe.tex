@@ -1,16 +1,16 @@
-\begin{tabular}{lrrrrrr}
+\begin{tabular}{lrrrr}
 \toprule
-system & HBF stack & weights & SLO capacity (req/s) & KV (M tok/GPU) & HBF weights (GB/GPU) & reclaim life (y) \\
+System & Stack & Experts & Capacity & KV \\
 \midrule
-8H+SSD4 &  & weights in HBM & 4.55 & 2.90 & 0 & n/a \\
-4H+SSD4 &  & weights in HBM & 2.91 & 0.76 & 0 & n/a \\
-4H+4F & HBFSim & weights in HBM & 3.01 & 0.76 & 0 & n/a \\
-4H+4F & HBFSim & half the experts in HBF & 3.08 & 1.35 & 28 & 101.8 \\
-4H+4F & HBFSim & all experts in HBF & 2.00 & 2.01 & 60 & 47.6 \\
-2H+6F & HBFSim & all experts in HBF & 1.76 & 0.94 & 60 & 66.3 \\
-8H+4F & HBFSim & all experts in HBF & 3.07 & 4.15 & 60 & 45.0 \\
-4H+4F & consensus & weights in HBM & 3.01 & 0.76 & 0 & n/a \\
-4H+4F & consensus & all experts in HBF & 3.81 & 2.01 & 60 & 30.7 \\
-2H+6F & consensus & all experts in HBF & 1.76 & 0.94 & 60 & 65.8 \\
+\textsf{8H+SSD4} &  & none & 4.55 & 2.90 \\
+\textsf{4H+SSD4} &  & none & 2.90 & 0.76 \\
+\textsf{4H+4F} & HBFSim & none & 3.01 & 0.76 \\
+\textsf{4H+4F} & HBFSim & half & 3.08 & 1.35 \\
+\textsf{4H+4F} & HBFSim & all & 2.00 & 2.01 \\
+\textsf{2H+6F} & HBFSim & all & 1.76 & 0.94 \\
+\textsf{8H+4F} & HBFSim & all & 3.07 & 4.15 \\
+\textsf{4H+4F} & consensus & none & 3.01 & 0.76 \\
+\textsf{4H+4F} & consensus & all & 3.81 & 2.01 \\
+\textsf{2H+6F} & consensus & all & 1.76 & 0.94 \\
 \bottomrule
 \end{tabular}

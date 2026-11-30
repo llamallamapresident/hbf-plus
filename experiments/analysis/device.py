@@ -229,8 +229,8 @@ def table_block(rows):
         ["system"] + [f"cap {b}" for b in blocks] + [f"TB/day {b}" for b in blocks],
         compact,
         header_tex=[
-            r" & \multicolumn{3}{c}{SLO capacity (req/s)}"
-            r" & \multicolumn{3}{c}{Flash writes (TB/day)} \\",
+            r" & \multicolumn{3}{c}{Capacity (req/s)}"
+            r" & \multicolumn{3}{c}{Writes (TB/day)} \\",
             r"\cmidrule(lr){2-4}\cmidrule(lr){5-7}",
             r"Block (tokens) & 16 & 128 & 512 & 16 & 128 & 512 \\",
         ],

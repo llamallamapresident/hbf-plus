@@ -1,49 +1,49 @@
 knob,variant,policy,trace,E2E (s),p99 TTFT (s)
-read GB/s per stack,rd25,drop-in,traceA,15.74,12.14
-read GB/s per stack,rd66,drop-in,traceA,15.69,11.52
-read GB/s per stack,rd131,drop-in,traceA,15.68,11.27
-read GB/s per stack,base,drop-in,traceA,15.67,11.30
-read GB/s per stack,rd1000,drop-in,traceA,15.66,11.26
-read GB/s per stack,rd25,drop-in,coder,25.56,1.17
+read GB/s per stack,rd25,drop-in,traceA,15.77,12.10
+read GB/s per stack,rd66,drop-in,traceA,15.70,11.48
+read GB/s per stack,rd131,drop-in,traceA,15.68,11.24
+read GB/s per stack,base,drop-in,traceA,15.67,11.45
+read GB/s per stack,rd1000,drop-in,traceA,15.68,11.27
+read GB/s per stack,rd25,drop-in,coder,25.57,1.17
 read GB/s per stack,rd66,drop-in,coder,25.54,1.17
-read GB/s per stack,rd131,drop-in,coder,25.53,1.17
-read GB/s per stack,base,drop-in,coder,25.52,1.17
+read GB/s per stack,rd131,drop-in,coder,25.53,1.16
+read GB/s per stack,base,drop-in,coder,25.53,1.17
 read GB/s per stack,rd1000,drop-in,coder,25.52,1.17
-read GB/s per stack,rd25,write-back+reuse,traceA,17.33,26.92
-read GB/s per stack,rd66,write-back+reuse,traceA,17.30,26.74
-read GB/s per stack,rd131,write-back+reuse,traceA,17.31,26.55
-read GB/s per stack,base,write-back+reuse,traceA,17.28,26.54
-read GB/s per stack,rd1000,write-back+reuse,traceA,17.27,26.58
+read GB/s per stack,rd25,write-back+reuse,traceA,17.32,26.81
+read GB/s per stack,rd66,write-back+reuse,traceA,17.27,26.50
+read GB/s per stack,rd131,write-back+reuse,traceA,17.26,26.39
+read GB/s per stack,base,write-back+reuse,traceA,17.27,26.47
+read GB/s per stack,rd1000,write-back+reuse,traceA,17.29,26.38
 read GB/s per stack,rd25,write-back+reuse,coder,26.26,0.97
-read GB/s per stack,rd66,write-back+reuse,coder,26.24,0.97
+read GB/s per stack,rd66,write-back+reuse,coder,26.24,0.98
 read GB/s per stack,rd131,write-back+reuse,coder,26.24,0.97
 read GB/s per stack,base,write-back+reuse,coder,26.24,0.97
-read GB/s per stack,rd1000,write-back+reuse,coder,26.24,0.97
-write GB/s per stack,wr3.5,drop-in,traceA,16.81,18.28
-write GB/s per stack,base,drop-in,traceA,15.67,11.30
-write GB/s per stack,wr56,drop-in,traceA,15.45,9.76
-write GB/s per stack,wr3.5,drop-in,coder,26.08,1.24
-write GB/s per stack,base,drop-in,coder,25.52,1.17
-write GB/s per stack,wr56,drop-in,coder,25.39,1.17
-write GB/s per stack,wr3.5,write-back+reuse,traceA,17.31,26.61
-write GB/s per stack,base,write-back+reuse,traceA,17.28,26.54
-write GB/s per stack,wr56,write-back+reuse,traceA,17.27,26.43
-write GB/s per stack,wr3.5,write-back+reuse,coder,26.24,0.98
+read GB/s per stack,rd1000,write-back+reuse,coder,26.23,0.98
+write GB/s per stack,wr3.5,drop-in,traceA,16.84,18.39
+write GB/s per stack,base,drop-in,traceA,15.67,11.45
+write GB/s per stack,wr56,drop-in,traceA,15.44,9.74
+write GB/s per stack,wr3.5,drop-in,coder,26.09,1.24
+write GB/s per stack,base,drop-in,coder,25.53,1.17
+write GB/s per stack,wr56,drop-in,coder,25.39,1.18
+write GB/s per stack,wr3.5,write-back+reuse,traceA,17.26,26.54
+write GB/s per stack,base,write-back+reuse,traceA,17.27,26.47
+write GB/s per stack,wr56,write-back+reuse,traceA,17.26,26.39
+write GB/s per stack,wr3.5,write-back+reuse,coder,26.24,0.97
 write GB/s per stack,base,write-back+reuse,coder,26.24,0.97
 write GB/s per stack,wr56,write-back+reuse,coder,26.24,0.97
-read latency (us),base,drop-in,traceA,15.67,11.30
-read latency (us),lat12,drop-in,traceA,15.72,11.62
-read latency (us),lat30,drop-in,traceA,15.75,12.04
-read latency (us),lat100,drop-in,traceA,16.09,14.21
-read latency (us),base,drop-in,coder,25.52,1.17
-read latency (us),lat12,drop-in,coder,25.53,1.18
+read latency (us),base,drop-in,traceA,15.67,11.45
+read latency (us),lat12,drop-in,traceA,15.69,11.39
+read latency (us),lat30,drop-in,traceA,15.74,11.98
+read latency (us),lat100,drop-in,traceA,16.04,14.02
+read latency (us),base,drop-in,coder,25.53,1.17
+read latency (us),lat12,drop-in,coder,25.53,1.16
 read latency (us),lat30,drop-in,coder,25.55,1.17
-read latency (us),lat100,drop-in,coder,25.64,1.18
-read latency (us),base,write-back+reuse,traceA,17.28,26.54
-read latency (us),lat12,write-back+reuse,traceA,17.27,26.52
-read latency (us),lat30,write-back+reuse,traceA,17.28,26.56
-read latency (us),lat100,write-back+reuse,traceA,17.31,26.73
+read latency (us),lat100,drop-in,coder,25.64,1.17
+read latency (us),base,write-back+reuse,traceA,17.27,26.47
+read latency (us),lat12,write-back+reuse,traceA,17.25,26.43
+read latency (us),lat30,write-back+reuse,traceA,17.28,26.75
+read latency (us),lat100,write-back+reuse,traceA,17.27,26.59
 read latency (us),base,write-back+reuse,coder,26.24,0.97
 read latency (us),lat12,write-back+reuse,coder,26.24,0.97
-read latency (us),lat30,write-back+reuse,coder,26.23,0.98
-read latency (us),lat100,write-back+reuse,coder,26.25,0.97
+read latency (us),lat30,write-back+reuse,coder,26.24,0.96
+read latency (us),lat100,write-back+reuse,coder,26.24,0.98

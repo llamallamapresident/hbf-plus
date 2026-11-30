@@ -140,8 +140,16 @@ def fig_moe(rows):
     }
     write_table(
         "t_moe",
-        ["System", "HBF stack", "Experts in HBF", "Capacity (req/s)", "KV (M tok)"],
+        [
+            "System",
+            "HBF stack",
+            "Experts in HBF",
+            "Capacity (req/s)",
+            "KV (M tokens/GPU)",
+        ],
         [[r[0], r[1] or "", experts.get(r[2], r[2]), r[3], r[4]] for r in table],
+        # Units go in the report's caption so the table fits one column.
+        header_tex=[r"System & Stack & Experts & Capacity & KV \\"],
     )
     placement = []
     for strategy in ("linear", "round_robin", "eplb"):

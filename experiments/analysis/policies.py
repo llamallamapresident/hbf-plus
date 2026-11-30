@@ -245,7 +245,7 @@ def fig_endurance(rows):
                 r" & \multicolumn{2}{c}{\textsf{8H+SSD4}}"
                 r" & \multicolumn{3}{c}{\textsf{4H+4F}} \\",
                 r"\cmidrule(lr){2-3}\cmidrule(lr){4-6}",
-                r"Policy & TB/day & Life (years) & TB/day & SLC life & TLC life \\",
+                r"Policy & TB/day & Life & TB/day & SLC life & TLC life \\",
             ],
         )
 

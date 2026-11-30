@@ -128,6 +128,33 @@ A load is sustained when 95% of requests meet the SLO.
 The public traces use MLPerf's long-context limits, TTFT at most 6 s and TBT at most 0.175 s.
 Their capacity is the largest load with 90% of requests within these limits, because their attainment levels off below 95%.
 
+## Figures and tables
+
+`analyze.py` writes each figure as a PDF to `figures/` and each table as a CSV to `tables/`.
+The two figures that the top-level README shows also get a PNG copy, and the tables that the report sets also get a LaTeX copy.
+`tables/numbers.tex` holds the numbers that the report's text quotes.
+
+| Output | Experiments | Content |
+| --- | --- | --- |
+| `f1_paper_e2e`, `t_paper_ratio` | E1 | HBF-2 against SSD12 as the paper prints them |
+| `t_paper_fix`, `t_paper_fix_wide` | E1, E1C | The HBF-2 over SSD12 ratios as each correction is added |
+| `t_media_sweep`, `t_media_wide` | E1, E1M | Latency change from a 3.75 times faster medium |
+| `f2_capacity`, `t_capacity` | E2, E2B | SLO capacity of each package relative to `8H+SSD4` |
+| `f3_ttft_load` | E2 | Time to first token against load |
+| `f8_windows`, `t_windows` | WINDOWS | The package comparison on five 20-minute traceA windows |
+| `f4_policies`, `t_policies` | E3 | Flash writes of each write policy relative to drop-in |
+| `t_endurance`, `t_endurance_compact` | E2, E3 | Node writes per day and flash life for each policy |
+| `t_traffic` | E1, E2, E3 | Flash traffic per trace against Table 8 of "HBF Sucks?" |
+| `f5_eviction`, `t_eviction` | E4 | Flash-served tokens for each eviction policy and admission rule |
+| `f6_sensitivity`, `t_sensitivity`, `t_presets` | E5 | One stack parameter at a time, and whole stacks from other sources |
+| `t_ablation` | ABL | Largest latency change from each piece of the device model |
+| `f10_block`, `t_block`, `t_block_long` | BLOCK, E2 | traceA in 16-, 128- and 512-token blocks |
+| `f7_moe`, `t_moe`, `t_moe_long`, `t_placement` | E6, E6B | MoE expert placement and expert weights held in HBF |
+| `f9_cost`, `t_cost` | E2, E2B | Cost per token and the HBF price that breaks even |
+| `f11_traces`, `t_traces` | CALX, X1 | SLO capacity on the public traces |
+| `t_trace_policies` | X1, X2 | Write policies on the public traces |
+| `t_trace_stats`, `t_trace_stats_long` | none | Workload statistics of every trace, read from the trace files |
+
 ## Public traces
 
 `experiments/traces/` converts public traces to TokenSim's JSONL with 16-token hash ids under `dataset/external/`, which git ignores.

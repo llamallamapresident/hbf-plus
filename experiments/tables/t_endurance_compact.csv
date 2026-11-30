@@ -1,4 +1,4 @@
-policy,SSD TB/day,SSD life (y),HBF TB/day,SLC life (y),TLC life (y)
-drop-in,155,0.6,146,16.2,0.5
-second-hit,28,2.1,26,60.3,1.8
-write-back+reuse,24,2.5,19,71.4,2.1
+policy,SSD TB/day,SSD life,HBF TB/day,SLC life,TLC life
+drop-in,155,0.6,146,16,0.5
+second-hit,28,2.1,26,60,1.8
+write-back+reuse,24,2.5,19,71,2.1

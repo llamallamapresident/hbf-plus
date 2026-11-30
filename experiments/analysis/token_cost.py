@@ -97,10 +97,12 @@ def fig_cost(rows, caps):
         [
             "System",
             "Capacity",
-            "Flash life (y)",
+            "Flash life (years)",
             "Break-even ($/GB)",
             "Cost per token",
         ],
         out,
+        # Units go in the report's caption so the table fits one column.
+        header_tex=[r"System & Capacity & Flash life & Break-even & Token cost \\"],
     )
     return {"rows": {r[0]: r for r in out}, "ends": ends}

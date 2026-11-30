@@ -5,6 +5,30 @@ It revisits "HBF Sucks?" (arXiv 2608.11668) with swappable cache policies, a dev
 Each addition cites the code or paper it follows.
 Every addition is an option whose default reproduces upstream TokenSim, except the fix to the mixture-of-experts (MoE) expert count, which has no option and changes MoE results ([docs/hbf-plus.md](docs/hbf-plus.md#fixes-to-upstream-behavior)).
 
+## Findings
+
+The study replays the four Bailian traces of "HBF Sucks?" and four public traces on one 8-GPU B200 node.
+System names count memory stacks per GPU, starting with high-bandwidth memory (HBM).
+`4H+4F` has 4 HBM stacks and 4 HBF stacks on each GPU, and `8H+SSD4` has 8 HBM stacks per GPU and 4 solid-state drives (SSDs) per node.
+A load is sustained when 95% of requests meet the service-level objective (SLO), and SLO capacity is the largest sustained load.
+
+- Within the SLO, the paper's own HBF-2 system, which trades half of the HBM for HBF, has 1.16 times the mean latency of its SSD baseline on traceA.
+  Ratios near the paper's 2.4 appear only past saturation.
+- The loss comes from the HBM that HBF displaces.
+  Halving HBM with the same SSDs costs 15% of SLO capacity, while HBF added beside full HBM (`8H+4F`) gains 13%, more than the 10% that 16 SSDs gain.
+- Once flash input/output (I/O) is batched, media speed and the device model move latency by a few percent at most.
+- Second-hit admission and write-back with reuse cut flash writes by 56 to 98%.
+  Single-level-cell (SLC) HBF then outlasts the SSD pool by an order of magnitude, while triple-level-cell (TLC) HBF lasts about a year.
+- On Mooncake's public traces, long prompts written through to SSDs block the step, and `4H+4F` sustains 27% more load than `8H+SSD4` on the conversation trace.
+  On agent traces the GPU cache serves nearly all prefix reuse, and the flash tier changes little.
+
+![SLO capacity of each package relative to 8H+SSD4 on the four Bailian traces, drop-in policy](experiments/figures/f2_capacity.png)
+
+![Flash writes of each write policy on 4H+4F relative to drop-in, at the low load](experiments/figures/f4_policies.png)
+
+`python experiments/analyze.py` regenerates both figures and every number above from `experiments/results/summary.csv`.
+[experiments/README.md](experiments/README.md#figures-and-tables) lists the experiment behind each figure and table.
+
 ## Repository map
 
 | Path | What is there |
@@ -12,7 +36,7 @@ Every addition is an option whose default reproduces upstream TokenSim, except t
 | [`docs/hbf-plus.md`](docs/hbf-plus.md) | Every option hbf-plus adds, its values, default and source, the device model and a runnable example |
 | [`TokenSim/hbfplus/`](TokenSim/hbfplus/) | Eviction, admission, expert placement and weights-in-HBF modules, and the list of hooks in other TokenSim files |
 | [`TokenSim/mooncake/ssd.py`](TokenSim/mooncake/ssd.py) | The flash tier: queues, reads behind programs, erase-unit reclaim, read reclaim |
-| [`TokenSim/kv_transfer/connectors/block_store/core.py`](TokenSim/kv_transfer/connectors/block_store/core.py) | The KV write path: write-back, asynchronous saves, access path, overlapped loads |
+| [`TokenSim/kv_transfer/connectors/block_store/`](TokenSim/kv_transfer/connectors/block_store/) | The KV write path: write-back, asynchronous saves and overlapped loads (`core.py`), access-path latency (`paths.py`) and transfer plans (`plans.py`) |
 | [`examples/storage/hbf/tokensim_hbf/`](examples/storage/hbf/tokensim_hbf/) | HBF and SSD device presets and the bandwidth bound ([README](examples/storage/hbf/README.md)) |
 | [`experiments/`](experiments/) | Systems, experiment matrix, runner, AWS launcher, analysis, figures and tables ([README](experiments/README.md)) |
 | [`experiments/traces/`](experiments/traces/) | Bailian windows and converters for the public traces |
