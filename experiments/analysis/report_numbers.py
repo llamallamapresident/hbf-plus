@@ -5,11 +5,12 @@ from __future__ import annotations
 import math
 import statistics
 
-from . import common
+from . import common, cost
 from .common import TRACES, num, select, slo_capacity
 from .package import geo_ratio, mean_ci, window_ratios
 from .paper import in_slo_e2e_ratios, media_sweep
 from .policies import LOW, policy_cell
+from .token_cost import price
 
 PCT = "\\%"
 
@@ -85,6 +86,13 @@ def write_numbers(rows, caps, costs, fixes):
     )
     eight = costs.get("rows", {}).get("8H+4F")
     values["BREAKEVEN"] = "\\$" + (eight[3] if eight else "n/a")
+    extra = costs.get("extra", {})
+    for key, name in (("equal", "BREAKEVENEQUAL"), ("rental", "BREAKEVENRENTAL")):
+        values[name] = "\\$" + price(extra[key]) if key in extra else "n/a"
+    gpu = cost.GPU_HOUR_USD * cost.AMORTIZE_YEARS * cost.HOURS_PER_YEAR
+    values["GPUFIVEYEARS"] = f"\\${1000 * round(gpu / 1000):,}".replace(",", "{,}")
+    stacks = 4 * cost.HBF_STACK_GB * cost.HBF_CENTRAL_USD_PER_GB
+    values["HBFFOURSTACKS"] = f"\\${100 * round(stacks / 100):,}".replace(",", "{,}")
     ends = costs.get("ends", {}).get("8H+4F")
     values["PRICESWING"] = price_swing(*ends) if ends else "n/a"
     by_trace = {r[1]: r for r in fixes if r[0] == "+ device model"}

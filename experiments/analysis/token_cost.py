@@ -41,7 +41,7 @@ def fig_cost(rows, caps):
     """
     if not caps:
         return {}
-    out, ends = [], {}
+    out, ends, extra = [], {}, {}
     fig, ax = plt.subplots(figsize=(3.4, 2.2))
     base_life = median_life(caps, "8H+SSD4")
     base_node = cost.node_usd_per_hour(8, 0, 4, 0.0, flash_life_years=base_life)
@@ -75,12 +75,32 @@ def fig_cost(rows, caps):
             if hbf
             else float("nan")
         )
+        if system == "8H+4F":
+            # Asynchronous saves leave 8H+4F and 8H+SSD4 with the same latency
+            # and SLO attainment (E3), so HBF then pays only through the SSD
+            # replacements it avoids. And the renter's view prices GPU time
+            # at AWS on-demand rates.
+            extra["equal"] = cost.break_even_hbf_price(
+                1.0,
+                hbm,
+                hbf,
+                baseline_flash_life_years=base_life,
+                flash_life_years=life,
+            )
+            extra["rental"] = cost.break_even_hbf_price(
+                ratio,
+                hbm,
+                hbf,
+                baseline_flash_life_years=base_life,
+                flash_life_years=life,
+                gpu_hour_usd=cost.GPU_RENTAL_HOUR_USD,
+            )
         out.append(
             [
                 system,
                 f"{ratio:.2f}",
                 f"{min(life, 99):.0f}",
-                ("n/a" if not hbf else (f"{p_star:.0f}" if p_star > 0 else "none")),
+                ("n/a" if not hbf else (price(p_star) if p_star > 0 else "none")),
                 f"{100 * (rel[prices.index(1.55)] - 1):+.1f}%",
             ]
         )
@@ -105,4 +125,9 @@ def fig_cost(rows, caps):
         # Units go in the report's caption so the table fits one column.
         header_tex=[r"System & Capacity & Flash life & Break-even & Token cost \\"],
     )
-    return {"rows": {r[0]: r for r in out}, "ends": ends}
+    return {"rows": {r[0]: r for r in out}, "ends": ends, "extra": extra}
+
+
+def price(usd_per_gb: float) -> str:
+    """A $/GB price with one decimal below $10 and none above."""
+    return f"{usd_per_gb:.1f}" if usd_per_gb < 10 else f"{usd_per_gb:.0f}"

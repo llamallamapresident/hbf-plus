@@ -35,7 +35,7 @@ The eviction orders are least recently used (`lru`), first in first out (`fifo`)
 | Offer history | `offload_admission_history_factor` | offers remembered, as a multiple of the tier's capacity in blocks | 4.0 | a bounded ghost list |
 | Write budget | `write_budget_dwpd`, `write_budget_burst_s` | drive writes per day (DWPD), seconds of burst | off, 60 | token bucket held to a DWPD rating |
 | When KV is written | `write_policy` | `write_through` (at prefill), `write_back` (on GPU eviction) | `write_through` | SGLang HiCache `write_back`; demotion rule of arXiv 2609.39131 |
-| Reuse gate for write-back | `write_back_min_hits` | GPU cache hits a block needs before it is written | 0 | after char-HBF's demotion rule |
+| Reuse gate for write-back | `write_back_min_hits` | GPU cache hits a block needs before it is written | 0 | this fork's gate, HiCache's selective threshold applied at eviction (char-HBF demotes without a gate) |
 | Writes off the critical path | `save_async` | `true`, `false` | `false` | Mooncake's asynchronous SSD offload |
 | Batched flash I/O | `batch_io` | `true`, `false` | `false` | a store call's blocks form one I/O, as deep NVMe queues and HBF's outstanding page commands allow |
 | Device model | `offload_path`, `package_link_latency_us`, `overlap_loads`, `media_queue`, `media_channels`, `media_queue_depth`, `media_rw`, `gc_mode`, `gc_reserve`, `read_reclaim_threshold` | see [Device model](#device-model) | TokenSim's timing | HBFSim (MBZUAI and UCSC), Open Compute Project (OCP) HBF specification, IEEE Computer Architecture Letters (CAL) |
@@ -95,6 +95,9 @@ With a larger depth, an I/O's fixed latency runs from its issue time, overlapped
 The I/O then completes at the later of its issue time plus its fixed latency and the time its lane frees, plus its transfer time.
 Its lane stays busy until it completes, and for at least its fixed latency divided by the depth.
 Queue depth takes effect only with a media queue.
+The experiments use a depth of 32, which never binds, because a fixed latency divided by 32 is shorter than any block's transfer.
+Queued I/Os therefore pay one fixed latency per busy period, close to the byte cursor of UCSC's HBFSim (`mqsim_online.cpp`), which allows depths of 64 to 256.
+Neither model limits outstanding commands, which assumes the link grants enough command credits (HBF-EventLab's MOCS bound, about 1 MiB per stack at 1,024 credits).
 
 ### Media lanes
 
@@ -111,10 +114,13 @@ Queue depth takes effect only with a media queue.
 - `split` (default): reads and programs use separate lanes, so a read never waits for a program.
   This is TokenSim's timing and an SSD with program suspend and a DRAM buffer.
 - `shared`: one first-in, first-out lane serves reads and programs in issue order, as in the cost model of arXiv 2611.11036.
-- `read_priority`: reads and programs use separate lanes, but flash without program suspend cannot interrupt a program.
+- `read_priority`: reads and programs use separate lanes, but a read cannot interrupt a program.
   A read waits for the program in service to finish.
   Programs run back to back on the program lane, so the wait is the remainder of one program's fixed latency.
-  Only an I/O's leading command waits, so a batched read waits once (HBFSim MBZUAI, OCP HBF specification).
+  Only an I/O's leading command waits, so a batched read waits once.
+  The non-preemptible program follows HBFSim MBZUAI (`hbf_controller.cpp`), HBF-Sim and HBF-EventLab, since the OCP specification does not mention program suspend.
+  HBFSim goes further: a read on a plane waits behind every program and erase already booked there, so this model is the gentler of the two.
+  With a queue depth above 1, the read's own fixed latency can overlap the wait by up to one read latency (4 us for the HBFSim stack), and erase time is not modeled.
 
 ### Space reclaim
 
@@ -126,6 +132,9 @@ With `drop` or `copy`, the tier is a log of erase units (`_init_segments`, `_pla
 - Writes append to the open unit, and eviction only marks blocks invalid.
 - The tier keeps `gc_reserve` (default 0.05) of its units, at least one, as slack, plus two working units.
   Its usable capacity is the rest, and it needs at least the reserve plus four units.
+- These are this fork's choices, coarser than HBFSim MBZUAI's, which reclaims one block on one plane, keeps 2 blocks per plane (0.1%) in reserve and always copies live data through HBM.
+  With 4 stacks the reserve leaves 94.9% of the tier usable, so a tier that fills (E2 coder, 8H+4F on traceB) evicts earlier than HBFSim would.
+  Most such evictions remove blocks that were never read, and HBFSim measures a write amplification within 0.1% of 1 for KV, which supports `drop`.
 - When fewer than two units are free, reclaim takes the closed unit with the fewest live blocks.
   `drop` evicts its live blocks.
   `copy` rewrites them to the open unit, and each copy occupies the program lane like a host write, so the copies measure write amplification.
@@ -255,6 +264,9 @@ A cell's command also sets `--trace_timestamp_scale` to the inverse of its load 
 `TokenSim/operator_data/workload.py`: the analytical MoE operator counted every token-expert pair as a distinct expert when pricing weight reads.
 It now uses the expected number of distinct experts, `E_local (1 - (1 - k/E)^T)`.
 At 16 tokens and top-8 of 128 experts, this lowers decode weight bytes by 35%.
+Under skewed routing (`hot`, `zipf`), the latency backend instead passes each rank's expected count from per-expert probabilities, `sum(1 - (1 - k s_e / c_e)^T)` over the rank's experts, where `s_e` is the expert's routing share and `c_e` its replica count (`TokenSim/hbfplus/moe.py`, `active_experts`).
+It passes the count to the analytical estimate only, so measured tables keep their lookups.
+Routing shares are capped at `1/k`, since a token picks an expert at most once (`feasible_shares`), which also sets EPLB's load estimate.
 Dense models are unaffected.
 This fix has no option, so MoE results differ from upstream TokenSim with every option at its default.
 
@@ -280,4 +292,9 @@ The policy steps keep their request streams and miss ratios in a scratch directo
 Pass the same `--work <dir>` to every step when `lcs` runs on another system, such as Windows Subsystem for Linux (WSL).
 `experiments/validation/` keeps the outputs.
 The fork matches upstream TokenSim on all 108 compared result fields (`regression.txt`).
+One difference remains with every option at its default: a write of several blocks under one key that is refused for lack of space still evicts the victims it gathered, where upstream evicts none.
+TokenSim's stores write one block per key, so a serving run never takes this path.
 The eviction ports match libCacheSim 0.3.5 (`policies.csv`): LRU, FIFO and LFU exactly, ARC within 1.0 point of miss ratio, and S3-FIFO within 0.35 points on average.
+ARC is a hybrid that follows the ARC paper's ghost-hit rule and vLLM's replacement test, so it differs from vLLM's `arc.py` by up to 2 points.
+libCacheSim 0.3.5 implements the December 2024 revision of S3-FIFO, which moves new objects to the main queue once the small queue fills before the first eviction.
+That rule causes the whole S3-FIFO gap, and a transliteration of the SOSP'23 `S3FIFO.c` that the port follows matches it within 0.02 points.

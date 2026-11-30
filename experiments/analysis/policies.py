@@ -191,9 +191,9 @@ def fig_endurance(rows):
                 lives.append(life)
                 pe = num(cell["pe_cycles"])
                 if cell.get("flash_kind") == "hbf" and pe:
-                    tlc.append(
-                        life * 3_000 / pe
-                    )  # TLC endurance, as HBF Sucks? assumes
+                    # A common TLC rating. HBF Sucks?'s preset uses 3,300,
+                    # which would lengthen these lives by 10%.
+                    tlc.append(life * 3_000 / pe)
             if lives:
                 out.append(
                     [
@@ -224,9 +224,15 @@ def fig_endurance(rows):
         for policy in ("drop-in", "second-hit", "write-back+reuse"):
             ssd, hbf = by.get(("8H+SSD4", policy)), by.get(("4H+4F", policy))
             if ssd and hbf:
-                years = lambda v: (  # noqa: E731
-                    f"{float(v):.1f}" if float(v) < 10 else f"{float(v):.0f}"
-                )
+
+                def years(v):
+                    # format_life gives "> 10k" or "n/a" for very long lives.
+                    try:
+                        v = float(v)
+                    except ValueError:
+                        return v
+                    return f"{v:.1f}" if v < 10 else f"{v:.0f}"
+
                 compact.append(
                     [
                         policy,

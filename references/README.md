@@ -12,11 +12,11 @@ The IEEE Computer Architecture Letters (CAL, `lca26-*.pdf`) are paywalled and mu
 |---|---|---|
 | [pku-lemonade/TokenSim](https://github.com/pku-lemonade/TokenSim), branch `hbf` (`ca65c0c`; the paper's snapshot is `0b8d751`) | The simulator this repository forks | TokenSim (arXiv 2503.08415); HBF Sucks? (arXiv 2608.11668) |
 | [sgl-project/sglang](https://github.com/sgl-project/sglang) (`aa1fb70`) | LRU, LFU, FIFO, MRU and FILO priorities (`mem_cache/evict_policy.py`); HiCache `write_through_selective` (threshold 2) and `write_back` | SGLang (arXiv 2312.07104) |
-| [vllm-project/vllm](https://github.com/vllm-project/vllm) (`6d779a4`) | ARC offload policy (`v1/kv_offload/cpu/policies/arc.py`) | PagedAttention (arXiv 2309.06180); ARC (FAST 2003) |
-| [Thesys-lab/sosp23-s3fifo](https://github.com/Thesys-lab/sosp23-s3fifo) (`6bc49d9`, libCacheSim) | S3-FIFO reference and the miss-ratio validation | S3-FIFO (SOSP 2023) |
+| [vllm-project/vllm](https://github.com/vllm-project/vllm) (`6d779a4`) | ARC offload policy (`v1/kv_offload/cpu/policies/arc.py`); the port is a hybrid with the ARC paper's ghost-hit rule and differs from vLLM by up to 2 points of miss ratio | PagedAttention (arXiv 2309.06180); ARC (FAST 2003) |
+| [Thesys-lab/sosp23-s3fifo](https://github.com/Thesys-lab/sosp23-s3fifo) (`6bc49d9`, libCacheSim) | S3-FIFO reference (`S3FIFO.c`); the miss-ratio validation uses pip `libcachesim` 0.3.5, which implements the December 2024 revision | S3-FIFO (SOSP 2023) |
 | [deepseek-ai/EPLB](https://github.com/deepseek-ai/EPLB) (`d52c72d`, vendored verbatim) | Expert replication and placement | DeepSeek-V3 (arXiv 2412.19437) |
 | [kvcache-ai/Mooncake](https://github.com/kvcache-ai/Mooncake) | Store semantics behind TokenSim's connector; FAST'25 traces | Mooncake (arXiv 2407.00079) |
-| [FlashLabAE/HBFSim](https://github.com/FlashLabAE/HBFSim) (MBZUAI, `8ab183c`) | Default HBF stack (`configs/systems/2hbm-6hbf.cfg`); erase-unit reclaim and reads behind programs | HBFSim (arXiv 2610.23503) |
+| [FlashLabAE/HBFSim](https://github.com/FlashLabAE/HBFSim) (MBZUAI, `8ab183c`) | Default HBF stack (`configs/systems/2hbm-6hbf.cfg`); host-driven reclaim (this fork reclaims coarser units with a larger reserve); non-preemptible programs, so reads wait behind them | HBFSim (arXiv 2610.23503) |
 | [SlugLab/HBFSim](https://github.com/SlugLab/HBFSim) (UCSC, `696cc84`) | Fixed latency overlapped across outstanding I/O | HBFSim (arXiv 2609.09800) |
 | [sjtu-epcc/HBF-EventLab](https://github.com/sjtu-epcc/HBF-EventLab) | Bound on outstanding commands | HBF-EventLab (arXiv 2611.19861) |
 | [INSEONG301/hbf-read-reclaim-artifact](https://github.com/INSEONG301/hbf-read-reclaim-artifact) (`0a736a4`) | Read-reclaim rate (10^6 reads per block) | Choi et al., IEEE CAL 25(2) |
@@ -40,7 +40,7 @@ Considered but not used: Azure GHCP coding-agent traces and TraceLab (no prefix 
 
 | Topic | Paper | Used for | File |
 |---|---|---|---|
-| HBF device | OCP HBF Base Die Specification v0.7.0 | Link grades, 4 KiB pages, host reclaim, no program suspend | `ocp-hbf-spec-v0.7.0.pdf` |
+| HBF device | OCP HBF Base Die Specification v0.7.0 | Link grades, 4 KiB pages, host reclaim (it does not mention program suspend) | `ocp-hbf-spec-v0.7.0.pdf` |
 | HBF device | Characterizing HBF for LLM Serving (arXiv 2609.39131) | `char_hbf` preset; write on GPU eviction | `arxiv-2609.39131.pdf` |
 | HBF device | HBF-Sim (arXiv 2609.29246) | `hbfsim_ecnu` slow-stack preset | `arxiv-2609.29246.pdf` |
 | HBF device | Kyung et al., HBF for KV Caches (IEEE CAL 25(1)) | write = read x tR / tPROG; active-KV contrast | `lca26-kyung-hbf-kv.pdf` |

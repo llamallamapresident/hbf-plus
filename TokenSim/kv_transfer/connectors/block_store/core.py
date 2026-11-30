@@ -385,7 +385,10 @@ class BlockStore(TransferPaths, BlockTransferPlans, BaseKVConnector):
             channel=self.config.kv_rank,
         )
         self.mooncake_stats.write_back_written_blocks += len(keys)
-        blocking = copy + timing.blocking_latency
+        # On the "local" path the host link's byte time overlaps the media
+        # time, as in start_load_kv and wait_for_save.
+        link = self._link_seconds(transfer, offload=self.options.enable_offload)
+        blocking = copy + max(timing.blocking_latency, link)
         self.stats.record_transfer(
             blocks=len(keys),
             bytes_=len(keys) * self.block_bytes,

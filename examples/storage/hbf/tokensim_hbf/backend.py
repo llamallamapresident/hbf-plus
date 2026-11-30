@@ -99,6 +99,8 @@ class HBFConfig:
                 caps["power"] = self.stacks * headroom / (energy * 8e-12)
             binding = min(caps, key=caps.get)
             bounds[direction] = {"binding": binding, **caps}
+            if binding == "array":
+                continue  # the device's own rates stand, as upstream keeps them
             for prefix in ("seq", "random_4k"):
                 name = f"{prefix}_{direction}_bandwidth_bytes_per_s"
                 object.__setattr__(self, name, min(getattr(self, name), caps[binding]))

@@ -3,9 +3,18 @@
 Every price carries its source and date. Memory and flash are amortized over
 five years, or over the flash's wear-out life when that is shorter.
 
-* GPU time: AWS p6-b200.48xlarge (8 x B200) on demand in us-east-1,
-  $113.9328 per hour, AWS Pricing API, effective 2026-11-01, so $14.2416 per
-  GPU-hour. The rental price already includes the GPU's 8 HBM3e stacks.
+* GPU time: the all-in cost of owning a B200 at large hyperscaler volume,
+  $1.73 per GPU-hour, from the SemiAnalysis AI Cloud TCO model (server capex,
+  power, colocation and cost of capital) as its InferenceX B200 page quotes
+  it (https://inferencex.semianalysis.com/chips/b200, accessed 2026-11-30).
+  It includes the GPU's 8 HBM3e stacks. Every other price here is a
+  component price, so both sides of the break-even are ownership costs, as
+  in "When Is HBF Cost-Effective?" (arXiv 2611.11036, Eq. 1), which counts
+  the break-even price in GPU-equivalents of purchase cost.
+* GPU rental, for the renter's view only: AWS p6-b200.48xlarge (8 x B200) on
+  demand in us-east-1, $113.9328 per hour, AWS Pricing API, effective
+  2026-11-01, so $14.2416 per GPU-hour. Pricing flash at component cost
+  against a rental rate overstates what flash may cost.
 * HBM3e: $12.40 per GB, the middle of $12.00-12.80 per GB that Capital &
   Compute derives from DigiTimes contract prices (July 2026).
 * Enterprise TLC SSD: $22,600 for a 30 TB drive, so $0.753 per GB (VDURA Flash
@@ -16,7 +25,8 @@ five years, or over the flash's wear-out life when that is shorter.
 
 from __future__ import annotations
 
-GPU_HOUR_USD = 113.9328 / 8
+GPU_HOUR_USD = 1.73
+GPU_RENTAL_HOUR_USD = 113.9328 / 8
 HBM3E_USD_PER_GB = 12.40
 SSD_USD_PER_GB = 22_600 / 30_000
 HBF_CENTRAL_USD_PER_GB = HBM3E_USD_PER_GB / 8
@@ -35,18 +45,19 @@ def node_usd_per_hour(
     ssd_drives: int,
     hbf_usd_per_gb: float,
     flash_life_years: float = float("inf"),
+    gpu_hour_usd: float = GPU_HOUR_USD,
 ) -> float:
     """Hourly cost of one 8-GPU node.
 
-    Starts from the rental price (8 HBM stacks included), credits the HBM
-    stacks a package gives up, and adds the flash tier's purchase price
+    Starts from the GPU's hourly cost (8 HBM stacks included), credits the
+    HBM stacks a package gives up, and adds the flash tier's purchase price
     spread over its useful life.
     """
     life = min(AMORTIZE_YEARS, flash_life_years) * HOURS_PER_YEAR
     removed_hbm = (8 - hbm_stacks) * HBM_STACK_GB * HBM3E_USD_PER_GB
     hbf = hbf_stacks_per_gpu * HBF_STACK_GB * hbf_usd_per_gb
     per_gpu = (
-        GPU_HOUR_USD - removed_hbm / (AMORTIZE_YEARS * HOURS_PER_YEAR) + hbf / life
+        gpu_hour_usd - removed_hbm / (AMORTIZE_YEARS * HOURS_PER_YEAR) + hbf / life
     )
     ssd = ssd_drives * SSD_DRIVE_GB * SSD_USD_PER_GB / life
     return GPUS * per_gpu + ssd
@@ -65,16 +76,24 @@ def break_even_hbf_price(
     baseline_ssd_drives: int = 4,
     baseline_flash_life_years: float = float("inf"),
     flash_life_years: float = float("inf"),
+    gpu_hour_usd: float = GPU_HOUR_USD,
 ) -> float:
     """HBF price per GB at which an HBF node costs the same per token as the
     8H+SSD baseline, given the HBF node's sustained throughput over the
     baseline's (``capacity_ratio``). Both tiers are amortized as in
     ``node_usd_per_hour``. Negative means no price breaks even."""
     baseline = node_usd_per_hour(
-        8, 0, baseline_ssd_drives, 0.0, flash_life_years=baseline_flash_life_years
+        8,
+        0,
+        baseline_ssd_drives,
+        0.0,
+        flash_life_years=baseline_flash_life_years,
+        gpu_hour_usd=gpu_hour_usd,
     )
     target = baseline * capacity_ratio  # the HBF node may cost this much per hour
-    fixed = node_usd_per_hour(hbm_stacks, hbf_stacks_per_gpu, 0, 0.0)
+    fixed = node_usd_per_hour(
+        hbm_stacks, hbf_stacks_per_gpu, 0, 0.0, gpu_hour_usd=gpu_hour_usd
+    )
     life = min(AMORTIZE_YEARS, flash_life_years) * HOURS_PER_YEAR
     per_dollar = GPUS * hbf_stacks_per_gpu * HBF_STACK_GB / life
     return (target - fixed) / per_dollar if per_dollar else float("nan")

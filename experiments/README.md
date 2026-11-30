@@ -69,6 +69,8 @@ Each cell writes `experiments/results/<experiment>/<cell id>/`.
 - `cell.json` holds the cell's settings and its code revision (`code_version`).
   The revision is the git commit and whether files other than results differ from it (`dirty`).
   A checkout without `.git` reads the `CODE_VERSION` file that `aws/launch.py` writes into its code package.
+  Cells run before the field existed do not record it.
+  Three of them rerun with later code reproduced their committed `result.json` exactly, apart from wall time.
 - `log.txt` and `status.json` record the run, and `result.json` is TokenSim's result.
 
 A cell is finished when `result.json` exists.
