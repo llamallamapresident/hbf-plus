@@ -155,14 +155,17 @@ def moe_work(
     gated: bool = True,
     imbalance: float = 1.0,
     active_experts: float | None = None,
+    expert_count: str = "pairs",
 ) -> OperatorWork:
     """Expert FFN work on one rank for ``num_tokens`` tokens entering the layer.
 
     ``imbalance`` scales the balanced per-rank routed load (1.0 = uniform);
     callers derive it from the routing histogram or the distribution label.
-    ``active_experts`` (hbf-plus) replaces the uniform-routing count of
-    distinct experts whose weights the rank reads, for skewed routing
-    (``TokenSim.hbfplus.moe.active_experts``).
+    ``expert_count`` (hbf-plus) picks how many experts' weights the rank
+    reads. "pairs" is upstream TokenSim's min(local experts, token-expert
+    pairs). "expected" is the expected number of distinct experts touched,
+    and ``active_experts`` then replaces its uniform-routing count for skewed
+    routing (``TokenSim.hbfplus.moe.active_experts``).
     """
     g = 2 if gated else 1
     b_w = dtype_bytes(dtype)
@@ -171,18 +174,21 @@ def moe_work(
     local_inter = max(1, -(-inter_size // tp_size))
     routed_pairs = float(num_tokens) * top_k
     local_pairs = routed_pairs / ep_size * imbalance
-    # hbf-plus fix: weights are read once per distinct expert a step touches.
-    # The upstream min(local_experts, local_pairs) counted every token-expert
-    # pair as a different expert, which overstates decode weight reads by
-    # up to 1/(1 - 1/e), about 58%, at small batches. Under uniform top-k routing an expert is
-    # touched by at least one of T tokens with probability 1 - (1 - k/E)^T.
-    touch = 1.0 - (1.0 - min(1.0, top_k / max(1, num_experts))) ** float(num_tokens)
-    active_local_experts = min(
-        float(local_experts), max(1.0, local_experts * touch * imbalance)
-    )
-    if active_experts is not None:
-        # EPLB replicas can give a rank more slots than ceil(E / ep).
-        active_local_experts = max(1.0, float(active_experts))
+    if expert_count == "expected":
+        # Weights are read once per distinct expert a step touches. Counting
+        # every token-expert pair as a different expert overstates decode
+        # weight reads by up to 1/(1 - 1/e), about 58%, at small batches.
+        # Under uniform top-k routing an expert is touched by at least one of
+        # T tokens with probability 1 - (1 - k/E)^T.
+        touch = 1.0 - (1.0 - min(1.0, top_k / max(1, num_experts))) ** float(num_tokens)
+        active_local_experts = min(
+            float(local_experts), max(1.0, local_experts * touch * imbalance)
+        )
+        if active_experts is not None:
+            # EPLB replicas can give a rank more slots than ceil(E / ep).
+            active_local_experts = max(1.0, float(active_experts))
+    else:
+        active_local_experts = min(float(local_experts), max(1.0, local_pairs))
     flops = local_pairs * 2.0 * hidden_size * local_inter * (g + 1)
     weight_bytes = active_local_experts * (g + 1) * hidden_size * local_inter * b_w
     activation_bytes = local_pairs * (2 * hidden_size + (g + 1) * local_inter) * b_a
@@ -293,6 +299,7 @@ def work_for_table(
             gated=gated,
             imbalance=imbalance,
             active_experts=key.get("active_experts"),
+            expert_count=key.get("expert_count", "pairs"),
         )
     if table == "elementwise":
         return elementwise_work(

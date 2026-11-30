@@ -25,12 +25,18 @@ TokenSim with two effects, both per worker:
    is touched with probability ``1 - (1 - k * p_e / copies)^T`` for ``T``
    tokens routed in the EP group, where ``p_e`` is its routing share. With
    ``prefetch`` off, each affected layer also pays one HBF read latency.
+   With ``derate``, ``BW_hbf`` is also multiplied by the device's memory
+   efficiency ``eta``, as HBM's is, since the same kernels read both.
+
+With ``share_stacks``, the weights also share the KV tier's stacks: they take
+its capacity and its read lane (TokenSim/hbfplus/shared_stacks.py).
 
 Configure it per worker group in the cluster JSON. ``read_bandwidth_bytes_per_s``
 is per GPU (stacks per GPU times the per-stack rate)::
 
     "hbf_weights": {"fraction": 0.5, "read_bandwidth_bytes_per_s": 1.048e12,
-                    "read_latency_us": 4.0, "prefetch": true}
+                    "read_latency_us": 4.0, "prefetch": true,
+                    "derate": true, "share_stacks": true}
 """
 
 from __future__ import annotations
@@ -52,6 +58,10 @@ class HBFWeightPlacement:
     read_bandwidth_bytes_per_s: float
     read_latency_us: float = 4.0
     prefetch: bool = True
+    # Derate the HBF read rate by the device's memory efficiency, as HBM's.
+    derate: bool = False
+    # The weights live in the KV tier's stacks (TokenSim/hbfplus/shared_stacks.py).
+    share_stacks: bool = False
 
     @classmethod
     def from_value(cls, value: dict[str, Any] | None) -> "HBFWeightPlacement | None":
@@ -62,6 +72,8 @@ class HBFWeightPlacement:
             "read_bandwidth_bytes_per_s",
             "read_latency_us",
             "prefetch",
+            "derate",
+            "share_stacks",
         }
         if unknown:
             raise ConfigurationError(f"unknown hbf_weights options {sorted(unknown)}")
@@ -70,6 +82,9 @@ class HBFWeightPlacement:
             raise ConfigurationError("hbf_weights fraction must be in [0, 1]")
         if placement.read_bandwidth_bytes_per_s <= 0:
             raise ConfigurationError("hbf_weights read bandwidth must be positive")
+        for name in ("derate", "share_stacks"):
+            if not isinstance(getattr(placement, name), bool):
+                raise ConfigurationError(f"hbf_weights {name} must be a boolean")
         return placement
 
 
@@ -85,6 +100,8 @@ class OffloadedWeights:
     # MoE only: per HBF-resident expert, its per-token selection probability
     # on this rank, k * p_e / copies.
     unit_probabilities: list[float] = field(default_factory=list)
+    # The bytes live in the KV tier's stacks (placement option share_stacks).
+    share_stacks: bool = False
 
     @property
     def bytes_per_layer(self) -> float:
@@ -128,6 +145,7 @@ def offloaded_weights(cache_config, placement: HBFWeightPlacement) -> OffloadedW
             params_per_unit=per_unit,
             units_per_layer=count,
             unit_probabilities=probabilities[:count],  # coldest first
+            share_stacks=placement.share_stacks,
         )
     per_unit = model.dense_ffn_params_per_layer() / parallel.tensor_parallel_size
     return OffloadedWeights(
@@ -136,6 +154,7 @@ def offloaded_weights(cache_config, placement: HBFWeightPlacement) -> OffloadedW
         bytes_per_unit=per_unit * weight_bytes,
         params_per_unit=per_unit,
         units_per_layer=placement.fraction,
+        share_stacks=placement.share_stacks,
     )
 
 
@@ -163,6 +182,9 @@ class HBFWeightStreamingBackend(LatencyBackend):
         "added_seconds",
         "steps",
         "read_bytes",
+        "hbf_bandwidth",
+        "lane",
+        "lane_wait_seconds",
     }
 
     def __init__(
@@ -174,12 +196,20 @@ class HBFWeightStreamingBackend(LatencyBackend):
         self.model = model
         efficiency = device.analytical["memory_efficiency"]
         self.hbm_bandwidth = device.memory_bandwidth_bytes_per_s.value * efficiency
+        self.hbf_bandwidth = placement.read_bandwidth_bytes_per_s * (
+            efficiency if placement.derate else 1.0
+        )
         self.peak = device.peak_compute_for(model.dtype).value
         self.moe_token_multiplier = moe_token_multiplier
         self.added_seconds = 0.0
         self.steps = 0
         # Bytes read from HBF-resident weights, for read-disturb wear.
         self.read_bytes = 0.0
+        # With share_stacks: the KV tier's read lane (shared_stacks.py), set
+        # by the worker once its connector exists, and the time weight reads
+        # waited for it.
+        self.lane = None
+        self.lane_wait_seconds = 0.0
 
     def __getattr__(self, name):
         # Delegate stats, describe() helpers and MoE counters to the base.
@@ -195,15 +225,26 @@ class HBFWeightStreamingBackend(LatencyBackend):
 
     def estimate_step_latency(self, requests):
         base = self.base.estimate_step_latency(requests)
-        extra = self.extra_seconds(sum(query_tokens(req) for req in requests))
+        tokens = sum(query_tokens(req) for req in requests)
+        extra, read_seconds = self.step_cost(tokens)
+        if self.lane is not None and read_seconds > 0.0:
+            # The step's weight reads start with its compute and wait for KV
+            # I/O already in the tier's read lane.
+            wait = self.lane.charge(read_seconds, self.placement.read_latency_us * 1e-6)
+            self.lane_wait_seconds += wait
+            extra += wait
         self.added_seconds += extra
         self.steps += 1
         return base + extra
 
     def extra_seconds(self, tokens: int) -> float:
+        return self.step_cost(tokens)[0]
+
+    def step_cost(self, tokens: int) -> tuple[float, float]:
+        """(seconds added to a step of ``tokens``, seconds of HBF weight reads)."""
         info = self.offloaded
         if tokens <= 0 or info.layers == 0 or info.bytes_per_layer <= 0:
-            return 0.0
+            return 0.0, 0.0
         if info.kind == "routed_experts":
             group_tokens = tokens * self.moe_token_multiplier
             touched = sum(
@@ -218,12 +259,13 @@ class HBFWeightStreamingBackend(LatencyBackend):
             flops = 2.0 * tokens * info.params_per_unit * info.units_per_layer
         compute = flops / self.peak
         self.read_bytes += touched_bytes * info.layers
-        slow = max(touched_bytes / self.placement.read_bandwidth_bytes_per_s, compute)
+        read = touched_bytes / self.hbf_bandwidth
+        slow = max(read, compute)
         fast = max(touched_bytes / self.hbm_bandwidth, compute)
         extra = max(0.0, slow - fast) * info.layers
         if not self.placement.prefetch:
             extra += info.layers * self.placement.read_latency_us * 1e-6
-        return extra
+        return extra, read * info.layers
 
     def describe(self):
         description = dict(self.base.describe())
@@ -232,9 +274,16 @@ class HBFWeightStreamingBackend(LatencyBackend):
             "fraction": self.placement.fraction,
             "hbf_resident_bytes_per_worker": self.offloaded.total_bytes,
             "read_bandwidth_bytes_per_s": self.placement.read_bandwidth_bytes_per_s,
+            "effective_read_bandwidth_bytes_per_s": self.hbf_bandwidth,
             "read_latency_us": self.placement.read_latency_us,
             "prefetch": self.placement.prefetch,
+            "derate": self.placement.derate,
+            "share_stacks": self.placement.share_stacks,
+            "kv_tier_reserved_bytes": (
+                self.offloaded.total_bytes if self.offloaded.share_stacks else 0.0
+            ),
             "added_seconds": self.added_seconds,
+            "lane_wait_seconds": self.lane_wait_seconds,
             "steps": self.steps,
             "read_bytes": self.read_bytes,
         }

@@ -135,7 +135,7 @@ def table_ablation(rows):
     cells = select(rows, experiment="ABL")
     if not cells:
         return []
-    steps = ("base", "path", "overlap", "rw", "gc", "full")
+    steps = ("base", "path", "overlap", "rw", "gc", "erase", "full")
     columns = [(t, l) for t in ("traceA", "coder") for l in (LOW[t], MID[t])]
     out = []
     for name in ("8H+SSD4", "4H+4F", "8H+4F"):
@@ -161,9 +161,10 @@ def table_ablation(rows):
             "saves",
             "access path",
             "overlapped I/O",
-            "read behind program",
+            "reads behind programs",
             "erase-unit reclaim",
-            "read reclaim",
+            "erase before program",
+            "read reclaim and credits",
         ],
         out,
     )

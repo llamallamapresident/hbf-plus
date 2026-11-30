@@ -19,6 +19,8 @@ function, in the order ``run.py --list`` prints them.
 from __future__ import annotations
 
 from cells import cell, renamed
+from matrix_moe import E6, E6B, EPLB, ROUTING
+from matrix_robust import AGX, MEAS, MEASA
 from matrix_public import (
     CALX,
     EXTERNAL,
@@ -60,9 +62,6 @@ MID = {
     "coder": 0.5,
     "thinking": 1.0,
 }  # just below saturation
-MOE_LOADS = (0.25, 0.5, 0.625, 0.75, 0.875, 1.0)
-ZIPF = ["--moe_routing_distribution", "zipf", "--moe_zipf_s", "1.0"]
-EPLB = ["--expert_placement_strategy", "eplb", "--eplb_redundant_experts", "8"]
 
 
 def SMOKE():
@@ -91,7 +90,7 @@ def SMOKE():
                 "fraction": 1.0,
                 "read_bandwidth_bytes_per_s": hbf_read_bandwidth_per_gpu(s["2H+6F"]),
             },
-            extra=ZIPF + EPLB,
+            extra=ROUTING + EPLB,
             label="w100-eplb",
         ),
     ]
@@ -297,85 +296,6 @@ def E5():
     ]
 
 
-def E6():
-    """MoE (Qwen3-235B-A22B): EPLB placement and expert weights held in HBF."""
-    cells = []
-    for strategy in ("linear", "round_robin", "eplb"):
-        args = ZIPF + (
-            EPLB if strategy == "eplb" else ["--expert_placement_strategy", strategy]
-        )
-        for load in (0.5, 0.875):
-            cells.append(
-                cell(
-                    "E6",
-                    DEFAULT["8H+SSD4"],
-                    model="qwen3-235b",
-                    load=load,
-                    extra=args,
-                    label=f"place-{strategy}",
-                )
-            )
-    arms = [
-        (DEFAULT["8H+SSD4"], None),
-        (DEFAULT["4H+SSD4"], None),
-        (DEFAULT["4H+4F"], None),
-        (DEFAULT["4H+4F"], 0.5),
-        (DEFAULT["4H+4F"], 1.0),
-        (DEFAULT["2H+6F"], 1.0),
-        (DEFAULT["8H+4F"], 1.0),
-    ]
-    for system, fraction in arms:
-        weights = None
-        if fraction is not None:
-            weights = {
-                "fraction": fraction,
-                "read_bandwidth_bytes_per_s": hbf_read_bandwidth_per_gpu(system),
-            }
-        for load in MOE_LOADS:
-            cells.append(
-                cell(
-                    "E6",
-                    system,
-                    "writeback-reuse",
-                    model="qwen3-235b",
-                    load=load,
-                    extra=ZIPF + EPLB,
-                    hbf_weights=weights,
-                    label=f"w{int(100 * (fraction or 0))}",
-                )
-            )
-    return cells
-
-
-def E6B():
-    """MoE weights in HBF with the 1 TB/s consensus stack instead of HBFSim's."""
-    cells = []
-    for hbm, stacks, fraction in ((4, 4, 0.0), (4, 4, 1.0), (2, 6, 1.0)):
-        system = renamed(
-            hbf(hbm, stacks, preset="consensus_1tbps"), f"{hbm}H+{stacks}F-consensus"
-        )
-        weights = None
-        if fraction:
-            weights = {
-                "fraction": fraction,
-                "read_bandwidth_bytes_per_s": hbf_read_bandwidth_per_gpu(system),
-            }
-        for load in MOE_LOADS:
-            cells.append(
-                cell(
-                    "E6B",
-                    system,
-                    "writeback-reuse",
-                    model="qwen3-235b",
-                    load=load,
-                    extra=ZIPF + EPLB,
-                    hbf_weights=weights,
-                    label=f"w{int(100 * fraction)}",
-                )
-            )
-    return cells
-
-
 def WINDOWS():
     """Intervals: the package comparison on five 20-minute traceA windows."""
     return [
@@ -444,6 +364,7 @@ def ABL():
         ("overlap", frozenset({"path", "overlap"})),
         ("rw", frozenset({"path", "overlap", "rw"})),
         ("gc", frozenset({"path", "overlap", "rw", "gc"})),
+        ("erase", frozenset({"path", "overlap", "rw", "gc", "erase"})),
         ("full", DEVICE_MODEL),
         ("gccopy", DEVICE_MODEL - {"gc"} | {"gc-copy"}),
     )
@@ -451,7 +372,7 @@ def ABL():
     for name in ("8H+SSD4", "4H+4F", "8H+4F"):
         base = DEFAULT[name]
         for step, device in steps:
-            if base.tier == "ssd" and step in {"gc", "full", "gccopy"}:
+            if base.tier == "ssd" and step in {"gc", "erase", "full", "gccopy"}:
                 continue  # SSD media have no gc or reclaim pieces
             system = renamed(base, f"{name}-dev-{step}", device=device)
             for trace in ("traceA", "coder"):
@@ -485,5 +406,8 @@ EXPERIMENTS = {
         CALX,
         X1,
         X2,
+        AGX,
+        MEAS,
+        MEASA,
     )
 }

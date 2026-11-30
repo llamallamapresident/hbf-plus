@@ -121,11 +121,23 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--upstream", required=True)
     parser.add_argument("--upstream-python", required=True)
+    parser.add_argument(
+        "--moe",
+        action="store_true",
+        help="compare Qwen3-235B-A22B with expert parallelism 8 instead",
+    )
     args = parser.parse_args()
     work = Path(tempfile.mkdtemp())
     (work / "kv.json").write_text(json.dumps(KV))
-    (work / "cluster.json").write_text(json.dumps(CLUSTER))
-    shutil.copy(ROOT / "data/models/qwen3-32b.yaml", work / "qwen3-32b.yaml")
+    cluster = json.loads(json.dumps(CLUSTER))
+    model = "qwen3-235b-a22b.yaml" if args.moe else "qwen3-32b.yaml"
+    if args.moe:
+        cluster["parallel_config"].update(
+            {"enable_expert_parallel": True, "expert_parallel_size": 8}
+        )
+    (work / "cluster.json").write_text(json.dumps(cluster))
+    # The run reads the model under one fixed name in the work folder.
+    shutil.copy(ROOT / "data/models" / model, work / "qwen3-32b.yaml")
     with (
         open(ROOT / "dataset/bailian/qwen_traceA_blksz_16.jsonl") as src,
         open(work / "trace.jsonl", "w") as dst,
@@ -154,7 +166,8 @@ def main():
         f"duration {upstream['duration']:.3f} s, flash hit tokens {upstream['mooncake_disk_hit_tokens']}, "
         f"flash writes {upstream['storage_metrics']['default']['hbf']['write_blocks']} blocks"
     )
-    out = ROOT / "experiments/validation/regression.txt"
+    name = "regression_moe.txt" if args.moe else "regression.txt"
+    out = ROOT / "experiments/validation" / name
     out.parent.mkdir(exist_ok=True)
     out.write_text("\n".join(lines) + "\n")
     print("\n".join(lines))

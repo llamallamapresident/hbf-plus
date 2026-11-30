@@ -185,6 +185,9 @@ def row_for(cell_dir: Path) -> dict | None:
     row["save_s_off_critical_path"] = write_path.get(
         "save_seconds_off_critical_path", 0.0
     )
+    # Steps' waits for the asynchronous write buffer and its fullest point.
+    row["write_buffer_wait_s"] = write_path.get("write_buffer_wait_seconds", 0.0)
+    row["async_write_peak_bytes"] = write_path.get("async_write_peak_bytes", 0)
     for backend in (result.get("latency_backends") or {}).values():
         if isinstance(backend, dict) and "hbf_weights" in backend:
             row["hbf_weight_bytes_per_gpu"] = backend["hbf_weights"][
@@ -193,6 +196,9 @@ def row_for(cell_dir: Path) -> dict | None:
             row["hbf_weight_added_s"] = backend["hbf_weights"]["added_seconds"]
             row["hbf_weight_read_bytes_per_gpu"] = backend["hbf_weights"].get(
                 "read_bytes", 0.0
+            )
+            row["hbf_weight_lane_wait_s"] = backend["hbf_weights"].get(
+                "lane_wait_seconds", 0.0
             )
     row["moe_imbalance"] = result.get("moe_expert_load_imbalance_ratio", 0.0)
     status = cell_dir / "status.json"

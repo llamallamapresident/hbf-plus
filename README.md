@@ -3,7 +3,7 @@
 hbf-plus is a fork of [TokenSim](https://github.com/pku-lemonade/TokenSim)'s `hbf` branch for studying High-Bandwidth Flash (HBF) as a key/value (KV) cache and weight tier in large language model (LLM) serving.
 It revisits "HBF Sucks?" (arXiv 2608.11668) with swappable cache policies, a device model drawn from the published HBF simulators, and public traces.
 Each addition cites the code or paper it follows.
-Every addition is an option whose default reproduces upstream TokenSim, except the fix to the mixture-of-experts (MoE) expert count, which has no option and changes MoE results ([docs/hbf-plus.md](docs/hbf-plus.md#fixes-to-upstream-behavior)).
+Every addition is an option whose default reproduces upstream TokenSim, for dense and mixture-of-experts (MoE) models alike ([docs/hbf-plus.md](docs/hbf-plus.md#validation)).
 
 ## Findings
 

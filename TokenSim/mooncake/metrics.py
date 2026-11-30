@@ -45,6 +45,11 @@ class MooncakeStats:
     write_back_skipped_cold_blocks: int = 0
     write_back_written_blocks: int = 0
     save_seconds_off_critical_path: float = 0.0
+    # Steps' waits for room in the asynchronous write buffer, the number of
+    # writes that waited, and the most bytes of asynchronous writes in flight.
+    write_buffer_wait_seconds: float = 0.0
+    write_buffer_waits: int = 0
+    async_write_peak_bytes: int = 0
     pool_keys: list[str] = field(default_factory=list)
     offload_tiers: list[str] = field(default_factory=list)
     offload_profiles: list[dict[str, Any]] = field(default_factory=list)
@@ -58,6 +63,8 @@ class MooncakeStats:
                 result.storage_metrics = left.aggregate(right)
             elif isinstance(left, list):
                 setattr(result, field_name, [*left, *right][:POOL_KEY_SAMPLE_LIMIT])
+            elif field_name.endswith("_peak_bytes"):
+                setattr(result, field_name, max(left, right))
             else:
                 setattr(result, field_name, left + right)
         return result
@@ -115,6 +122,9 @@ class MooncakeStats:
                 "write_back_skipped_cold_blocks": self.write_back_skipped_cold_blocks,
                 "write_back_written_blocks": self.write_back_written_blocks,
                 "save_seconds_off_critical_path": self.save_seconds_off_critical_path,
+                "write_buffer_wait_seconds": self.write_buffer_wait_seconds,
+                "write_buffer_waits": self.write_buffer_waits,
+                "async_write_peak_bytes": self.async_write_peak_bytes,
             },
             "mooncake_get_count": self.get_count,
             "mooncake_put_count": self.put_count,

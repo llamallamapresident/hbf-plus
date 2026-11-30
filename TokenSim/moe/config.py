@@ -17,13 +17,24 @@ class RoutingConfig:
     # seeded expert order (TokenSim/hbfplus/moe.py)
     zipf_s: float = 1.0
     zipf_seed: int = 0
+    # hbf-plus: "empirical" routing reads a measured expert-popularity profile
+    # (a JSON list of shares, assigned to experts in a seeded order).
+    profile: str | None = None
+    # hbf-plus: how the analytical MoE operator counts the experts whose weights
+    # a step reads. "pairs" is upstream TokenSim's min(local experts, token-expert
+    # pairs); "expected" is the expected number of distinct experts touched.
+    expert_count: str = "pairs"
 
     def __post_init__(self) -> None:
-        if self.distribution not in {"uniform", "skew", "hot", "burst", "zipf"}:
+        names = ["uniform", "skew", "hot", "burst", "zipf", "empirical"]
+        if self.distribution not in names:
+            raise ConfigurationError(f"moe_routing_distribution must be one of {names}")
+        if self.distribution == "empirical" and not self.profile:
             raise ConfigurationError(
-                "moe_routing_distribution must be one of "
-                + "['uniform', 'skew', 'hot', 'burst', 'zipf']"
+                "moe_routing_distribution empirical needs moe_routing_profile"
             )
+        if self.expert_count not in {"pairs", "expected"}:
+            raise ConfigurationError("moe_expert_count must be 'pairs' or 'expected'")
         if self.zipf_s < 0:
             raise ConfigurationError("moe_zipf_s must be nonnegative")
         if not 0 <= self.hot_expert_fraction <= 1:

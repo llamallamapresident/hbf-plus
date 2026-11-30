@@ -223,6 +223,14 @@ class LLMWorker(Worker):
             self.kv_transfer_config,
             self.cache_config,
         )
+        # hbf-plus: weights in the KV tier's stacks share its read lane
+        # (TokenSim/hbfplus/shared_stacks.py).
+        if self.hbf_offloaded_weights is not None and (
+            self.hbf_offloaded_weights.share_stacks
+        ):
+            from TokenSim.hbfplus.shared_stacks import KVTierReadLane
+
+            self.latency_backend.lane = KVTierReadLane(self.env, self.connector)
 
         if config.batching == "paged-attn":
             self.scheduler = LLMPagedAttnScheduler(

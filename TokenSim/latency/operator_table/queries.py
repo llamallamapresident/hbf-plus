@@ -146,10 +146,25 @@ class OperatorQueries:
             "tp_size": self.moe_tp,
             "ep_size": self.moe_ep,
         }
-        active = self._routed_active_experts(group_tokens, per_rank_load)
+        # hbf-plus: with expert_count "expected" the analytical estimate counts
+        # distinct experts touched, per rank under skewed routing.
+        expected = getattr(model.moe.routing, "expert_count", "pairs") == "expected"
+        active = (
+            self._routed_active_experts(group_tokens, per_rank_load)
+            if expected
+            else None
+        )
+
+        def extra(index):
+            if not expected:
+                return None
+            fields = {"expert_count": "expected"}
+            if active is not None:
+                fields["active_experts"] = active[index]
+            return fields
+
         balanced = self.moe_query(
-            {**base_key, "num_tokens": max(1, int(round(group_tokens)))},
-            None if active is None else {"active_experts": active[0]},
+            {**base_key, "num_tokens": max(1, int(round(group_tokens)))}, extra(0)
         )
         compute_s = balanced.latency_us * self.moe_layers_local * 1e-6
         straggler_s = 0.0
@@ -169,7 +184,7 @@ class OperatorQueries:
                     **base_key,
                     "num_tokens": max(1, int(round(group_tokens * imbalance))),
                 },
-                None if active is None else {"active_experts": active[1]},
+                extra(1),
             )
             straggler_s = (
                 max(0.0, busiest.latency_us - balanced.latency_us)

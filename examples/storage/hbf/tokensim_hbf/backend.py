@@ -18,6 +18,15 @@ as before:
   idle_power_w) / energy per byte``: HBF Sucks? Eq. 2, the bound HBFSim's
   thermal model and the paper's 3D-ICE study (Section 8.1) report.
   ``describe()`` records which bound binds.
+* flash timing after HBFSim and HBF-EventLab, off unless set:
+  ``ecc_decode_latency_us`` adds the ECC decode delay to every read
+  (HBFSim's ``hbf-ecc-decode-latency-ns``), and ``command_credits`` bounds
+  each direction at ``stacks * channels * command_credits * command_bytes``
+  bytes in flight divided by the operation's latency (Little's law). That is
+  the Maximum Outstanding Commands (MOCS) limit per channel of the OCP
+  specification, 1,024 in HBF-EventLab's experiments (arXiv 2611.19861,
+  Section 4.2). A command carries one 4 KiB page by default (OCP v0.7.0
+  burst length, and HBFSim's page commands); HBF-EventLab sends 64 B.
 """
 
 from dataclasses import asdict, dataclass
@@ -61,6 +70,10 @@ class HBFConfig:
     pages_per_block: int | None = None
     page_bytes: int = 4096
     erase_latency_us: float | None = None
+    channels: int | None = None
+    ecc_decode_latency_us: float | None = None
+    command_credits: int | None = None
+    command_bytes: int = 4096
     source: str | None = None
     binding_bounds: dict | None = None  # filled in: which bound sets each rate
 
@@ -82,6 +95,12 @@ class HBFConfig:
                 object.__setattr__(self, name, float(getattr(self, name)))
         number(self.stacks, "HBF stacks", positive=True)
         number(self.write_amplification, "HBF write_amplification", positive=True)
+        if self.ecc_decode_latency_us is not None:
+            number(self.ecc_decode_latency_us, "HBF ecc_decode_latency_us")
+        for name in ("channels", "command_credits"):
+            if getattr(self, name) is not None:
+                integer(getattr(self, name), f"HBF {name}", minimum=1)
+        integer(self.command_bytes, "HBF command_bytes", minimum=1)
         self._apply_bandwidth_bounds()
 
     def _apply_bandwidth_bounds(self):
@@ -97,6 +116,9 @@ class HBFConfig:
                 if headroom <= 0:
                     raise ValueError("power_budget_w must exceed idle_power_w")
                 caps["power"] = self.stacks * headroom / (energy * 8e-12)
+            credits = self._credit_bound(direction)
+            if credits is not None:
+                caps["credits"] = credits
             binding = min(caps, key=caps.get)
             bounds[direction] = {"binding": binding, **caps}
             if binding == "array":
@@ -105,6 +127,18 @@ class HBFConfig:
                 name = f"{prefix}_{direction}_bandwidth_bytes_per_s"
                 object.__setattr__(self, name, min(getattr(self, name), caps[binding]))
         object.__setattr__(self, "binding_bounds", bounds)
+
+    def _credit_bound(self, direction):
+        """Bytes in flight over the command latency, or None when off."""
+        if not (self.command_credits and self.channels):
+            return None
+        latency_us = getattr(self, f"{direction}_latency_us")
+        if direction == "read":
+            latency_us += self.ecc_decode_latency_us or 0.0
+        if latency_us <= 0:
+            return None
+        in_flight = self.stacks * self.channels * self.command_credits
+        return in_flight * self.command_bytes / (latency_us * 1e-6)
 
 
 def build_config(config: dict) -> HBFConfig:
@@ -140,10 +174,10 @@ class HBFBackend:
         if not request.nbytes:
             return IOCost(0.0)
         direction = request.operation
-        return IOCost(
-            getattr(self.config, f"{direction}_latency_us") / 1e6
-            + request.nbytes / self._bandwidth(request)
-        )
+        latency_us = getattr(self.config, f"{direction}_latency_us")
+        if direction == "read":
+            latency_us += self.config.ecc_decode_latency_us or 0.0
+        return IOCost(latency_us / 1e6 + request.nbytes / self._bandwidth(request))
 
     def _bandwidth(self, request):
         random_bw = getattr(

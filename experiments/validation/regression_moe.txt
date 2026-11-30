@@ -1,0 +1,2 @@
+108 upstream fields compared (fields the fork adds are ignored); result: IDENTICAL
+duration 176.724 s, flash hit tokens 5024, flash writes 28218 blocks

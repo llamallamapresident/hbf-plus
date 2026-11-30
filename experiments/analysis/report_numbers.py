@@ -25,8 +25,11 @@ def price_swing(a, b):
     return f"between {100 * (1 - lo):.0f}{PCT} less and {100 * (hi - 1):.0f}{PCT} more"
 
 
-def write_numbers(rows, caps, costs, fixes):
-    """LaTeX macros for the numbers the report's text quotes (tables/numbers.tex)."""
+def write_numbers(rows, caps, costs, fixes, async_caps=None, more=None):
+    """LaTeX macros for the numbers the report's text quotes (tables/numbers.tex).
+
+    ``more`` adds macros computed elsewhere (robust.robust_numbers).
+    """
     pct = lambda v: f"{100 * v:.0f}" + PCT if not math.isnan(v) else "n/a"  # noqa: E731
     values = {}
     # Paper as printed, traceA, loads where both systems meet the SLO.
@@ -41,6 +44,25 @@ def write_numbers(rows, caps, costs, fixes):
     values["MEDIAGAIN"] = pct(geo_ratio(caps, "8H+4F") - 1)
     values["SSDSIXTEENGAIN"] = pct(geo_ratio(caps, "8H+SSD16") - 1)
     values["HBFTWOLOSS"] = pct(1 - geo_ratio(caps, "4H+4F"))
+    if async_caps:
+        # Each relative to 8H+SSD4 with the same (asynchronous) saves.
+        signed = lambda v: (  # noqa: E731
+            f"{100 * v:+.0f}".replace("+", "").replace("-", "$-$") + PCT
+        )
+        values["ASYNCPKGLOSS"] = pct(1 - geo_ratio(async_caps, "4H+SSD4"))
+        values["ASYNCHBFTWOLOSS"] = pct(1 - geo_ratio(async_caps, "4H+4F"))
+        values["ASYNCMEDIAGAIN"] = signed(geo_ratio(async_caps, "8H+4F") - 1)
+        values["ASYNCSSDSIXTEEN"] = signed(geo_ratio(async_caps, "8H+SSD16") - 1)
+        # 8H+SSD4 with asynchronous saves over 8H+SSD4 with drop-in.
+        base_async = {
+            ("8H+SSD4 async", t): async_caps[("8H+SSD4", t)]
+            for t in TRACES
+            if ("8H+SSD4", t) in async_caps
+        }
+        values["ASYNCBASEGAIN"] = pct(
+            geo_ratio({**caps, **base_async}, "8H+SSD4 async") - 1
+        )
+        values["ASYNCRATIO"] = f"{costs.get('extra', {}).get('async_ratio', 1.0):.2f}"
     base = [caps[("8H+SSD4", t)][0] for t in TRACES if ("8H+SSD4", t) in caps]
     values["BASECAPS"] = (
         ", ".join(f"{v:.3g}" for v in base[:-1]) + f" and {base[-1]:.3g}"
@@ -95,6 +117,19 @@ def write_numbers(rows, caps, costs, fixes):
     values["HBFFOURSTACKS"] = f"\\${100 * round(stacks / 100):,}".replace(",", "{,}")
     ends = costs.get("ends", {}).get("8H+4F")
     values["PRICESWING"] = price_swing(*ends) if ends else "n/a"
+    # Range of the 8H+4F break-even price over every GPU, SSD and HBM3e price
+    # of the sensitivity grid (token_cost.table_cost_sensitivity).
+    points = costs.get("sensitivity") or {}
+    dollars = lambda p: f"\\${price(p)}" if p > 0 else "no price"  # noqa: E731
+    for name, policy in (("SENSDROPIN", "dropin"), ("SENSASYNC", "async")):
+        found = [
+            p
+            for (pol, system, *_), (p, _) in points.items()
+            if pol == policy and system == "8H+4F"
+        ]
+        values[name] = (
+            f"{dollars(min(found))} to {dollars(max(found))}" if found else "n/a"
+        )
     by_trace = {r[1]: r for r in fixes if r[0] == "+ device model"}
     a = by_trace.get("traceA")
     values["COMPAREFIXED"] = f"{a[2]} times" if a else "n/a"
@@ -104,6 +139,7 @@ def write_numbers(rows, caps, costs, fixes):
         f"{t} {100 * (c - 1):.0f}{PCT} higher" for t, c in caps_fixed if c > 1.005
     ]
     values["COMPARECAP"] = ", ".join(lower + higher) or "n/a"
+    values.update(more or {})
     lines = ["\\newcommand{\\" + k + "}{" + v + "}" for k, v in values.items()]
     (common.TABLES / "numbers.tex").write_text("\n".join(lines) + "\n")
     return values

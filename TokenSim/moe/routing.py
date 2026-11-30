@@ -183,7 +183,7 @@ class ExpertRouting:
         identity = (route_count, offset)
         cached = self._synthetic_cache.get(identity)
         if cached is None:
-            if distribution == "zipf":
+            if distribution in {"zipf", "empirical"}:
                 from TokenSim.hbfplus.moe import expected_histogram, routing_weights
 
                 cached = expected_histogram(

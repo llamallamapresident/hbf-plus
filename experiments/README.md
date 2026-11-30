@@ -11,7 +11,9 @@ Figures go to `experiments/figures/` and tables to `experiments/tables/`.
 | `systems.py` | Named hardware systems and the cluster and store JSON each one produces |
 | `matrix.py` | The experiments: each function returns its cells, and `EXPERIMENTS` lists them in order |
 | `matrix_public.py` | The experiments on public traces (CALX, X1, X2) |
-| `cells.py` | The cell record that `matrix.py` and `matrix_public.py` build |
+| `matrix_moe.py` | The MoE experiments (E6, E6B) and their routing: the measured profile of `data/moe_routing/` |
+| `matrix_robust.py` | The robustness experiments: closed-loop agent replay (AGX) and measured kernel latencies (MEAS, MEASA) |
+| `cells.py` | The cell record that the `matrix` modules build |
 | `run.py` | Runs cells in parallel and keeps each cell's inputs next to its result |
 | `summarize.py` | Turns finished cells into `results/summary.csv` |
 | `analyze.py`, `analysis/` | Figures, tables and the cost model from `summary.csv` (one `analysis` module per group of experiments) |
@@ -47,7 +49,7 @@ The URL above serves the LFS object of that commit, and each file's SHA-256 chec
 `prepare_windows.py` writes five 20-minute windows of each trace to `dataset/windows/`.
 WINDOWS replays the traceA windows, and SMOKE replays `smoke_w0.jsonl`, the first 400 requests of traceA's first window.
 The other Bailian cells replay the full two-hour traces.
-CALX, X1, X2 and BLOCK also need the converted traces of [Public traces](#public-traces).
+CALX, X1, X2, BLOCK and AGX also need the converted traces of [Public traces](#public-traces).
 
 ## Running
 
@@ -74,8 +76,9 @@ Each cell writes `experiments/results/<experiment>/<cell id>/`.
 - `log.txt` and `status.json` record the run, and `result.json` is TokenSim's result.
 
 A cell is finished when `result.json` exists.
-A cell takes 1 to 30 minutes of one core, and the 1,441 cells of the matrix take about 300 core-hours.
+A cell takes 1 to 30 minutes of one core, and the 2,114 single-node cells of the matrix take about 450 core-hours.
 Machines short of memory can rerun failed cells with fewer workers.
+An AGX cell holds all 392 WEKA trees in memory and peaks near 4 GB, so AGX needs at most one worker per 4 GB of memory.
 
 The same matrix runs on AWS spot instances, one shard per instance.
 
@@ -101,17 +104,21 @@ Credentials come from the AWS command-line interface's configuration (`AWS_SHARE
 | E2 | package organization with the HBFSim (MBZUAI) device | 150 |
 | E2B | the same against a 16-drive SSD pool | 60 |
 | E3 | KV write policies (asynchronous, second-hit, write-back, write-back with reuse) | 96 |
+| E3C | SLO capacity under asynchronous saves: the E2 and E2B comparison with async | 171 |
 | E4 | flash eviction and admission when KV gets only part of the flash, with live blocks dropped or copied on erase-unit reclaim | 80 |
 | E5 | device sensitivity (read and write bandwidth, latency) and whole stacks from other sources | 60 |
-| E6 | MoE: EPLB placement and expert weights held in HBF | 48 |
+| E6 | MoE: expert placement under the measured routing profile and under Zipf with exponent 1, and expert weights held in HBF | 54 |
 | E6B | MoE weights in HBF with the 1 TB/s consensus stack | 18 |
 | WINDOWS | the package comparison on five 20-minute traceA windows, for intervals | 50 |
 | EXTRA | coder loads above 0.8x for the full-HBM and paper SSD systems | 24 |
 | BLOCK | traceA paged and shared in 128- and 512-token blocks (`traces/coarsen.py`), against E2's 16-token cells | 36 |
-| ABL | the device model added one piece at a time, with drop-in and asynchronous saves | 144 |
+| ABL | the device model added one piece at a time, with drop-in and asynchronous saves | 160 |
 | CALX | where each public trace saturates | 40 |
 | X1 | package organization on the public traces | 201 |
 | X2 | write policies on the public traces | 96 |
+| AGX | WEKA agent trees replayed in closed loop over the number of concurrent trees, with drop-in and asynchronous saves | 90 |
+| MEAS | the full-HBM package comparison with measured vLLM kernel tables and with the analytical model, both on the stock B200 | 195 |
+| MEASA | MEAS with asynchronous saves | 195 |
 
 EXTRA files its cells under the experiments they extend: 3 under E1, 12 under E1C, 6 under E2 and 3 under E2B.
 `summary.csv` therefore holds more rows for those four experiments than their grids have.
@@ -120,8 +127,9 @@ EXTRA files its cells under the experiments they extend: 3 under E1, 12 under E1
 Every cell holds the following conventions.
 
 - TokenSim's analytical latency model, the only one that sees a change of HBM bandwidth.
+  The measured arm of MEAS and MEASA uses TokenSim's vLLM operator tables for the B200 instead.
 - Paged attention with 16-token blocks unless BLOCK says otherwise, at most 256 running sequences and 8,192 batched tokens per step.
-- Open-loop arrivals at the trace's timestamps divided by the load.
+- Open-loop arrivals at the trace's timestamps divided by the load, except AGX, which replays agent trees in closed loop.
 - Tensor parallelism over one 8-GPU B200 node (TP8), with expert parallelism over the same GPUs (EP8) for the MoE model.
 - The device model of `systems.py` ([docs/hbf-plus.md](../docs/hbf-plus.md#device-model)) on every default system, none of it on the paper's systems as printed, and one piece at a time in E1C and ABL.
 
@@ -129,6 +137,31 @@ A request meets the service-level objective (SLO) when its time to first token (
 A load is sustained when 95% of requests meet the SLO.
 The public traces use MLPerf's long-context limits, TTFT at most 6 s and TBT at most 0.175 s.
 Their capacity is the largest load with 90% of requests within these limits, because their attainment levels off below 95%.
+AGX uses the same limits and share, and its capacity is the largest number of concurrent trees that meets them.
+
+### Robustness experiments
+
+AGX, MEAS and MEASA test whether two modeling choices of the main matrix change its conclusions.
+`matrix_robust.py` defines them.
+
+AGX replays the WEKA Claude Code trees with TokenSim's AgentX workload ([docs/agentx.md](../docs/agentx.md)) in closed loop.
+A request waits for the requests it depends on and then for the gap the recording shows before it, so the agents keep their think time.
+The open-loop WEKA cells of X1 divide every timestamp by the load, which also shortens the think time.
+AGX instead sets the load by the number of trees replayed at once, from 16 to 96.
+Each cell warms the caches with 10 requests per tree and then measures a one-hour window, with TokenSim's default grace period and idle-gap caps.
+The trees come from `traces/weka_closed.py`, which drops the requests above 128K tokens as X1 does.
+A dropped request's time stays in the gap before the next request of its stream.
+AGX runs 8H+SSD4, 4H+4F, 8H+4F, 8H+SSD16 and 4H+SSD4 with drop-in and with asynchronous saves.
+
+MEAS reruns 8H+SSD4, 8H+4F and 8H+SSD16 on the four Bailian traces with TokenSim's measured vLLM operator tables for the B200 (`data/operator_data/b200_sxm/vllm`).
+Shapes the tables lack fall back to the analytical formulas (`--latency_fallback table_first`).
+The tables come from the stock B200, which has 180 GiB at 7.7 TB/s instead of the 192 GiB at 8.0 TB/s of the study's 8-stack package.
+MEAS therefore runs an analytical arm on the stock B200 as well, so the two arms differ only in the latency model.
+The analytical arm uses the load grid of E2 and EXTRA.
+On the first 30 minutes of traceA at 1.0x, the measured tables make attention 2.3 times slower and the mean time between tokens 3.4 times longer than the analytical model.
+The measured arm therefore saturates at lower loads and has its own grid (`MEASURED_LOADS`).
+MEASA repeats MEAS with asynchronous saves.
+`run.py` keeps TokenSim's `missing_shapes_<qps>.json` as `missing_shapes.json` in each measured cell.
 
 ## Figures and tables
 
@@ -153,8 +186,11 @@ The two figures that the top-level README shows also get a PNG copy, and the tab
 | `f10_block`, `t_block`, `t_block_long` | BLOCK, E2 | traceA in 16-, 128- and 512-token blocks |
 | `f7_moe`, `t_moe`, `t_moe_long`, `t_placement` | E6, E6B | MoE expert placement and expert weights held in HBF |
 | `f9_cost`, `t_cost` | E2, E2B | Cost per token and the HBF price that breaks even |
+| `t_cost_sensitivity`, `t_cost_sensitivity_long` | E2, E2B, E3C | The 8H+4F break-even price and cost per token under other GPU, SSD and HBM3e prices |
 | `f11_traces`, `t_traces` | CALX, X1 | SLO capacity on the public traces |
 | `t_trace_policies` | X1, X2 | Write policies on the public traces |
+| `t_closed_loop`, `t_closed_loop_long` | AGX | Closed-loop capacity in concurrent trees, and SLO attainment, latency and throughput at every concurrency |
+| `t_measured`, `t_measured_coverage` | MEAS, MEASA | Capacity ratios over 8H+SSD4 under measured and analytical latencies, and where the measured latencies came from |
 | `t_trace_stats`, `t_trace_stats_long` | none | Workload statistics of every trace, read from the trace files |
 
 ## Public traces
@@ -164,12 +200,15 @@ Each script's docstring gives the source, revision, license, download command an
 [references/README.md](../references/README.md#traces) lists every trace with its revision and license.
 The converters need the `experiments` extra (`orjson`, `zstandard` and the `hf` command of `huggingface_hub`).
 `cap_context.py` drops requests above 128K tokens, and `coarsen.py` builds the BLOCK traces.
+`weka_closed.py` keeps the WEKA trees in TokenSim's AgentX format for AGX.
+It drops the requests above 128K tokens and rehashes the trees at 16-token blocks, because the AgentX replay needs the engine block to be a multiple of the trace's 64-token block.
 `launch.py data` uploads the files that the matrix uses.
 
 ```bash
 python -I experiments/traces/mooncake.py                 # conversation, toolagent
 python -I experiments/traces/freeinference_agentic.py    # busiest two hours
 python -I experiments/traces/weka.py weka_062126         # busiest two hours
+python -I experiments/traces/weka_closed.py weka_062126  # all trees, for AGX
 python experiments/traces/cap_context.py \
   dataset/external/freeinference_agentic/freeinference_agentic_20260706T10_2h_blksz_16.jsonl \
   131072

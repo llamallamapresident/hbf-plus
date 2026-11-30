@@ -14,14 +14,41 @@ counts; here the estimate is the synthetic routing distribution itself:
 * ``hot`` / ``skew`` / ``burst``: ``hot_expert_fraction`` of tokens on the hot
   experts, the rest spread evenly (TokenSim's existing synthetic routing).
 * ``zipf``: expert load proportional to ``1 / rank ** zipf_s`` over a seeded
-  random order of experts. Zipf fits of real routing traces are common
-  (for example TensorRT-LLM's wide-EP imbalance study, where s is about 1);
-  ``zipf_s = 0`` is uniform.
+  random order of experts; ``zipf_s = 0`` is uniform. Matching the hottest
+  expert's share in open Qwen3-30B-A3B routing traces (128 experts, top-8)
+  gives s of about 0.45 to 0.6 per layer (``data/moe_routing/README.md``).
+* ``empirical``: a measured popularity profile, a JSON list of per-expert
+  shares (``RoutingConfig.profile``), assigned to experts in the same seeded
+  order. A profile shorter or longer than the model's expert count is resampled
+  by rank.
 """
 
 from __future__ import annotations
 
+import json
 import random
+from functools import lru_cache
+from pathlib import Path
+
+
+@lru_cache(maxsize=8)
+def _profile_shares(path: str) -> tuple[float, ...]:
+    """Shares from a profile file, sorted from most to least popular."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    shares = data["shares"] if isinstance(data, dict) else data
+    values = sorted((float(v) for v in shares), reverse=True)
+    if not values or min(values) < 0 or sum(values) <= 0:
+        raise ValueError(f"routing profile {path} needs nonnegative shares")
+    return tuple(values)
+
+
+def profile_weights(path: str, num_experts: int) -> list[float]:
+    """The profile's shares by popularity rank, resampled to ``num_experts``."""
+    shares = _profile_shares(path)
+    if len(shares) == num_experts:
+        return list(shares)
+    n = len(shares)
+    return [shares[min(n - 1, rank * n // num_experts)] for rank in range(num_experts)]
 
 
 def routing_weights(routing, num_experts: int, top_k: int = 1) -> list[float]:
@@ -35,12 +62,17 @@ def routing_weights(routing, num_experts: int, top_k: int = 1) -> list[float]:
     if num_experts <= 0:
         return []
     distribution = routing.distribution if routing is not None else "uniform"
-    if distribution == "zipf":
+    if distribution in {"zipf", "empirical"}:
         order = list(range(num_experts))
         random.Random(routing.zipf_seed).shuffle(order)
+        by_rank = (
+            profile_weights(routing.profile, num_experts)
+            if distribution == "empirical"
+            else [1.0 / rank**routing.zipf_s for rank in range(1, num_experts + 1)]
+        )
         weights = [0.0] * num_experts
-        for rank, expert in enumerate(order, start=1):
-            weights[expert] = 1.0 / rank**routing.zipf_s
+        for rank, expert in enumerate(order):
+            weights[expert] = by_rank[rank]
     elif distribution in {"hot", "skew", "burst"}:
         hot = [e for e in (routing.hot_experts or [0]) if 0 <= e < num_experts] or [0]
         hot_set = set(hot)

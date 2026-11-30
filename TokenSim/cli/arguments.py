@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from TokenSim.cli.hbfplus_arguments import add_moe_arguments
 from TokenSim.config.parallel_config import EXPERT_PARALLEL_SCOPES
 from TokenSim.config.paths import default_data_root
 from TokenSim.latency import FALLBACK_POLICIES
@@ -232,19 +233,6 @@ def build_parser():
         default=None,
         help="Ranks per expert-parallel group; validated against the TP/DP layout and the scope.",
     )
-    # hbf-plus: "eplb" placement and its spare slots (TokenSim/hbfplus/moe.py)
-    parser.add_argument(
-        "--expert_placement_strategy",
-        choices=["linear", "round_robin", "eplb"],
-        default=None,
-        help="Expert-to-rank assignment: contiguous blocks, round-robin, or DeepSeek EPLB.",
-    )
-    parser.add_argument(
-        "--eplb_redundant_experts",
-        type=int,
-        default=None,
-        help="Spare expert slots per EP group for --expert_placement_strategy eplb.",
-    )
     parser.add_argument(
         "--all2all_backend",
         choices=[
@@ -256,19 +244,8 @@ def build_parser():
         default=None,
         help="Expert-parallel dispatch/combine implementation used for communication cost.",
     )
-    # hbf-plus: "zipf" routing and its exponent (TokenSim/moe/config.py)
-    parser.add_argument(
-        "--moe_routing_distribution",
-        choices=["uniform", "skew", "hot", "burst", "zipf"],
-        default=None,
-        help="Synthetic expert routing when requests carry no expert histograms.",
-    )
-    parser.add_argument(
-        "--moe_zipf_s",
-        type=float,
-        default=None,
-        help="Zipf exponent for --moe_routing_distribution zipf (0 is uniform).",
-    )
+    # hbf-plus: placement, routing and expert-count options
+    add_moe_arguments(parser)
     parser.add_argument(
         "--moe_hot_experts",
         type=str,

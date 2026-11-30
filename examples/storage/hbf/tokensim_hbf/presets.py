@@ -13,7 +13,9 @@ it (HBF Sucks? Eq. 2, the OCP spec's link grades, HBFSim's thermal model):
 the NAND array rate (``seq_*_bandwidth_bytes_per_s`` here), the package link
 (``link_bandwidth_bytes_per_s``) and the power budget (``power_budget_w``
 with the per-bit energies). The backend takes the minimum; a run's offload
-profile records which bound binds.
+profile records which bound binds. ``channels`` is a stack's OCP channel
+count (16 at speed grades 2 and 3, OCP v0.7.0 Tables 2 and 4), which the
+optional command-credit bound needs.
 """
 
 OCP_GRADE2_LINK = 1.536e12  # bytes/s per stack, OCP HBF v0.7.0 speed grade 2
@@ -31,7 +33,9 @@ PRESETS = {
     # Array rates: 256 planes x 4 KiB / 4 us = 262 GB/s read (HBFSim simulates
     # 261.6 GB/s), 256 x 4 KiB / 75 us = 14.0 GB/s program (HBFSim 14.0 GB/s).
     # Thermal: (85 C throttle - 45 C ambient) / 2.0 C/W = 20 W per stack;
-    # 2 W static, 8 pJ/bit read, 150 pJ/bit program. HBFSim fixes no P/E
+    # 2 W static, 8 pJ/bit read, 150 pJ/bit program. Every read adds a 250 ns
+    # ECC decode (hbf-ecc-decode-latency-ns) and a block erase takes 2 ms
+    # (hbf-erase-ns). HBFSim fixes no P/E
     # rating; 100K (SLC) is the value most HBF papers assume (char-hbf
     # arXiv 2609.39131, FLINT arXiv 2608.25062, and others).
     "hbfsim_mbzuai": {
@@ -52,6 +56,8 @@ PRESETS = {
         "planes": 256,
         "pages_per_block": 256,
         "erase_latency_us": 2000.0,
+        "channels": 16,
+        "ecc_decode_latency_us": 0.25,
         "source": "HBFSim (MBZUAI) 2hbm-6hbf, github.com/FlashLabAE/HBFSim@8ab183c, arXiv 2610.23503",
     },
     # The field's consensus stack: the same geometry with 64 planes per die so
@@ -77,6 +83,7 @@ PRESETS = {
         "planes": 1024,
         "pages_per_block": 256,
         "erase_latency_us": 2000.0,
+        "channels": 16,
         "source": "consensus of HBF papers: 1 TB/s per stack (H3, FLINT 2608.25062, SPLASH 2609.23816, char-hbf 2609.39131)",
     },
     # "Characterizing High Bandwidth Flash for LLM Serving", arXiv 2609.39131,
@@ -97,6 +104,7 @@ PRESETS = {
         "write_energy_pj_per_bit": 10.0,
         "idle_power_w": None,
         "power_budget_w": None,
+        "erase_latency_us": 2000.0,  # HBFSim tBERS; the source gives none
         "source": "char-hbf, arXiv 2609.39131 Table 1",
     },
     # "HBF Sucks?", arXiv 2608.11668, Table 3(c) and Section 4: the HBF-2/B200
@@ -118,6 +126,7 @@ PRESETS = {
         "write_energy_pj_per_bit": 33.2,
         "idle_power_w": 0.0,
         "power_budget_w": 53.72,
+        "erase_latency_us": 2000.0,  # HBFSim tBERS; the source gives none
         "source": "HBF Sucks?, arXiv 2608.11668 Table 3(c), Sections 4.4 and 8",
     },
     # A slow stack: HBF-Sim (ECNU, arXiv 2609.29246), an Accel-Sim extension.
@@ -140,6 +149,7 @@ PRESETS = {
         "idle_power_w": 2.0,
         "power_budget_w": 20.0,
         "erase_latency_us": 2000.0,
+        "channels": 16,  # OCP speed grade 2
         "source": "HBF-Sim (ECNU), arXiv 2609.29246 Table 2 and Section 5",
     },
     # A fast stack: Sandisk's HBF fact sheet as used by Choi et al. (IEEE CAL
@@ -164,6 +174,8 @@ PRESETS = {
         "write_energy_pj_per_bit": 150.0,
         "idle_power_w": 2.0,
         "power_budget_w": 104.4,
+        "erase_latency_us": 2000.0,  # HBFSim tBERS; the source gives none
+        "channels": 16,  # OCP speed grade 3
         "source": "Sandisk HBF fact sheet via Choi et al., IEEE CAL 2026 (doi 10.1109/LCA.2026.3742410)",
     },
     # KIOXIA CM7-V 3.2 TB (the SSD HBF Sucks? names): 14.0 / 6.75 GB/s

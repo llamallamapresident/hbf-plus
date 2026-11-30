@@ -5,12 +5,14 @@ from __future__ import annotations
 from typing import Any
 from TokenSim.config.config import CacheConfig, KVTransferConfig
 from TokenSim.llm.llm_request import Request
-from TokenSim.mooncake import PoolKey, Segment
+from TokenSim.mooncake import PoolKey
 from TokenSim.mooncake.service import get_mooncake_service
 from TokenSim.mooncake.config import parse_mooncake_config
 from TokenSim.mooncake.metrics import MooncakeStats
 from TokenSim.mooncake.transfer_engine import TransferEngineSimulator
 from TokenSim.errors import ConfigurationError
+from TokenSim.hbfplus.shared_stacks import store_config_with_weights
+from TokenSim.hbfplus.write_buffer import AsyncWriteBuffer
 from ..base import BaseKVConnector
 from ..metadata import (
     ConnectorTransferPlan,
@@ -19,9 +21,10 @@ from ..metadata import (
 )
 from .plans import BlockTransferPlans
 from .paths import TransferPaths
+from .saves import SavePath
 
 
-class BlockStore(TransferPaths, BlockTransferPlans, BaseKVConnector):
+class BlockStore(TransferPaths, BlockTransferPlans, SavePath, BaseKVConnector):
     """Uniform Mooncake block-store runtime and connector lifecycle."""
 
     name = "MooncakeStoreConnector"
@@ -43,7 +46,13 @@ class BlockStore(TransferPaths, BlockTransferPlans, BaseKVConnector):
             )
             self.model_name = cache_config.model
             self.rank_info = getattr(cache_config, "rank_info", None)
-        self.options = parse_mooncake_config(config.kv_connector_extra_config)
+        # hbf-plus: weights held in the tier's stacks take their capacity
+        # (TokenSim/hbfplus/shared_stacks.py).
+        self._store_config = store_config_with_weights(
+            config.kv_connector_extra_config,
+            getattr(cache_config, "hbf_offloaded_weights", None),
+        )
+        self.options = parse_mooncake_config(self._store_config)
         self.transfer_engine = TransferEngineSimulator(self.options)
         if self.options.replica_num != 1:
             raise ConfigurationError(
@@ -79,11 +88,18 @@ class BlockStore(TransferPaths, BlockTransferPlans, BaseKVConnector):
         self._gpu_to_pool: dict[Any, PoolKey] = {}
         self._gpu_hits: dict[Any, int] = {}
         self._pending_demotions: list[PoolKey] = []
+        # hbf-plus: memory that holds asynchronous writes until they complete.
+        self._write_buffer = (
+            AsyncWriteBuffer(self.options.async_write_buffer_bytes)
+            if self.options.save_async
+            else None
+        )
 
     def _bind_service(self, world_size, owner=None, contributor=None):
         self.service = get_mooncake_service(
             self.config,
             block_bytes=self.block_bytes,
+            extra_config=self._store_config,
             owner=owner,
             contributor=contributor,
             ranks=world_size,
@@ -295,111 +311,6 @@ class BlockStore(TransferPaths, BlockTransferPlans, BaseKVConnector):
             self.mooncake_stats.pending_async_jobs += len(self._metadata.loads)
             return 0.0
         return latency
-
-    def wait_for_save(self) -> float:
-        latency = 0.0
-        overlap = self.options.overlap_loads
-        for plan in self._own_plans(self._metadata.saves):
-            request = plan.extra.get("request")
-            if request is not None and request.cancel_requested:
-                continue
-            keys = self._pool_keys_from_plan(plan)
-            store_timing = self.service.store.put_with_timing(
-                keys,
-                blocks=plan.blocks,
-                now=self.simulation_time,
-                initial_delay=plan.latency if overlap else latency + plan.latency,
-                stats=self.mooncake_stats,
-                admission_policy=self.options.admission_policy,
-                channel=self.config.kv_rank,
-            )
-            link = plan.extra.get("link_s", 0.0)
-            total_latency = plan.latency + max(store_timing.accounting_latency, link)
-            blocking_latency = plan.latency + max(store_timing.blocking_latency, link)
-            if self.options.save_async:
-                # hbf-plus: the step does not wait for the write; the block
-                # still becomes readable only when the write completes.
-                self.mooncake_stats.save_seconds_off_critical_path += blocking_latency
-                blocking_latency = 0.0
-            before = latency
-            latency = (
-                max(latency, blocking_latency)
-                if overlap
-                else latency + blocking_latency
-            )
-            blocking_latency = latency - before  # this save's share of the step
-            self.stats.record_transfer(
-                blocks=plan.blocks,
-                bytes_=plan.bytes,
-                latency=total_latency,
-                kind="save",
-                blocking_latency=blocking_latency,
-            )
-            self.mooncake_stats.record_transfer(
-                bytes_=plan.bytes,
-                latency=total_latency,
-                kind="store_save",
-                blocking_latency=(
-                    0.0
-                    if plan.async_transfer and self.options.transfer_overlap
-                    else blocking_latency
-                ),
-            )
-            self.mooncake_stats.record_pool_keys(plan.keys)
-        if overlap:
-            latency = max(latency, self._write_demotions(0.0))
-        else:
-            latency += self._write_demotions(latency)
-        if self.options.load_async and self.options.transfer_overlap:
-            self.mooncake_stats.pending_async_jobs += len(self._metadata.saves)
-            return 0.0
-        return latency
-
-    def _write_demotions(self, start_delay: float) -> float:
-        """Write this step's GPU-evicted blocks as one batched transfer."""
-        if not self._pending_demotions:
-            return 0.0
-        store = self.service.store
-        keys = [
-            self._pending_demotions[i]
-            for i in store.missing_indices(self._pending_demotions)
-        ]
-        self._pending_demotions = []
-        if not keys:
-            return 0.0
-        transfer = self.transfer_engine.create_transfer(
-            source_segment=Segment(name=f"worker-{self.config.kv_rank}", tier="vram"),
-            target_segment=Segment(name="store-memory", tier="dram"),
-            blocks=len(keys),
-            bytes_=len(keys) * self.block_bytes,
-            kind="store",
-            topology="cross_node",
-        )
-        copy = self._transfer_latency(transfer, offload=self.options.enable_offload)
-        timing = store.put_with_timing(
-            keys,
-            blocks=len(keys),
-            now=self.simulation_time,
-            initial_delay=start_delay + copy,
-            stats=self.mooncake_stats,
-            channel=self.config.kv_rank,
-        )
-        self.mooncake_stats.write_back_written_blocks += len(keys)
-        # On the "local" path the host link's byte time overlaps the media
-        # time, as in start_load_kv and wait_for_save.
-        link = self._link_seconds(transfer, offload=self.options.enable_offload)
-        blocking = copy + max(timing.blocking_latency, link)
-        self.stats.record_transfer(
-            blocks=len(keys),
-            bytes_=len(keys) * self.block_bytes,
-            latency=copy + timing.accounting_latency,
-            kind="save",
-            blocking_latency=0.0 if self.options.save_async else blocking,
-        )
-        if self.options.save_async:
-            self.mooncake_stats.save_seconds_off_critical_path += blocking
-            return 0.0
-        return blocking
 
     def request_finished(
         self,

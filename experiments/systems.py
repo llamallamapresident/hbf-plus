@@ -37,12 +37,18 @@ HBM_DEVICE = {8: "b200_sxm_8hbm", 4: "b200_sxm_4hbm", 2: "b200_sxm_2hbm"}
 #   path     HBF over its package link, SSDs over the node's PCIe (not the
 #            cross-node store path TokenSim and HBF Sucks? use for both)
 #   overlap  a step's loads issue together; 32 outstanding I/Os per medium
-#   rw       HBF reads wait out the page program in service (no suspend);
+#   rw       HBF pages stripe over planes and a read waits for every program
+#            and erase booked on its planes (HBFSim, no program suspend);
 #            SSD reads use their own lane (program suspend, DRAM buffer)
-#   gc       HBF space is reclaimed by erase unit, dropping live blocks
+#   gc       HBF space is reclaimed one erase block per plane with HBFSim's
+#            2-block-per-plane reserve, dropping live blocks
 #   gc-copy  the same, copying live blocks instead (measured WAF)
+#   erase    each HBF block is erased (2 ms) on its plane before its first
+#            program, as HBFSim's page-zero auto-erase
 #   reclaim  HBF read-disturb rewrites every 1e6 page reads of a block
-DEVICE_MODEL = frozenset({"path", "overlap", "rw", "gc", "reclaim"})
+#   credits  HBF commands in flight capped at 1,024 per channel (OCP MOCS,
+#            HBF-EventLab), one 4 KiB page each
+DEVICE_MODEL = frozenset({"path", "overlap", "rw", "gc", "erase", "reclaim", "credits"})
 NO_DEVICE_MODEL = frozenset()
 
 
@@ -83,7 +89,30 @@ def _name(hbm: int, tier: str, devices: float) -> str:
     return f"{hbm}H"
 
 
+def _planes_for(preset: str, overrides: dict) -> dict:
+    """Keep a sensitivity override to one knob.
+
+    A preset's planes sustain its program rate (rate = planes x page / tPROG).
+    A faster array, or slower programs at the same rate, needs more planes, or
+    the plane model would cap the program rate below the override.
+    """
+    from tokensim_hbf.presets import PRESETS
+
+    base = PRESETS.get(preset, {})
+    if not base.get("planes") or "planes" in overrides:
+        return overrides
+    rate = overrides.get(
+        "seq_write_bandwidth_bytes_per_s", base["seq_write_bandwidth_bytes_per_s"]
+    )
+    tprog = overrides.get("write_latency_us", base["write_latency_us"]) * 1e-6
+    needed = rate * tprog / (base.get("page_bytes") or 4096)
+    if needed > 1.01 * base["planes"]:
+        return {**overrides, "planes": int(-(-needed // 1))}
+    return overrides
+
+
 def hbf(hbm: int, stacks_per_gpu: float, preset="hbfsim_mbzuai", **overrides) -> System:
+    overrides = _planes_for(preset, overrides)
     return System(
         name=_name(hbm, "hbf", stacks_per_gpu),
         hbm_stacks=hbm,
@@ -184,12 +213,24 @@ def device_options(system: System) -> dict:
         options["overlap_loads"] = True
         options["media_queue_depth"] = 32
     if "rw" in on:
-        options["media_rw"] = "read_priority" if flash else "split"
+        options["media_rw"] = "plane" if flash else "split"
     if flash and ("gc" in on or "gc-copy" in on):
         options["gc_mode"] = "copy" if "gc-copy" in on else "drop"
+        options["gc_unit"] = "block"
+        options["gc_reserve_blocks"] = 2  # hbf-gc-reserved-free-blocks-per-plane
+    if flash and "erase" in on:
+        options["media_erase"] = True
     if flash and "reclaim" in on:
         options["read_reclaim_threshold"] = 1e6
     return options
+
+
+def device_tier_options(system: System) -> dict:
+    """Flash-device options for the system's device-model pieces."""
+    if system.tier == "hbf" and "credits" in system.device:
+        # MOCS 1,024 per channel: HBF-EventLab, arXiv 2611.19861, Section 4.2.
+        return {"command_credits": 1024}
+    return {}
 
 
 def kv_transfer_config(system: System, policy: dict) -> dict:
@@ -210,6 +251,7 @@ def kv_transfer_config(system: System, policy: dict) -> dict:
     if system.tier != "none":
         options = {"preset": system.preset, "stacks": system.rank_devices}
         options.update(copy.deepcopy(system.tier_overrides))
+        options.update(device_tier_options(system))
         extra["media_queue"] = "shared" if system.queue else "none"
         extra["batch_io"] = system.batch_io
         extra.update(device_options(system))
@@ -219,6 +261,13 @@ def kv_transfer_config(system: System, policy: dict) -> dict:
             "config": options,
         }
     extra.update(policy)
+    # hbf-plus: an asynchronous write holds its bytes until the media write
+    # completes, in the store client's staging buffer (local_buffer_size, 1
+    # GiB per rank as in Mooncake's defaults). TokenSim/hbfplus/write_buffer.py.
+    if extra.get("save_async"):
+        extra.setdefault(
+            "async_write_buffer_bytes", int(extra["local_buffer_size_gb"] * (1 << 30))
+        )
     return {
         "kv_connector": "MooncakeStoreConnector",
         "kv_connector_extra_config": extra,
@@ -235,7 +284,13 @@ def cluster_config(
         "network": "netw1",
     }
     if hbf_weights:
-        group["hbf_weights"] = hbf_weights
+        # hbf-plus: weights read at the derated rate, as HBM's, and share the
+        # KV tier's stacks (TokenSim/hbfplus/shared_stacks.py).
+        group["hbf_weights"] = {
+            "derate": True,
+            "share_stacks": system.tier == "hbf",
+            **hbf_weights,
+        }
     parallel = {
         "tensor_parallel_size": GPUS,
         "pipeline_parallel_size": 1,
@@ -257,7 +312,12 @@ def hbf_read_bandwidth_per_gpu(system: System) -> float:
     from tokensim_hbf.backend import HBFBackend
 
     config = HBFBackend(
-        {"preset": system.preset, "stacks": system.devices, **system.tier_overrides}
+        {
+            "preset": system.preset,
+            "stacks": system.devices,
+            **system.tier_overrides,
+            **device_tier_options(system),
+        }
     ).config
     return config.seq_read_bandwidth_bytes_per_s
 

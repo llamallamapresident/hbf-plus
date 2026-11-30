@@ -12,8 +12,17 @@ class BackendSpec:
     backend: str
     config: dict[str, Any] = field(default_factory=dict)
     name: str = "offload"
+    # hbf-plus: bytes of the device held by other data (model weights in HBF,
+    # TokenSim/hbfplus/shared_stacks.py), removed from the tier's capacity.
+    reserved_bytes: int = 0
 
     def __post_init__(self):
+        if (
+            isinstance(self.reserved_bytes, bool)
+            or not isinstance(self.reserved_bytes, int)
+            or self.reserved_bytes < 0
+        ):
+            raise ConfigurationError("offload.reserved_bytes must be an integer >= 0")
         if not isinstance(self.backend, str) or not self.backend.strip():
             raise ConfigurationError("offload.backend must be a nonempty string")
         if (

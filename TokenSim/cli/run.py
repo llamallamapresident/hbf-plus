@@ -47,6 +47,9 @@ def main(args, preloaded_agentx_traces=None):
         ("distribution", "moe_routing_distribution"),
         ("hot_expert_fraction", "moe_hot_expert_fraction"),
         ("zipf_s", "moe_zipf_s"),  # hbf-plus: Zipf routing
+        ("profile", "moe_routing_profile"),  # hbf-plus: empirical routing
+        ("zipf_seed", "moe_routing_seed"),  # hbf-plus: expert order
+        ("expert_count", "moe_expert_count"),  # hbf-plus: expert-count model
     ):
         value = getattr(args, argument)
         if value is not None:

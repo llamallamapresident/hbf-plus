@@ -7,15 +7,18 @@
 
 Each cell writes experiments/results/<experiment>/<cell>/ with cluster.json,
 kv_transfer.json, cell.json (the cell's settings), cmd.txt (the TokenSim
-command), log.txt, status.json and result.json (TokenSim's result). A cell is
-finished when result.json exists. cell.json records the code revision under
-``code_version``: the git commit and whether files outside the results differ
-from it (``dirty``), or, in a checkout without .git, the CODE_VERSION file that
-experiments/aws/launch.py writes into its code package.
+command), log.txt, status.json and result.json (TokenSim's result), plus
+missing_shapes.json when an operator-table backend met shapes its tables lack.
+A cell is finished when result.json exists. cell.json records the code
+revision under ``code_version``: the git commit and whether files outside the
+results differ from it (``dirty``), or, in a checkout without .git, the
+CODE_VERSION file that experiments/aws/launch.py writes into its code package.
 
 Every cell uses the same latency model (TokenSim's analytical rooflines, the
 only backend that sees a change of HBM bandwidth), the same scheduler limits
-and open-loop arrivals at the trace's own timestamps, scaled by the load.
+and open-loop arrivals at the trace's own timestamps, scaled by the load. The
+robustness cells of matrix_robust.py override the latency model or the
+workload through their extra arguments, which come after COMMON_ARGS.
 """
 
 from __future__ import annotations
@@ -164,9 +167,14 @@ def run_cell(cell: dict) -> tuple[str, str, float]:
             args, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, env=env
         )
     wall = time.time() - start
+    # Open-loop runs write result_<qps>.json, AgentX replays agentx_c<n>.json.
     results = glob.glob(str(out / "res" / "result_*.json"))
+    results += glob.glob(str(out / "res" / "agentx_c*.json"))
     if code == 0 and results:
         shutil.move(results[0], out / "result.json")
+        # Shapes an operator-table backend could not answer from measurements.
+        for missing in glob.glob(str(out / "res" / "missing_shapes_*.json")):
+            shutil.move(missing, out / "missing_shapes.json")
         shutil.rmtree(out / "res", ignore_errors=True)
         status = "ok"
     else:

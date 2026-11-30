@@ -27,8 +27,9 @@ SUPPORTED_WRITE_POLICIES = {"write_through", "write_back"}
 SUPPORTED_MEDIA_QUEUES = {"none", "shared", "per_rank"}
 SUPPORTED_SAVE_POLICIES = {"mooncake", "every_step", "once"}
 SUPPORTED_OFFLOAD_PATHS = {"store", "local", "package"}
-SUPPORTED_MEDIA_RW = {"split", "shared", "read_priority"}
+SUPPORTED_MEDIA_RW = {"split", "shared", "read_priority", "plane"}
 SUPPORTED_GC_MODES = {"none", "drop", "copy"}
+SUPPORTED_GC_UNITS = {"stripe", "block"}
 
 _GB = 1 << 30
 
@@ -91,6 +92,9 @@ class MooncakeConfig:
     write_policy: str = "write_through"
     write_back_min_hits: int = 0
     save_async: bool = False
+    # Bytes of asynchronous writes a rank keeps in flight before a step waits
+    # (TokenSim/hbfplus/write_buffer.py). None never waits.
+    async_write_buffer_bytes: int | None = None
     # hbf-plus device fidelity (docs/hbf-plus.md, "Device model"). Defaults
     # keep TokenSim's timing.
     # Where the offload tier sits: "store" prices every transfer as a
@@ -111,6 +115,14 @@ class MooncakeConfig:
     # "drop" the reclaimed segment's live blocks, or "copy" them (measured WAF).
     gc_mode: str = "none"
     gc_reserve: float = 0.05
+    # Flash timing after HBFSim (docs/hbf-plus.md, "Device model"): the
+    # erase unit ("stripe": one block on every plane, or "block": one block
+    # on each plane of a key-wide group), a reserve in erase blocks per plane
+    # that replaces gc_reserve, and a block erase before each block's first
+    # program. media_rw="plane" makes reads wait for their planes.
+    gc_unit: str = "stripe"
+    gc_reserve_blocks: int | None = None
+    media_erase: bool = False
     # Read-disturb reclaim: page reads per block before a rewrite (None: off).
     read_reclaim_threshold: float | None = None
 
@@ -194,6 +206,14 @@ class MooncakeConfig:
             _finite_number(self.write_budget_dwpd, "write_budget_dwpd", positive=True)
         if not isinstance(self.save_async, bool):
             raise ConfigurationError("save_async must be a boolean")
+        if self.async_write_buffer_bytes is not None:
+            value = self.async_write_buffer_bytes
+            if isinstance(value, bool) or not isinstance(value, Integral) or value < 0:
+                raise ConfigurationError(
+                    "async_write_buffer_bytes must be a nonnegative integer"
+                )
+            if not self.save_async:
+                raise ConfigurationError("async_write_buffer_bytes requires save_async")
         _choice(self.offload_path, SUPPORTED_OFFLOAD_PATHS, "offload_path")
         _choice(self.media_rw, SUPPORTED_MEDIA_RW, "media_rw")
         _choice(self.gc_mode, SUPPORTED_GC_MODES, "gc_mode")
@@ -208,6 +228,7 @@ class MooncakeConfig:
             raise ConfigurationError("media_queue_depth must be a positive integer")
         if not 0.0 <= float(self.gc_reserve) < 0.5:
             raise ConfigurationError("gc_reserve must lie in [0, 0.5)")
+        _validate_flash_timing(self)
         if self.read_reclaim_threshold is not None:
             _finite_number(
                 self.read_reclaim_threshold, "read_reclaim_threshold", positive=True
@@ -372,3 +393,18 @@ def _finite_number(value, name, *, positive=False):
         raise ConfigurationError(
             f"{name} must be finite and {'positive' if positive else 'nonnegative'}"
         )
+
+
+def _validate_flash_timing(config) -> None:
+    """hbf-plus flash timing options (gc_unit, gc_reserve_blocks, media_erase)."""
+    _choice(config.gc_unit, SUPPORTED_GC_UNITS, "gc_unit")
+    blocks = config.gc_reserve_blocks
+    if blocks is not None and (
+        isinstance(blocks, bool) or not isinstance(blocks, Integral) or blocks < 1
+    ):
+        raise ConfigurationError("gc_reserve_blocks must be a positive integer")
+    if not isinstance(config.media_erase, bool):
+        raise ConfigurationError("media_erase must be a boolean")
+    planes = config.media_rw == "plane" or config.media_erase
+    if planes and config.media_channels > 1:
+        raise ConfigurationError("media_rw=plane and media_erase need media_channels=1")

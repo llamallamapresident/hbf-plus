@@ -10,8 +10,9 @@ read ``matrix.EXTERNAL``.
 
 Modules by experiment: ``paper`` (E1, E1C, E1M), ``package`` (E2, E2B,
 WINDOWS), ``policies`` (E3, E4), ``device`` (E5, ABL, BLOCK), ``moe`` (E6,
-E6B), ``traces`` (CALX, X1, X2), ``token_cost`` (cost per token, priced by
-``cost``) and ``report_numbers`` (numbers.tex).
+E6B), ``traces`` (CALX, X1, X2), ``robust`` (AGX, MEAS, MEASA),
+``token_cost`` (cost per token and its price sensitivity, priced by ``cost``)
+and ``report_numbers`` (numbers.tex).
 """
 
 from __future__ import annotations
@@ -23,11 +24,17 @@ from pathlib import Path
 from . import common
 from .device import fig_sensitivity, table_ablation, table_block, table_presets
 from .moe import fig_moe
-from .package import fig_capacity, fig_load_curves, fig_windows
+from .package import (
+    fig_capacity,
+    fig_load_curves,
+    fig_windows,
+    table_capacity_policies,
+)
 from .paper import fig_paper, media_sweep, table_paper_fix
 from .policies import fig_endurance, fig_eviction, fig_policies, table_traffic
 from .report_numbers import write_numbers
-from .token_cost import fig_cost
+from .robust import robust_numbers, table_closed_loop, table_measured
+from .token_cost import fig_cost, table_cost_sensitivity
 from .traces import fig_traces, table_trace_policies, trace_stats_table
 
 
@@ -46,6 +53,7 @@ def main(figs: Path | str | None = None, tables: Path | str | None = None) -> No
     media_sweep(rows)
     fixes = table_paper_fix(rows) or []
     caps = fig_capacity(rows)
+    async_caps = table_capacity_policies(rows, caps)
     fig_load_curves(rows)
     fig_policies(rows)
     table_traffic(rows)
@@ -54,12 +62,15 @@ def main(figs: Path | str | None = None, tables: Path | str | None = None) -> No
     fig_sensitivity(rows)
     fig_moe(rows)
     fig_windows(rows)
-    costs = fig_cost(rows, caps)
+    costs = fig_cost(rows, caps, async_caps)
+    if costs:
+        costs["sensitivity"] = table_cost_sensitivity(caps, async_caps)
     table_ablation(rows)
     table_block(rows)
     fig_traces(rows)
     table_trace_policies(rows)
     table_presets(rows)
     trace_stats_table()
-    print(write_numbers(rows, caps, costs, fixes))
+    robust = robust_numbers(table_closed_loop(rows), table_measured(rows))
+    print(write_numbers(rows, caps, costs, fixes, async_caps, robust))
     print("figures ->", common.FIGS, "tables ->", common.TABLES)

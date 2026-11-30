@@ -94,6 +94,35 @@ def fig_capacity(rows):
     return caps
 
 
+def table_capacity_policies(rows, caps):
+    """E3C against E2/E2B: SLO capacity under drop-in and asynchronous saves.
+
+    Each column is relative to 8H+SSD4 under the same policy, so it shows
+    what the medium and the package are worth once writes no longer block.
+    Returns the asynchronous capacities (the ``caps`` format).
+    """
+    async_caps = capacity_table(rows, "E3C", SYSTEMS_ALL, policy="async")
+    if not async_caps:
+        return {}
+    out = []
+    for system in SYSTEMS_ALL:
+        if system == "8H+SSD4" or not capacity_ratios(async_caps, system):
+            continue
+        out.append(
+            [
+                system,
+                f"{geo_ratio(caps, system):.2f}",
+                f"{geo_ratio(async_caps, system):.2f}",
+            ]
+        )
+    write_table(
+        "t_capacity_policies",
+        ["System", "Drop-in", "Asynchronous writes"],
+        out,
+    )
+    return async_caps
+
+
 def fig_load_curves(rows):
     cells = select(rows, experiment="E2")
     if not cells:

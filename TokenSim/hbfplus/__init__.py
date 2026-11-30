@@ -9,6 +9,9 @@ docs/hbf-plus.md documents every option. Modules in this package:
 * ``deepseek_eplb``: DeepSeek's Expert Parallelism Load Balancer, vendored
   verbatim (MIT).
 * ``weights``: model weights held in HBF instead of HBM.
+* ``shared_stacks``: weights that share the KV tier's HBF stacks (capacity and
+  read lane).
+* ``write_buffer``: the bounded memory of asynchronous KV writes in flight.
 
 Hooks in existing TokenSim files carry an ``hbf-plus`` comment
 (``git grep -n hbf-plus``):
@@ -17,12 +20,13 @@ Hooks in existing TokenSim files carry an ``hbf-plus`` comment
   media queue, batched I/O, erase-unit and read reclaim), ``mooncake/store.py``
   (host-tier order, refused writes), ``mooncake/metrics.py`` and
   ``storage/metrics.py`` (counters).
-* Write path: ``kv_transfer/connectors/block_store/core.py`` and ``plans.py``
-  (write-back, asynchronous saves, access path, overlapped loads), with the
-  GPU-eviction callback in ``block/kv_cache_manager.py`` and
-  ``llm/llm_scheduler.py``.
+* Write path: ``kv_transfer/connectors/block_store/core.py``, ``plans.py`` and
+  ``saves.py`` (write-back, asynchronous saves and their write buffer, access
+  path, overlapped loads), with the GPU-eviction callback in
+  ``block/kv_cache_manager.py`` and ``llm/llm_scheduler.py``.
 * Weights in HBF: ``config/cache_config.py``, ``config/cluster_config.py`` and
-  ``llm/engine/worker.py``.
+  ``llm/engine/worker.py``, and ``storage/config.py`` and ``storage/factory.py``
+  (``offload.reserved_bytes``, the tier capacity the weights take).
 * MoE: ``config/parallel_config.py``, ``moe/config.py``, ``moe/placement.py``,
   ``moe/routing.py`` and ``latency/operator_table/composition.py`` (Zipf
   routing, EPLB replicas), and ``operator_data/workload.py`` (the

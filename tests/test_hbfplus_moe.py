@@ -54,13 +54,66 @@ class ActiveExpertsTest(unittest.TestCase):
 
     def test_moe_work_uses_override(self):
         args = (16, 4096, 1536, 8, 128, 1, 8, "bf16")
-        base = moe_work(*args)
-        lighter = moe_work(*args, active_experts=5.0)
+        base = moe_work(*args, expert_count="expected")
+        lighter = moe_work(*args, active_experts=5.0, expert_count="expected")
         self.assertAlmostEqual(
             lighter.weight_bytes / base.weight_bytes,
             5.0 / base.details["active_local_experts"],
         )
         self.assertEqual(lighter.flops, base.flops)
+
+
+class ExpertCountTest(unittest.TestCase):
+    ARGS = (16, 4096, 1536, 8, 128, 1, 8, "bf16")
+
+    def test_default_is_upstream_pairs(self):
+        # 16 tokens x top-8 / EP8 = 16 pairs per rank, so upstream reads all 16.
+        work = moe_work(*self.ARGS)
+        self.assertEqual(work.details["active_local_experts"], 16.0)
+        self.assertEqual(
+            moe_work(*self.ARGS, active_experts=5.0).weight_bytes, work.weight_bytes
+        )
+
+    def test_expected_counts_distinct_experts(self):
+        work = moe_work(*self.ARGS, expert_count="expected")
+        expected = 16 * (1 - (1 - 8 / 128) ** 16)
+        self.assertAlmostEqual(work.details["active_local_experts"], expected)
+
+    def test_config_validation(self):
+        from TokenSim.errors import ConfigurationError
+        from TokenSim.moe.config import RoutingConfig
+
+        self.assertEqual(RoutingConfig().expert_count, "pairs")
+        with self.assertRaises(ConfigurationError):
+            RoutingConfig(expert_count="all")
+        with self.assertRaises(ConfigurationError):
+            RoutingConfig(distribution="empirical")
+
+
+class EmpiricalProfileTest(unittest.TestCase):
+    PATH = "data/moe_routing/qwen3_30b_a3b_swe_rebench.json"
+
+    def test_profile_matches_measured_head_and_tail(self):
+        routing = SimpleNamespace(
+            distribution="empirical", profile=self.PATH, zipf_seed=308, zipf_s=1.0
+        )
+        shares = routing_weights(routing, 128, top_k=8)
+        self.assertAlmostEqual(sum(shares), 1.0, places=9)
+        self.assertAlmostEqual(max(shares), 0.0428, places=3)
+        copies = {e: 1 for e in range(128)}
+        touched = [
+            active_experts(shares, 8, copies, list(range(16 * r, 16 * r + 16)), 16)
+            for r in range(8)
+        ]
+        self.assertAlmostEqual(sum(touched) / 8, 8.15, places=1)
+        loads = [sum(shares[16 * r : 16 * r + 16]) for r in range(8)]
+        self.assertAlmostEqual(max(loads) * 8, 1.34, places=2)
+
+    def test_resampled_to_other_expert_counts(self):
+        from TokenSim.hbfplus.moe import profile_weights
+
+        self.assertEqual(len(profile_weights(self.PATH, 64)), 64)
+        self.assertEqual(len(profile_weights(self.PATH, 256)), 256)
 
 
 if __name__ == "__main__":

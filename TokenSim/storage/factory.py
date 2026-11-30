@@ -11,6 +11,32 @@ from .config import BackendSpec
 from .interfaces import StorageBackend
 
 
+class ReservedCapacity:
+    """A backend whose first ``reserved_bytes`` hold other data (hbf-plus).
+
+    The tier stores KV in the rest. Timing and the device description are
+    the wrapped backend's, and the description adds ``reserved_bytes``.
+    """
+
+    def __init__(self, backend: StorageBackend, reserved_bytes: int):
+        if reserved_bytes >= backend.capacity_bytes:
+            raise ConfigurationError(
+                "offload.reserved_bytes must be smaller than the device capacity"
+            )
+        self.backend = backend
+        self.reserved_bytes = int(reserved_bytes)
+
+    @property
+    def capacity_bytes(self) -> int:
+        return self.backend.capacity_bytes - self.reserved_bytes
+
+    def estimate_io(self, request):
+        return self.backend.estimate_io(request)
+
+    def describe(self):
+        return {**self.backend.describe(), "reserved_bytes": self.reserved_bytes}
+
+
 class StorageBackendFactory:
     _registry: dict[str, Callable[..., StorageBackend]] = {}
 
@@ -44,6 +70,8 @@ class StorageBackendFactory:
                     "storage backend describe must return an object"
                 )
             json.dumps(description, allow_nan=False, sort_keys=True)
+            if spec.reserved_bytes:
+                backend = ReservedCapacity(backend, spec.reserved_bytes)
         except (
             TypeError,
             ValueError,

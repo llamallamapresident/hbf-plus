@@ -100,6 +100,7 @@ README_FIGURES = {"f2_capacity", "f4_policies"}  # also written as PNG
 REPORT_TABLES = {
     "t_paper_fix_wide",
     "t_media_wide",
+    "t_capacity_policies",
     "t_endurance_compact",
     "t_moe",
     "t_cost",

@@ -16,15 +16,19 @@
         "offload_path": "package",
         "overlap_loads": true,
         "media_queue_depth": 32,
-        "media_rw": "read_priority",
+        "media_rw": "plane",
         "gc_mode": "drop",
+        "gc_unit": "block",
+        "gc_reserve_blocks": 2,
+        "media_erase": true,
         "read_reclaim_threshold": 1000000.0,
         "offload": {
             "backend": "tokensim_hbf:HBFBackend",
             "name": "hbf",
             "config": {
                 "preset": "hbfsim_mbzuai",
-                "stacks": 4
+                "stacks": 4,
+                "command_credits": 1024
             }
         }
     }

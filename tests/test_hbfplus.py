@@ -371,7 +371,7 @@ class BandwidthAndUnitsTest(unittest.TestCase):
 
         # 16 tokens, top-8 of 128 experts, EP8: 16 local experts, each touched
         # with probability 1 - (15/16)^16 = 0.644, so about 10.3 are read.
-        work = moe_work(16, 4096, 1536, 8, 128, 1, 8, "bf16")
+        work = moe_work(16, 4096, 1536, 8, 128, 1, 8, "bf16", expert_count="expected")
         self.assertAlmostEqual(
             work.details["active_local_experts"], 16 * (1 - (15 / 16) ** 16)
         )
