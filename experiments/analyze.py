@@ -836,6 +836,18 @@ def fig_sensitivity(rows):
 # ----------------------------------------------------------------------------
 # E6: MoE weights in HBF and EPLB
 # ----------------------------------------------------------------------------
+def reclaim_life(cells):
+    """Shortest weights read-reclaim life over a MoE arm's loads within the SLO."""
+    lives = [
+        weights_reclaim_life(r)
+        for r in cells
+        if num(r["slo_pct"]) >= SLO_SHARE
+        and num(r.get("hbf_weight_bytes_per_gpu") or 0) > 0
+    ]
+    lives = [v for v in lives if not math.isnan(v)]
+    return f"{min(lives):.1f}" if lives else "n/a"
+
+
 def fig_moe(rows):
     """Qwen3-235B-A22B SLO share against load, by package and weight placement."""
     cells = select(rows, experiment=lambda e: e in ("E6", "E6B"), model="qwen3-235b")

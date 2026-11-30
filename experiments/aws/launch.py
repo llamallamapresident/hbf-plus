@@ -48,9 +48,11 @@ EXCLUDE = (
 def aws(*args, capture=False):
     command = ["aws", *args]
     if capture:
-        return subprocess.run(
-            command, check=True, capture_output=True, text=True
-        ).stdout
+        done = subprocess.run(command, capture_output=True, text=True)
+        if done.returncode:
+            print(done.stderr.strip())
+            done.check_returncode()
+        return done.stdout
     subprocess.run(command, check=True)
 
 
@@ -110,9 +112,10 @@ shutdown -h now
 
 
 def up(args):
-    code = package()
-    aws("s3", "cp", str(code), f"{PREFIX}/code.tar.gz")
-    for index in range(args.machines):
+    if not args.indices:
+        code = package()
+        aws("s3", "cp", str(code), f"{PREFIX}/code.tar.gz")
+    for index in args.indices or range(args.machines):
         script = USER_DATA.format(
             cap_min=args.cap_min,
             prefix=PREFIX,
@@ -260,6 +263,12 @@ def main():
     p.add_argument("--workers", type=int, default=60)
     p.add_argument("--cap-min", type=int, default=240)
     p.add_argument("--tag", default="", help="names this launch's logs and DONE markers")
+    p.add_argument(
+        "--indices",
+        type=int,
+        nargs="*",
+        help="relaunch only these shards of an earlier launch (reuses its code)",
+    )
     p.set_defaults(func=up)
     sub.add_parser("status").set_defaults(func=status)
     sub.add_parser("pull").set_defaults(func=pull)
