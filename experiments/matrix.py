@@ -190,6 +190,20 @@ def E3():
     ]
 
 
+def E3C():
+    """SLO capacity under asynchronous saves: the E2 and E2B comparison with async."""
+    systems = list(DEFAULT.values()) + [STRONG_SSD["8H+SSD16"]]
+    full_hbm = {"8H+SSD4", "8H+4F", "8H+SSD16"}  # coder capacity above 0.8x
+    return [
+        cell("E3C", system, "async", trace=trace, load=load)
+        for system in systems
+        for trace in TRACES
+        for load in LOADS[trace]
+        + ((0.9, 1.0, 1.2) if trace == "coder" and system.name in full_hbm else ())
+        if not (trace == "thinking" and load > 1.0)  # every system saturates by 1x
+    ]
+
+
 def E4():
     """Flash eviction and admission when KV gets only part of the flash."""
     cells = []
@@ -459,6 +473,7 @@ EXPERIMENTS = {
         E2,
         E2B,
         E3,
+        E3C,
         E4,
         E5,
         E6,
