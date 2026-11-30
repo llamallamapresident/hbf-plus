@@ -13,23 +13,27 @@ System names count memory stacks per GPU, starting with high-bandwidth memory (H
 A load is sustained when 95% of requests meet the service-level objective (SLO), and SLO capacity is the largest sustained load.
 
 - Within the SLO, the paper's own HBF-2 system, which trades half of the HBM for HBF, has 1.16 times the mean latency of its SSD baseline on traceA.
-  The paper reports about twice SSD12's latency even at its lowest loads, and our runs reach ratios near its 2.4 only past saturation.
-  The paper ran an earlier TokenSim snapshot with a different latency model, and the cause of the gap is not isolated.
+  The paper reports about twice SSD12's latency even at its lowest loads.
+  Its TokenSim snapshot gives 1.93 times on the same input because its whole-model roofline charges no fixed per-step cost.
+  Adding our fork's 7.8 ms of all-reduces and launches per step lowers the snapshot to 1.18 times, and removing it from our fork raises ours to 1.95 times.
 - The loss comes from the HBM that HBF displaces.
   Halving HBM with the same SSDs costs 15% of SLO capacity.
   Under the paper's blocking writes, HBF added beside full HBM (`8H+4F`) gains 13%, more than the 10% that 16 SSDs gain, because it absorbs the writes faster.
-  With asynchronous saves, `8H+4F` and `8H+SSD4` match within 1.5% in latency, so HBF's lasting edge there is endurance.
+  With asynchronous writes, bounded by a 1 GiB buffer per GPU, `8H+4F` and `8H+SSD4` sustain the same load.
+- When agent sessions are replayed in closed loop, their KV outgrows the GPU cache and flash serves many reads.
+  There `8H+4F` sustains 1.11 times the sessions of `8H+SSD4` with blocking writes and 1.08 times with asynchronous writes.
 - Once flash input/output (I/O) is batched, media speed and the device model move latency by a few percent at most.
+  Measured vLLM kernel latencies halve the full-HBM systems' capacity but keep their order.
 - Second-hit admission and write-back with reuse cut flash writes by 56 to 98%.
-  Single-level-cell (SLC) HBF then outlasts the SSD pool by an order of magnitude, while triple-level-cell (TLC) HBF lasts about a year.
-- On Mooncake's public traces, long prompts written through to SSDs block the step, and `4H+4F` sustains 27% more load than `8H+SSD4` on the conversation trace.
-  On agent traces the GPU cache serves nearly all prefix reuse, so flash serves almost no reads and only its write speed matters.
+  Single-level-cell (SLC) HBF then outlasts the SSD pool by an order of magnitude, while triple-level-cell (TLC) HBF lasts about a year on the median trace with every block written.
+- On Mooncake's public traces, long prompts written through to SSDs block the step, and `4H+4F` sustains 25% more load than `8H+SSD4` on the conversation trace.
+- Moving MoE experts to HBF pays off only with stacks as fast as HBM. With HBFSim stacks, moving all experts costs 42% of capacity.
 
 ![SLO capacity of each package relative to 8H+SSD4 on the four Bailian traces, drop-in policy](experiments/figures/f2_capacity.png)
 
 ![Flash writes of each write policy on 4H+4F relative to drop-in, at the low load](experiments/figures/f4_policies.png)
 
-`python experiments/analyze.py` regenerates both figures and every number above from `experiments/results/summary.csv`.
+`python experiments/analyze.py` regenerates both figures and the numbers above from `experiments/results/summary.csv`, except the snapshot comparison in the first item, which comes from separate runs of the paper's TokenSim snapshot (`0b8d751`).
 [experiments/README.md](experiments/README.md#figures-and-tables) lists the experiment behind each figure and table.
 
 ## Repository map

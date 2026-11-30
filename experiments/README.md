@@ -177,6 +177,7 @@ The two figures that the top-level README shows also get a PNG copy, and the tab
 | `f2_capacity`, `t_capacity` | E2, E2B | SLO capacity of each package relative to `8H+SSD4` |
 | `f3_ttft_load` | E2 | Time to first token against load |
 | `f8_windows`, `t_windows` | WINDOWS | The package comparison on five 20-minute traceA windows |
+| `t_capacity_policies` | E2, E2B, E3C | SLO capacity relative to `8H+SSD4` under drop-in and asynchronous writes |
 | `f4_policies`, `t_policies` | E3 | Flash writes of each write policy relative to drop-in |
 | `t_endurance`, `t_endurance_compact` | E2, E3 | Node writes per day and flash life for each policy |
 | `t_traffic` | E1, E2, E3 | Flash traffic per trace against Table 8 of "HBF Sucks?" |
@@ -189,7 +190,7 @@ The two figures that the top-level README shows also get a PNG copy, and the tab
 | `t_cost_sensitivity`, `t_cost_sensitivity_long` | E2, E2B, E3C | The 8H+4F break-even price and cost per token under other GPU, SSD and HBM3e prices |
 | `f11_traces`, `t_traces` | CALX, X1 | SLO capacity on the public traces |
 | `t_trace_policies` | X1, X2 | Write policies on the public traces |
-| `t_closed_loop`, `t_closed_loop_long` | AGX | Closed-loop capacity in concurrent trees, and SLO attainment, latency and throughput at every concurrency |
+| `t_closed_loop`, `t_closed_loop_compact`, `t_closed_loop_long` | AGX | Closed-loop capacity in concurrent trees (the compact table is the report's), and SLO attainment, latency and throughput at every concurrency |
 | `t_measured`, `t_measured_coverage` | MEAS, MEASA | Capacity ratios over 8H+SSD4 under measured and analytical latencies, and where the measured latencies came from |
 | `t_trace_stats`, `t_trace_stats_long` | none | Workload statistics of every trace, read from the trace files |
 

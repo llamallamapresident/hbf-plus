@@ -101,6 +101,7 @@ REPORT_TABLES = {
     "t_paper_fix_wide",
     "t_media_wide",
     "t_capacity_policies",
+    "t_closed_loop_compact",
     "t_endurance_compact",
     "t_moe",
     "t_cost",

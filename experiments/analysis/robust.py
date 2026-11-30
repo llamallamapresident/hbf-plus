@@ -159,6 +159,12 @@ def table_closed_loop(rows):
         ],
         out,
     )
+    # The report's table: sessions sustained, and the ratio to 8H+SSD4.
+    write_table(
+        "t_closed_loop_compact",
+        ["System", "Drop-in", "Asynchronous writes"],
+        [[r[0], f"{r[1]} ({r[2]})", f"{r[3]} ({r[4]})"] for r in out],
+    )
     return caps
 
 
