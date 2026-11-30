@@ -542,3 +542,41 @@ def CALX():
 
 
 EXPERIMENTS["CALX"] = CALX
+
+# Grids from CALX under the long-context SLO: the Mooncake traces saturate
+# below half their native rate, WEKA near it, FreeInference near 8x.
+XLOADS = {
+    "conversation": (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.75, 1),
+    "toolagent": (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.75, 1),
+    "freeinference": (2, 4, 5, 6, 7, 8, 10, 12),
+    "weka": (0.2, 0.35, 0.5, 0.65, 0.8, 1, 1.5),
+}
+XLOW = {"conversation": 0.2, "toolagent": 0.2, "freeinference": 4, "weka": 0.5}
+XMID = {"conversation": 0.4, "toolagent": 0.4, "freeinference": 8, "weka": 1}
+
+
+def X1():
+    """Public traces: package organization, drop-in policy."""
+    done = {(c["system"].name, c["trace"], c["load"]) for c in CALX()}
+    return [
+        cell("X1", system, trace=trace, load=load, external=path)
+        for system in list(DEFAULT.values()) + list(STRONG_SSD.values())
+        for trace, path in EXTERNAL.items()
+        for load in XLOADS[trace]
+        if (system.name, trace, load) not in done
+    ]
+
+
+def X2():
+    """Public traces: write policies on SSD and HBF systems."""
+    return [
+        cell("X2", system, policy, trace=trace, load=load, external=path)
+        for system in (DEFAULT["8H+SSD4"], DEFAULT["4H+4F"], DEFAULT["8H+4F"])
+        for policy in ("async", "selective", "writeback", "writeback-reuse")
+        for trace, path in EXTERNAL.items()
+        for load in (XLOW[trace], XMID[trace])
+    ]
+
+
+EXPERIMENTS["X1"] = X1
+EXPERIMENTS["X2"] = X2

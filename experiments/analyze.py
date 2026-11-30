@@ -171,7 +171,13 @@ _NATIVE_CACHE = {}
 
 
 def capacity_table(
-    rows, experiment, systems, policy="dropin", model="qwen3-32b", traces=TRACES
+    rows,
+    experiment,
+    systems,
+    policy="dropin",
+    model="qwen3-32b",
+    traces=TRACES,
+    slo="slo_pct",
 ):
     """SLO capacity (requests/s) per (system, trace); ``experiment`` may be a tuple."""
     experiments = (experiment,) if isinstance(experiment, str) else tuple(experiment)
@@ -186,7 +192,7 @@ def capacity_table(
                 policy=policy,
                 model=model,
             )
-            pts = [(num(r["load"]), num(r["slo_pct"])) for r in cells]
+            pts = [(num(r["load"]), num(r[slo])) for r in cells]
             if pts:
                 load, censored = slo_capacity(pts)
                 result[(system, trace)] = (load * native_qps(trace), censored, cells)
@@ -1223,7 +1229,10 @@ def fig_traces(rows):
     import matrix
 
     traces = tuple(matrix.EXTERNAL)
-    caps = capacity_table(rows, ("CALX", "X1"), SYSTEMS_ALL, traces=traces)
+    # Long-context SLO (summarize.py): these prompts are 5-20x longer.
+    caps = capacity_table(
+        rows, ("CALX", "X1"), SYSTEMS_ALL, traces=traces, slo="slo_long_pct"
+    )
     if not caps:
         return {}
     systems = [s for s in SYSTEMS_ALL if any((s, t) in caps for t in traces)]
@@ -1287,7 +1296,7 @@ def table_trace_policies(rows):
                         else "n/a",
                         f"{num(r['reads_per_write']):.2f}",
                         f"{100 * (num(r['e2e_mean_s']) / num(b['e2e_mean_s']) - 1):+.1f}%",
-                        f"{num(r['slo_pct']):.0f} vs {num(b['slo_pct']):.0f}",
+                        f"{num(r['slo_long_pct']):.0f} vs {num(b['slo_long_pct']):.0f}",
                     ]
                 )
     if out:

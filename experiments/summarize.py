@@ -34,6 +34,10 @@ ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "experiments/results"
 SLO_TTFT_S = 2.0
 SLO_TBT_S = 0.2
+# Long-context limits (MLPerf Llama-3.1-405B server) for the public traces,
+# whose prompts are 5 to 20 times longer than Bailian's.
+SLO_LONG_TTFT_S = 6.0
+SLO_LONG_TBT_S = 0.175
 SLO_SHARE = 0.95
 
 
@@ -60,6 +64,7 @@ def row_for(cell_dir: Path) -> dict | None:
     e2e, ttft, tbt = lat["e2e_s"], lat["ttft_s"], lat["tbt_s"]
     n = len(e2e)
     ok = [a <= SLO_TTFT_S and b <= SLO_TBT_S for a, b in zip(ttft, tbt)]
+    ok_long = [a <= SLO_LONG_TTFT_S and b <= SLO_LONG_TBT_S for a, b in zip(ttft, tbt)]
     duration = result["duration"]
     row = {
         "experiment": cell["experiment"],
@@ -83,6 +88,7 @@ def row_for(cell_dir: Path) -> dict | None:
         "tbt_mean_s": statistics.fmean(tbt),
         "tbt_p99_s": pct(tbt, 99),
         "slo_pct": 100.0 * sum(ok) / n,
+        "slo_long_pct": 100.0 * sum(ok_long) / n,
         "slo_ok": int(sum(ok) >= SLO_SHARE * n),
         "goodput_rps": sum(ok) / duration if duration else 0.0,
         "throughput_rps": result["output_qps"],
