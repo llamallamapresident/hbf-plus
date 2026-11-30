@@ -80,15 +80,16 @@ def write_numbers(rows, caps, costs, fixes, async_caps=None, more=None):
     for name, system in (("ASYNCSSD", "8H+SSD4"), ("ASYNCHBF", "8H+4F")):
         cell = policy_cell(rows, system, "async", "traceA", LOW["traceA"])
         values[name] = f"{num(cell['e2e_mean_s']):.2f}\\,s" if cell else "n/a"
+    # The reuse-aware write cut over every E3 system, trace and policy.
     cuts = []
-    for trace in TRACES:
-        base = policy_cell(rows, "4H+4F", "dropin", trace, LOW[trace])
-        for policy in ("selective", "writeback-reuse"):
-            cell = policy_cell(rows, "4H+4F", policy, trace, LOW[trace])
-            if base and cell and num(base["flash_write_bytes"]) > 0:
-                cuts.append(
-                    1 - num(cell["flash_write_bytes"]) / num(base["flash_write_bytes"])
-                )
+    for system in ("8H+SSD4", "4H+4F", "8H+4F"):
+        for trace in TRACES:
+            base = policy_cell(rows, system, "dropin", trace, LOW[trace])
+            for policy in ("selective", "writeback-reuse"):
+                cell = policy_cell(rows, system, policy, trace, LOW[trace])
+                if base and cell and num(base["flash_write_bytes"]) > 0:
+                    written = num(cell["flash_write_bytes"])
+                    cuts.append(1 - written / num(base["flash_write_bytes"]))
     values["WRITECUT"] = (
         f"{100 * min(cuts):.0f} to {100 * max(cuts):.0f}{PCT}" if cuts else "n/a"
     )
