@@ -13,14 +13,17 @@ System names count memory stacks per GPU, starting with high-bandwidth memory (H
 A load is sustained when 95% of requests meet the service-level objective (SLO), and SLO capacity is the largest sustained load.
 
 - Within the SLO, the paper's own HBF-2 system, which trades half of the HBM for HBF, has 1.16 times the mean latency of its SSD baseline on traceA.
-  Ratios near the paper's 2.4 appear only past saturation.
+  The paper reports about twice SSD12's latency even at its lowest loads, and our runs reach ratios near its 2.4 only past saturation.
+  The paper ran an earlier TokenSim snapshot with a different latency model, and the cause of the gap is not isolated.
 - The loss comes from the HBM that HBF displaces.
-  Halving HBM with the same SSDs costs 15% of SLO capacity, while HBF added beside full HBM (`8H+4F`) gains 13%, more than the 10% that 16 SSDs gain.
+  Halving HBM with the same SSDs costs 15% of SLO capacity.
+  Under the paper's blocking writes, HBF added beside full HBM (`8H+4F`) gains 13%, more than the 10% that 16 SSDs gain, because it absorbs the writes faster.
+  With asynchronous saves, `8H+4F` and `8H+SSD4` match within 1.5% in latency, so HBF's lasting edge there is endurance.
 - Once flash input/output (I/O) is batched, media speed and the device model move latency by a few percent at most.
 - Second-hit admission and write-back with reuse cut flash writes by 56 to 98%.
   Single-level-cell (SLC) HBF then outlasts the SSD pool by an order of magnitude, while triple-level-cell (TLC) HBF lasts about a year.
 - On Mooncake's public traces, long prompts written through to SSDs block the step, and `4H+4F` sustains 27% more load than `8H+SSD4` on the conversation trace.
-  On agent traces the GPU cache serves nearly all prefix reuse, and the flash tier changes little.
+  On agent traces the GPU cache serves nearly all prefix reuse, so flash serves almost no reads and only its write speed matters.
 
 ![SLO capacity of each package relative to 8H+SSD4 on the four Bailian traces, drop-in policy](experiments/figures/f2_capacity.png)
 
