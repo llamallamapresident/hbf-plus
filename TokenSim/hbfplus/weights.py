@@ -110,12 +110,12 @@ def offloaded_weights(cache_config, placement: HBFWeightPlacement) -> OffloadedW
         ep = expert_placement.ep_rank_count
         # Without expert parallelism every rank holds a TP shard of each expert.
         shard = 1 if ep > 1 else parallel.tensor_parallel_size
-        shares = routing_weights(model.moe.routing, model.moe.num_experts)
+        top_k = model.moe.num_experts_per_tok
+        shares = routing_weights(model.moe.routing, model.moe.num_experts, top_k)
         copies: dict[int, int] = {}
         for experts in expert_placement.rank_to_experts.values():
             for expert in experts:
                 copies[expert] = copies.get(expert, 0) + 1
-        top_k = model.moe.num_experts_per_tok
         probabilities = sorted(
             min(1.0, top_k * shares[e] / copies.get(e, 1)) for e in local
         )

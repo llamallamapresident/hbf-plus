@@ -154,11 +154,15 @@ def moe_work(
     dtype: str,
     gated: bool = True,
     imbalance: float = 1.0,
+    active_experts: float | None = None,
 ) -> OperatorWork:
     """Expert FFN work on one rank for ``num_tokens`` tokens entering the layer.
 
     ``imbalance`` scales the balanced per-rank routed load (1.0 = uniform);
     callers derive it from the routing histogram or the distribution label.
+    ``active_experts`` (hbf-plus) replaces the uniform-routing count of
+    distinct experts whose weights the rank reads, for skewed routing
+    (``TokenSim.hbfplus.moe.active_experts``).
     """
     g = 2 if gated else 1
     b_w = dtype_bytes(dtype)
@@ -176,6 +180,9 @@ def moe_work(
     active_local_experts = min(
         float(local_experts), max(1.0, local_experts * touch * imbalance)
     )
+    if active_experts is not None:
+        # EPLB replicas can give a rank more slots than ceil(E / ep).
+        active_local_experts = max(1.0, float(active_experts))
     flops = local_pairs * 2.0 * hidden_size * local_inter * (g + 1)
     weight_bytes = active_local_experts * (g + 1) * hidden_size * local_inter * b_w
     activation_bytes = local_pairs * (2 * hidden_size + (g + 1) * local_inter) * b_a
@@ -285,6 +292,7 @@ def work_for_table(
             str(key["dtype"]),
             gated=gated,
             imbalance=imbalance,
+            active_experts=key.get("active_experts"),
         )
     if table == "elementwise":
         return elementwise_work(

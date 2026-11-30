@@ -145,6 +145,10 @@ PRESETS = {
     # A fast stack: Sandisk's HBF fact sheet as used by Choi et al. (IEEE CAL
     # 25(2), read reclaim): 512 GB and 1.6 TB/s per stack, 3 us reads, writes
     # 30 times slower than reads. 1.6 TB/s exceeds OCP grade 2, so grade 3.
+    # The source states no power, so the budget is the 104.4 W that the
+    # stated read rate draws at 8 pJ/bit plus 2 W idle: the stack is never
+    # power-bound below its datasheet rates. Write latency (75 us) is
+    # HBFSim's tPROG, since the source gives only write = read / 30.
     "sandisk_1p6": {
         "kind": "hbf",
         "capacity_bytes": 512 * GB,
@@ -159,7 +163,7 @@ PRESETS = {
         "read_energy_pj_per_bit": 8.0,
         "write_energy_pj_per_bit": 150.0,
         "idle_power_w": 2.0,
-        "power_budget_w": 80.0,
+        "power_budget_w": 104.4,
         "source": "Sandisk HBF fact sheet via Choi et al., IEEE CAL 2026 (doi 10.1109/LCA.2026.3742410)",
     },
     # KIOXIA CM7-V 3.2 TB (the SSD HBF Sucks? names): 14.0 / 6.75 GB/s

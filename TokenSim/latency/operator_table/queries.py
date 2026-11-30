@@ -146,8 +146,10 @@ class OperatorQueries:
             "tp_size": self.moe_tp,
             "ep_size": self.moe_ep,
         }
+        active = self._routed_active_experts(group_tokens, per_rank_load)
         balanced = self.moe_query(
-            {**base_key, "num_tokens": max(1, int(round(group_tokens)))}
+            {**base_key, "num_tokens": max(1, int(round(group_tokens)))},
+            None if active is None else {"active_experts": active[0]},
         )
         compute_s = balanced.latency_us * self.moe_layers_local * 1e-6
         straggler_s = 0.0
@@ -163,7 +165,11 @@ class OperatorQueries:
             # balanced layer fed with ``imbalance`` times as many tokens, which
             # keeps memory-bound small batches from being over-scaled.
             busiest = self.moe_query(
-                {**base_key, "num_tokens": max(1, int(round(group_tokens * imbalance)))}
+                {
+                    **base_key,
+                    "num_tokens": max(1, int(round(group_tokens * imbalance))),
+                },
+                None if active is None else {"active_experts": active[1]},
             )
             straggler_s = (
                 max(0.0, busiest.latency_us - balanced.latency_us)
@@ -187,11 +193,63 @@ class OperatorQueries:
         )
         return (compute_s + straggler_s) * 1e6
 
-    def moe_query(self, base_key: Mapping[str, Any]) -> OperatorEstimate:
-        """Rows of the first routing distribution the table has, else analytical."""
+    def _routed_active_experts(
+        self, tokens: float, per_rank_load: Mapping[int, float]
+    ) -> tuple[float, float] | None:
+        """hbf-plus: distinct experts read on the mean and the busiest rank.
+
+        Upstream's analytical count assumes uniform routing. Under skewed
+        routing a rank's hot experts take many tokens and its cold ones none,
+        so the rank reads fewer distinct experts (``hbfplus.moe``). Returns
+        None for uniform routing, which keeps upstream's count.
+        """
+        routing = self.expert_routing.routing_config
+        distribution = getattr(routing, "distribution", "uniform")
+        if self.expert_placement is None or distribution in (None, "uniform"):
+            return None
+        cache = getattr(self, "_active_cache", None)
+        if cache is None:
+            cache = self._active_cache = {}
+        busiest = max(per_rank_load, key=per_rank_load.get) if per_rank_load else None
+        identity = (round(tokens, 6), busiest)
+        if identity not in cache:
+            from TokenSim.hbfplus.moe import active_experts, routing_weights
+
+            moe = self.model.moe
+            shares = routing_weights(routing, moe.num_experts, moe.num_experts_per_tok)
+            placement = self.expert_placement.rank_to_experts
+            copies: dict[int, int] = {}
+            for experts in placement.values():
+                for expert in experts:
+                    copies[expert] = copies.get(expert, 0) + 1
+            per_rank = {
+                rank: active_experts(
+                    shares, moe.num_experts_per_tok, copies, experts, tokens
+                )
+                for rank, experts in placement.items()
+            }
+            mean = sum(per_rank.values()) / max(1, len(per_rank))
+            cache[identity] = (
+                round(mean, 4),
+                round(per_rank.get(busiest, mean), 4),
+            )
+        return cache[identity]
+
+    def moe_query(
+        self,
+        base_key: Mapping[str, Any],
+        analytical_extra: Mapping[str, Any] | None = None,
+    ) -> OperatorEstimate:
+        """Rows of the first routing distribution the table has, else analytical.
+
+        ``analytical_extra`` adds fields only the analytical estimate reads
+        (hbf-plus ``active_experts``), so table lookups keep their keys.
+        """
         keys = [{**base_key, "distribution": d} for d in self.moe_distributions]
         for key in keys:
             cached = self._cache.get(("moe", tuple(sorted(key.items()))))
+            if analytical_extra and cached and cached.match_type == "analytical":
+                cached = None  # estimated without the extra fields
             if cached is not None:
                 self.stats.record("moe", cached.match_type)
                 return cached
@@ -215,8 +273,14 @@ class OperatorQueries:
             if self.fallback == "table_only":
                 raise error
             self.stats.record_missing(error)
-        estimate = self._analytical("moe", keys[0], gated=self.model.gated)
-        self._remember(("moe", tuple(sorted(keys[0].items()))), estimate)
+        analytical_key = {**keys[0], **(analytical_extra or {})}
+        identity = ("moe", tuple(sorted(analytical_key.items())))
+        cached = self._cache.get(identity) if analytical_extra else None
+        if cached is not None:
+            self.stats.record("moe", cached.match_type)
+            return cached
+        estimate = self._analytical("moe", analytical_key, gated=self.model.gated)
+        self._remember(identity, estimate)
         self.stats.record("moe", estimate.match_type)
         return estimate
 

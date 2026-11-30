@@ -187,7 +187,11 @@ class ExpertRouting:
                 from TokenSim.hbfplus.moe import expected_histogram, routing_weights
 
                 cached = expected_histogram(
-                    routing_weights(self.routing_config, self.moe_config.num_experts),
+                    routing_weights(
+                        self.routing_config,
+                        self.moe_config.num_experts,
+                        self.moe_config.num_experts_per_tok,
+                    ),
                     route_count,
                 )
             elif distribution in {"skew", "hot", "burst"}:

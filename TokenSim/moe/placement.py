@@ -86,6 +86,7 @@ def build_expert_placement(
             ep_rank_count=ep_rank_count,
             routing=moe_config.routing,
             redundant_experts=getattr(parallel_config, "eplb_redundant_experts", 0),
+            top_k=moe_config.num_experts_per_tok,
         ),
         pp_stage_to_moe_layers=_assign_moe_layers(
             moe_config=moe_config,
@@ -102,6 +103,7 @@ def _assign_experts(
     ep_rank_count: int,
     routing=None,
     redundant_experts: int = 0,
+    top_k: int = 1,
 ) -> dict[int, list[int]]:
     if ep_rank_count < 1:
         raise ConfigurationError("effective EP rank count must be at least 1")
@@ -127,7 +129,7 @@ def _assign_experts(
 
         try:
             return eplb_rank_to_experts(
-                routing_weights(routing, num_experts),
+                routing_weights(routing, num_experts, top_k),
                 ep_rank_count,
                 redundant_experts,
             )

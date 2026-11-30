@@ -24,8 +24,14 @@ from __future__ import annotations
 import random
 
 
-def routing_weights(routing, num_experts: int) -> list[float]:
-    """Expected share of routed tokens per expert (sums to 1)."""
+def routing_weights(routing, num_experts: int, top_k: int = 1) -> list[float]:
+    """Expected share of routed tokens per expert (sums to 1).
+
+    A token picks ``top_k`` distinct experts, so no expert can take more than
+    one route per token. Shares above ``1 / top_k`` are capped there and the
+    excess spread over the other experts in proportion (``feasible_shares``).
+    Uniform routing never reaches the cap.
+    """
     if num_experts <= 0:
         return []
     distribution = routing.distribution if routing is not None else "uniform"
@@ -47,7 +53,54 @@ def routing_weights(routing, num_experts: int) -> list[float]:
     else:
         weights = [1.0] * num_experts
     total = sum(weights)
-    return [w / total for w in weights]
+    return feasible_shares([w / total for w in weights], top_k)
+
+
+def feasible_shares(shares: list[float], top_k: int) -> list[float]:
+    """Cap each share at ``1 / top_k`` and rescale the rest to keep the sum 1.
+
+    ``top_k * share`` is then the probability that a token picks the expert,
+    the inclusion probability of sampling ``top_k`` experts without
+    replacement (the "skewed" inclusion model of arXiv 2611.11036).
+    """
+    if top_k <= 1 or not shares or top_k >= len(shares):
+        return list(shares)
+    cap = 1.0 / top_k
+    out = list(shares)
+    capped = [False] * len(out)
+    while True:
+        over = [i for i, s in enumerate(out) if not capped[i] and s > cap]
+        if not over:
+            return out
+        for i in over:
+            out[i], capped[i] = cap, True
+        free = sum(s for i, s in enumerate(out) if not capped[i])
+        if free <= 0:
+            return out
+        scale = (1.0 - cap * sum(capped)) / free
+        out = [s if capped[i] else s * scale for i, s in enumerate(out)]
+
+
+def active_experts(
+    shares: list[float],
+    top_k: int,
+    copies: dict[int, int],
+    experts: list[int],
+    tokens: float,
+) -> float:
+    """Expected distinct experts that ``tokens`` tokens touch on one rank.
+
+    A token picks expert ``e`` with probability ``top_k * shares[e]`` and sends
+    it to one of the expert's ``copies[e]`` replicas, so the rank's replica is
+    touched by at least one token with probability
+    ``1 - (1 - top_k * shares[e] / copies[e]) ** tokens``. Under uniform
+    routing with one copy each this is upstream's ``E_local (1 - (1 - k/E)^T)``.
+    """
+    total = 0.0
+    for expert in experts:
+        p = min(1.0, top_k * shares[expert] / max(1, copies.get(expert, 1)))
+        total += 1.0 - (1.0 - p) ** float(tokens)
+    return total
 
 
 def eplb_rank_to_experts(
