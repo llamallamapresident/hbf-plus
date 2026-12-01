@@ -101,8 +101,13 @@ The I/O then completes at the later of its issue time plus its fixed latency and
 A read held behind a program (`media_rw: read_priority` or `plane`) starts its fixed latency when the program ends.
 Its lane stays busy until it completes, and for at least its fixed latency divided by the depth.
 Queue depth takes effect only with a media queue.
-The experiments use a depth of 32, which never binds, because a fixed latency divided by 32 is shorter than any block's transfer.
-Queued I/Os therefore pay one fixed latency per busy period, close to the byte cursor of UCSC's HBFSim (`mqsim_online.cpp`), which allows depths of 64 to 256.
+The experiments use a depth of 32, so an I/O holds its lane for at least its fixed latency divided by 32.
+That floor binds when it exceeds the I/O's transfer.
+For Qwen3-32B blocks (524,288 bytes per rank), it binds for single-block writes on the device-enabled paper tier (`paper-HBF2-rank-batch-device`, 120 µs ÷ 32 = 3.75 µs against a 3.495 µs transfer) and for single-block reads on four Sandisk stacks (`sandisk_1p6`, 3 µs ÷ 32 = 0.094 µs against 0.082 µs).
+There it adds at most about 0.25 µs of lane time per I/O.
+A batched I/O carries a request's blocks, so its longer transfer amortizes the fixed latency.
+The aggregate effect on a full trace has not been measured.
+Where the floor does not bind, queued I/Os pay one fixed latency per busy period, close to the byte cursor of UCSC's HBFSim (`mqsim_online.cpp`), which allows depths of 64 to 256.
 The device bounds outstanding commands separately (see [Command credits](#command-credits)).
 
 An I/O's fixed latency and transfer time come from the backend's `estimate_io` (`examples/storage/hbf/tokensim_hbf/backend.py`).
