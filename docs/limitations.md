@@ -41,7 +41,8 @@ The MoE weight arms set `fraction` and `read_bandwidth_bytes_per_s` (`weights_in
 - Neither setting moves a layer's reads under the previous layer's attention or other operators, because the overlay compares rooflines of the HBF-resident share alone, layer by layer.
 - The fixed latency is `read_latency_us` alone, without the preset's 0.25 µs error-correcting code (ECC) decode.
 
-In a memory-bound decode step the read dominates, so `prefetch` changes little: on 94 layers, turning it off adds 94 × 4 µs = 0.376 ms per step.
+On 94 layers, turning `prefetch` off adds 94 × 4 µs = 0.376 ms per step, against 2.82 to 45.1 ms of HBF reads per step in the worked example below.
+At 1 token it raises the added time from 0.60 to 0.98 ms, and at 256 tokens from 9.66 to 10.04 ms.
 
 ### KV loads and weight reads in the same stacks
 
@@ -51,7 +52,7 @@ A step waits for its KV loads before it computes (`TokenSim/llm/engine/worker.py
 - The lane books one read for the whole step, the HBF read time summed over all layers (`KVTierReadLane.charge`, `shared_stacks.py` lines 67-90).
 - On a tier that books programs per plane, that read waits until every plane is free of programs and erases (`_on_planes` in `TokenSim/mooncake/ssd.py`, lines 402-405), so an asynchronous KV write on any plane delays it.
 
-In the committed E6 cells with HBFSim stacks, the lane waits total 0.015 to 3.0 s per run, against 737 to 16,203 s added by the slower reads (`hbf_weight_lane_wait_s` and `hbf_weight_added_s` in `experiments/results/summary.csv`).
+In the committed E6 cells with HBFSim stacks, the lane waits total at most 0.015 s per run, against 737 to 16,203 s added by the slower reads (`hbf_weight_lane_wait_s` and `hbf_weight_added_s` in `experiments/results/summary.csv`).
 
 ### Which experts a step reads
 
@@ -66,7 +67,7 @@ Three pieces of code decide the bytes of an MoE layer.
 - The overlay counts the expected distinct experts the step touches on the simulated rank, `sum(1 - (1 - p_e)^T)` over its HBF-resident experts (`weights.py`, lines 248-253).
   `p_e` is `k` times the expert's share over its copies, and `T` is the step's tokens times the data-parallel replicas in the EP group, 1 in the experiments.
 
-`--moe_expert_count` sets the count of the base operator only, which prices every local expert at the HBM rate (`moe_work` in `TokenSim/operator_data/workload.py`, lines 146-206).
+`--moe_expert_count` sets the count of the base operator only, which prices every expert it counts at the HBM rate (`moe_work` in `TokenSim/operator_data/workload.py`, lines 146-206).
 The overlay ignores the option and always uses its expected count.
 With `pairs`, the default, the base charges `min(E_local, pairs)` experts while the overlay subtracts the HBM time of the expected count, so the step keeps HBM time for experts the overlay does not read.
 At 16 tokens the base charges all 16 local experts and the overlay subtracts 10.3 (worked example below).
@@ -77,7 +78,7 @@ The simulated rank is tensor-parallel (TP) rank 0 (`LLMEngine._is_schedulable_wo
 Whether it is the busiest rank depends on placement.
 Under the measured profile with seed 308, `linear` gives rank 0 the busiest set, 1.34 expected expert picks per token against a mean of 1.0.
 `round_robin` gives rank 0 1.05 picks while rank 1 takes 1.45 (our calculation with `routing_weights` and `_assign_experts`).
-The experiments' weight arms use EPLB, which needs PyTorch, and this page did not run it, so whether rank 0 is their busiest rank stays open.
+The experiments' weight arms use EPLB, which needs PyTorch (the `eplb` extra), so this page leaves open whether rank 0 is their busiest rank.
 
 ### Worked example: one decode step of Qwen3-235B-A22B on 2H+6F
 
@@ -175,7 +176,7 @@ A request meets the service-level objective (SLO) when its time to first token (
 `capacity_ratios` and `geometric_mean` in `experiments/analysis/package.py` (lines 26-37) divide by 8H+SSD4 per trace and average the ratios geometrically.
 
 - The load grid sets the resolution (`LOADS` in `experiments/matrix.py`, lines 45-52).
-  Its steps are 0.25x on traceA and traceB, 0.05x to 0.15x on coder and 0.1x to 0.25x on thinking, and `EXTRA` adds coder at 0.9x, 1.0x and 1.2x for the full-HBM systems (lines 309-325).
+  Its steps are 0.25x above 1.0x on traceA and traceB, 0.05x to 0.15x on coder and 0.1x to 0.25x on thinking, and `EXTRA` adds coder at 0.9x, 1.0x and 1.2x for the full-HBM systems (lines 309-325).
 - In the committed E2 and E2B cells, each capacity lies in a grid step 12% to 40% as wide as the load at its middle.
   Attainment falls steeply across that step, for example from 98.6% at 1.5x to 69.1% at 1.75x for 8H+SSD4 on traceA, and the interpolation assumes a straight line across the drop.
 - Systems in the same grid step differ only through the interpolation.
@@ -208,9 +209,10 @@ The endurance tables use each trace's MID load (`fig_endurance` in `experiments/
 - The duration runs until the last request finishes (`duration = env.now` in `TokenSim/cli/run.py`, line 275).
   At MID, arrivals span 1.33 h on traceA and traceB at 1.5x, 4 h on coder at 0.5x and 2 h on thinking at 1.0x, and the E2 runs last 1.34 to 4.88 h with their drain.
 - Scaling that window to 24 hours a day, every day, assumes the node replays the same window back to back, with no daily trough and with the fill from empty counted as steady state.
-- The thinking trace at 1.0x is far above its SLO capacity of 0.21x to 0.45x in E2, so only 5% to 18% of its requests meet the SLO and its runs drain for up to 2.9 h after the last arrival.
-  2H+6F on coder at 0.5x is also above its capacity of 0.41x.
-  These write rates belong to an overloaded node, although `matrix.py` describes MID as just below saturation.
+- In 12 of the 20 E2 cells at MID, fewer than 95% of requests meet the SLO, so most of these write rates belong to an overloaded node, although `matrix.py` describes MID as just below saturation.
+  The thinking trace at 1.0x is far above its SLO capacity of 0.21x to 0.45x in E2, so only 5% to 18% of its requests meet the SLO and its runs drain for up to 2.9 h after the last arrival.
+  2H+6F on coder at 0.5x is above its capacity of 0.41x.
+  At 1.5x, traceA is above the capacity of 2H+6F, 4H+4F and 4H+SSD4, and traceB is above that of 2H+6F, 4H+SSD4 and 8H+SSD4, with 54% to 93% of requests in the SLO.
 - The P/E rating is an assumption.
   HBFSim fixes none, and the preset uses 100,000, the single-level cell (SLC) value (`examples/storage/hbf/tokensim_hbf/presets.py`, line 51).
   SSDs turn their DWPD rating over 5 years into P/E cycles (`summarize.py`, lines 134-135).
@@ -230,7 +232,9 @@ The prices carry their sources and dates in `cost.py` (lines 6-41).
 
 - GPU time costs $1.73 per GPU-hour to own a B200 with its 8 HBM3e stacks (SemiAnalysis), and the sensitivity table also uses $3.70 retail and $14.24 on demand at AWS.
 - HBM3e costs $12.40 per GB, and an enterprise triple-level cell (TLC) SSD costs $0.753 per GB.
-- No HBF part is on sale, so HBF uses $1.55 per GB, one eighth of HBM3e as Sandisk states, and a sweep from $0.25 to $5.00.
+- No HBF part is on sale and no HBF price is published.
+  The central price, $1.55 per GB, is this project's estimate: the HBM3e price divided by 8, after the one-eighth cost ratio in Sandisk's HBF announcement.
+  A sweep runs from $0.25 to $5.00 per GB.
 - Device sizes are fixed at 24 GiB per HBM3e stack, 512 GiB per HBF stack and 3.2 TB per SSD.
 
 What the number cannot show:
