@@ -79,6 +79,7 @@ Each cell writes `experiments/results/<experiment>/<cell id>/`.
 
 A cell is finished when `result.json` exists.
 A cell takes 1 to 30 minutes of one core, and the 2,114 single-node cells of the matrix take about 450 core-hours.
+The 1,086 cells of the coverage experiments (SMOKEX aside) take about 270 core-hours, by the wall time of each cell's closest committed cell.
 Machines short of memory can rerun failed cells with fewer workers.
 An AGX cell holds all 392 WEKA trees in memory and peaks near 4 GB, so AGX needs at most one worker per 4 GB of memory.
 
@@ -121,6 +122,7 @@ Credentials come from the AWS command-line interface's configuration (`AWS_SHARE
 | AGX | WEKA agent trees replayed in closed loop over the number of concurrent trees, with drop-in and asynchronous saves | 90 |
 | MEAS | the full-HBM package comparison with measured vLLM kernel tables and with the analytical model, both on the stock B200 | 195 |
 | MEASA | MEAS with asynchronous saves | 195 |
+| SMOKEX | each arm of the coverage experiments below once on SMOKE's 400 requests, except AGXW | 110 |
 | E6D | dense (Qwen3-32B) feed-forward weights held in HBF, half or all, against E2 | 186 |
 | AGXW | AGX's closed-loop agent replay with second-hit admission and write-back with reuse | 90 |
 | DRAM | CXL memory expanders and host-DRAM tiers against SSDs and HBF at 8 and 4 HBM stacks, drop-in and asynchronous saves | 600 |
@@ -203,6 +205,9 @@ AGXW needs the closed-loop WEKA trees of AGX, and E4D repeats E4 with drop-in sa
 The EPLB arms of E6Z, E6R and E6P need PyTorch (the `eplb` extra).
 Under Zipf routing with exponent 1 or more, `moe_imbalance` (the busiest expert over the mean) reads 16 in every cell, because a token picks an expert at most once and the top share is capped at 1/8.
 E6Z and E6R therefore compare `moe_rank_imbalance`, the busiest GPU's routed load over the mean.
+
+SMOKEX runs each arm of the other coverage experiments once on SMOKE's window and marks the EPLB cells `eplb: true`.
+SMOKE's 400 requests fit in the GPU's KV cache, so a SMOKEX cell exercises store writes but not store reads.
 
 ## Figures and tables
 

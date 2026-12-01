@@ -222,5 +222,27 @@ class SweepTest(unittest.TestCase):
         self.assertEqual(summary_row()["moe_rank_imbalance"], 0.0)
 
 
+class SmokeTest(unittest.TestCase):
+    def test_smokex_runs_each_arm_once_on_the_smoke_window(self):
+        cells = coverage.SMOKEX()
+        self.assertEqual(len({c["id"] for c in cells}), len(cells))
+        self.assertTrue(all(c["trace"] == "smoke" and c["window"] == 0 for c in cells))
+        builders = ("E6D", "DRAM", "BUDGET", "E4D", "E6Z", "E6R", "E6P")
+        arms = {
+            (
+                c["experiment"],
+                c["model"],
+                c["system"].name,
+                c["policy_name"],
+                c["label"],
+            )
+            for name in builders
+            for c in matrix.EXPERIMENTS[name]()
+        }
+        self.assertEqual(len(cells), len(arms))
+        for c in cells:
+            self.assertEqual(c["eplb"], "eplb" in c["extra_args"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -14,6 +14,7 @@ measure SLO capacity run E2's or E3C's load grid (capacity_loads).
   WEKA agent trees; control AGX.
 * E4D: E4's flash eviction and admission with blocking (drop-in) writes.
 * E6Z, E6R: MoE routing skew beyond Zipf 1 and more EPLB copies; control E6.
+* SMOKEX: every arm above except AGXW once on the 400-request window.
 """
 
 from __future__ import annotations
@@ -332,4 +333,39 @@ def E6R():
                         label=f"eplb{copies}{suffix}",
                     )
                 )
+    return cells
+
+
+def SMOKEX():
+    """Smoke test of the coverage experiments: each arm once on 400 requests.
+
+    One cell per distinct arm of E6D, DRAM, BUDGET, E4D, E6Z, E6R and E6P on
+    SMOKE's window at load 1. AGXW is left out: its closed-loop replay needs
+    the WEKA trees. Cells with EPLB placement need PyTorch (the eplb extra)
+    and carry ``eplb: true``.
+    """
+    cells, seen = [], set()
+    for build in (E6D, DRAM, BUDGET, E4D, E6Z, E6R, E6P):
+        for c in build():
+            # Labels name everything an arm sets apart from trace and load.
+            name = dict.fromkeys((c["experiment"], c["policy_name"], c["label"]))
+            arm = (c["model"], c["system"].name, *name)
+            if arm in seen:
+                continue
+            seen.add(arm)
+            extra = c["extra_args"]
+            cells.append(
+                cell(
+                    "SMOKEX",
+                    c["system"],
+                    c["policy"],
+                    model=c["model"],
+                    trace="smoke",
+                    window=0,
+                    extra=extra,
+                    label="-".join(p for p in name if p),
+                    hbf_weights=c.get("hbf_weights"),
+                    eplb="eplb" in extra,
+                )
+            )
     return cells
