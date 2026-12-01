@@ -1,0 +1,10 @@
+parameter,unit,base,min,max,optimistic,pessimistic,source
+read_latency_us,us,4,1,30,3,20,"Base: HBFSim (MBZUAI) tR. Range: HBF parameter atlas, 1 to 30 us (1 us is a design target, not a part). Optimistic: Sandisk HBF fact sheet via Choi et al., IEEE CAL 2026. Pessimistic: char-hbf (arXiv 2609.39131) Table 1, as H3."
+write_latency_us,us,75,50,250,50,250,"Base: HBFSim (MBZUAI) tPROG. Range: atlas, 50 to 250 us (the DASH sweep to 5,000 us is left out). Optimistic: the atlas low end. Pessimistic: char-hbf (arXiv 2609.39131) Table 1, 250 us."
+read_bandwidth,GB/s,262,139.3,1600,1600,139.3,"Base: HBFSim 256 planes x 4 KiB / 4 us. Range: atlas stated values. Optimistic: Sandisk 1.6 TB/s target. Pessimistic: HBF-Sim ECNU (arXiv 2609.29246), 139.3 GB/s simulated."
+write_bandwidth,GB/s,14,8,56,56,8,"Base: HBFSim 256 planes x 4 KiB / 75 us. Range: atlas 8 to 48 GB/s, presets to 56 GB/s. Optimistic: consensus 1 TB/s stack (preset consensus_1tbps, 55.9 GB/s; E5 wr56). Pessimistic: char-hbf (arXiv 2609.39131) Table 1."
+pe_cycles,P/E cycles,100000,3300,1000000,1000000,3300,"Base: SLC, the value most HBF papers assume. Range: atlas sweep (1K and 10M are arithmetic scenarios, left out). Pessimistic: TLC, HBF Sucks? (arXiv 2608.11668) Section 4."
+read_energy_pj_per_bit,pJ/bit,8,6.8,30,6.8,30,"Base: HBFSim (MBZUAI). Range: atlas 6.8 to 30. Optimistic: char-hbf (arXiv 2609.39131) Table 1. Pessimistic: end of the Hot-Cold sweep."
+write_energy_pj_per_bit,pJ/bit,150,10,150,10,150,"Base: HBFSim (MBZUAI). Range: the presets. Optimistic: char-hbf (arXiv 2609.39131) Table 1."
+power_budget_w,W,20,10,104.4,104.4,10,"Base: HBFSim thermal limit, (85 C - 45 C) / 2.0 C/W. Range: atlas 10 to 160 W. Optimistic: what 1.6 TB/s draws at 8 pJ/bit plus 2 W idle (preset sandisk_1p6). Pessimistic: the Cost-Effective sweep."
+link_bandwidth,GB/s,1536,1536,3072,3072,1536,"OCP HBF v0.7.0 speed grade 2 (1,536 GB/s) and grade 3 (twice grade 2, as preset sandisk_1p6), which reads above 1,536 GB/s need."
