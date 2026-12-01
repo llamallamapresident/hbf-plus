@@ -13,6 +13,8 @@ Figures go to `experiments/figures/` and tables to `experiments/tables/`.
 | `matrix_public.py` | The experiments on public traces (CALX, X1, X2) |
 | `matrix_moe.py` | The MoE experiments (E6, E6B) and their routing: the measured profile of `data/moe_routing/` |
 | `matrix_robust.py` | The robustness experiments: closed-loop agent replay (AGX) and measured kernel latencies (MEAS, MEASA) |
+| `matrix_scenarios.py` | The device scenario experiments (SCEN, TORNADO) |
+| `scenarios.csv`, `scenarios.py` | The HBF stack's parameter sets and their loader, which checks units, ranges and that each whole set delivers its stated rates |
 | `cells.py` | The cell record that the `matrix` modules build |
 | `run.py` | Runs cells in parallel and keeps each cell's inputs next to its result |
 | `summarize.py` | Turns finished cells into `results/summary.csv` |
@@ -77,6 +79,7 @@ Each cell writes `experiments/results/<experiment>/<cell id>/`.
 
 A cell is finished when `result.json` exists.
 A cell takes 1 to 30 minutes of one core, and the 2,114 single-node cells of the matrix take about 450 core-hours.
+SCEN and TORNADO add 1,290 cells, about 360 core-hours by the wall times of the E2 and E3 cells on the same systems, traces and loads.
 Machines short of memory can rerun failed cells with fewer workers.
 An AGX cell holds all 392 WEKA trees in memory and peaks near 4 GB, so AGX needs at most one worker per 4 GB of memory.
 
@@ -107,6 +110,8 @@ Credentials come from the AWS command-line interface's configuration (`AWS_SHARE
 | E3C | SLO capacity under asynchronous saves: the E2 and E2B comparison with async | 171 |
 | E4 | flash eviction and admission when KV gets only part of the flash, with live blocks dropped or copied on erase-unit reclaim | 80 |
 | E5 | device sensitivity (read and write bandwidth, latency) and whole stacks from other sources | 60 |
+| SCEN | whole HBF parameter sets from `scenarios.csv` against 8H+SSD4 at SLO capacity: Base, Min and Optimistic, while Max and Pessimistic wait until they deliver their stated rates | 234 |
+| TORNADO | each HBF parameter at its min and its max with the others at Base, at SLO capacity | 1,056 |
 | E6 | MoE: expert placement under the measured routing profile and under Zipf with exponent 1, and expert weights held in HBF | 54 |
 | E6B | MoE weights in HBF with the 1 TB/s consensus stack | 18 |
 | WINDOWS | the package comparison on five 20-minute traceA windows, for intervals | 50 |
@@ -123,6 +128,8 @@ Credentials come from the AWS command-line interface's configuration (`AWS_SHARE
 EXTRA files its cells under the experiments they extend: 3 under E1, 12 under E1C, 6 under E2 and 3 under E2B.
 `summary.csv` therefore holds more rows for those four experiments than their grids have.
 `matrix.py` explains how each experiment chooses its systems and loads.
+SCEN and TORNADO run 4H+4F and 8H+4F with drop-in saves and with write-back with reuse, on traceA and coder over the load grid of E2 and EXTRA.
+[docs/hbf-plus.md](../docs/hbf-plus.md#device-scenarios) describes their parameter sets and how to edit them.
 
 Every cell holds the following conventions.
 
