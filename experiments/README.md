@@ -16,6 +16,7 @@ Figures go to `experiments/figures/` and tables to `experiments/tables/`.
 | `cells.py` | The cell record that the `matrix` modules build |
 | `run.py` | Runs cells in parallel and keeps each cell's inputs next to its result |
 | `summarize.py` | Turns finished cells into `results/summary.csv` |
+| `migrate_ssd_endurance.py` | Recomputes the SSD endurance columns of a `summary.csv` written before the SSD write budget used the drive's rated capacity, without the raw cells |
 | `analyze.py`, `analysis/` | Figures, tables and the cost model from `summary.csv` (one `analysis` module per group of experiments) |
 | `aws/launch.py` | Runs shards of the matrix on AWS spot instances |
 | `traces/` | Bailian windows (`prepare_windows.py`) and converters for the public traces |
