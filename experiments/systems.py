@@ -4,6 +4,10 @@ Naming rule, always HBM first and always per GPU:
 
     "<h>H+<f>F"      h HBM3e stacks and f HBF stacks on each GPU's package
     "<h>H+SSD<d>"    h HBM3e stacks per GPU and d SSDs shared by the node
+    "<h>H+CXL<d>"    h HBM3e stacks per GPU and d CXL memory expanders
+                     shared by the node
+    "<h>H+DRAM<t>T"  h HBM3e stacks per GPU and a host-DRAM tier of t TiB
+                     per node, alone or above a flash tier ("8H+DRAM1T+SSD4")
 
 A B200 package has 8 memory sites. "4H+4F" gives half of them to HBF;
 "8H+4F" keeps all 8 HBM stacks and adds 4 HBF stacks on sites beyond the
@@ -56,7 +60,7 @@ NO_DEVICE_MODEL = frozenset()
 class System:
     name: str
     hbm_stacks: int  # per GPU
-    tier: str  # "hbf", "ssd" or "none"
+    tier: str  # "hbf", "ssd", "cxl" or "none"
     preset: str | None = None
     devices: float = 0  # per GPU, or per node when shared_pool
     shared_pool: bool = (
@@ -68,6 +72,9 @@ class System:
     device_id: str | None = None  # override the GPU device (paper reproduction)
     tier_overrides: dict = field(default_factory=dict)  # per-device values
     device: frozenset = DEVICE_MODEL  # which device-model pieces are on
+    # Mooncake's host-memory tier in bytes per node; 0 keeps the paper's
+    # one-block tier (kv_transfer_config).
+    host_dram_bytes: int = 0
 
     @property
     def gpu_device(self) -> str:
@@ -86,6 +93,8 @@ def _name(hbm: int, tier: str, devices: float) -> str:
         return f"{hbm}H+{devices:g}F"
     if tier == "ssd":
         return f"{hbm}H+SSD{devices:g}"
+    if tier == "cxl":
+        return f"{hbm}H+CXL{devices:g}"
     return f"{hbm}H"
 
 
@@ -132,6 +141,35 @@ def ssd(hbm: int, drives_per_node: int, preset="kioxia_cm7v", **overrides) -> Sy
         devices=drives_per_node,
         shared_pool=True,
         tier_overrides=overrides,
+    )
+
+
+def cxl(hbm: int, expanders_per_node: int, preset="cxl_dram") -> System:
+    """CXL memory expanders shared by the node, reached over its PCIe as SSDs are."""
+    return System(
+        name=_name(hbm, "cxl", expanders_per_node),
+        hbm_stacks=hbm,
+        tier="cxl",
+        preset=preset,
+        devices=expanders_per_node,
+        shared_pool=True,
+    )
+
+
+def dram(hbm: int, tib_per_node: float, below: System | None = None) -> System:
+    """A host-DRAM tier of ``tib_per_node`` TiB per node, above ``below`` if given.
+
+    Rank 0 holds its 1/GPUS share of the pool, as it holds its share of a
+    node SSD pool. Without a flash tier the pool is the only store tier.
+    """
+    base = below or System(name="", hbm_stacks=hbm, tier="none")
+    if base.hbm_stacks != hbm:
+        raise ValueError(f"{below.name} has {base.hbm_stacks} HBM stacks, not {hbm}")
+    suffix = "+" + below.name.split("+", 1)[1] if below else ""
+    return replace(
+        base,
+        name=f"{hbm}H+DRAM{tib_per_node:g}T{suffix}",
+        host_dram_bytes=int(tib_per_node * (1 << 40)),
     )
 
 
@@ -216,7 +254,11 @@ def device_options(system: System) -> dict:
         options["overlap_loads"] = True
         options["media_queue_depth"] = 32
     if "rw" in on:
-        options["media_rw"] = "plane" if flash else "split"
+        # DRAM serves reads and writes on the same channels, so a CXL
+        # expander's reads queue behind its writes.
+        options["media_rw"] = {"hbf": "plane", "cxl": "shared"}.get(
+            system.tier, "split"
+        )
     if flash and ("gc" in on or "gc-copy" in on):
         options["gc_mode"] = "copy" if "gc-copy" in on else "drop"
         options["gc_unit"] = "block"
@@ -263,6 +305,14 @@ def kv_transfer_config(system: System, policy: dict) -> dict:
             "name": system.tier,
             "config": options,
         }
+    elif system.host_dram_bytes:
+        # Host DRAM alone: a node-local pool behind the host link.
+        extra.update(device_options(system))
+    if system.host_dram_bytes:
+        # The store's host-memory tier holds rank 0's share of the node pool
+        # (MooncakeStore: global_segment_size in standalone-store mode).
+        del extra["memory_capacity_blocks"]
+        extra["global_segment_size_gb"] = system.host_dram_bytes / GPUS / (1 << 30)
     extra.update(policy)
     # hbf-plus: an asynchronous write holds its bytes until the media write
     # completes, in the store client's staging buffer (local_buffer_size, 1

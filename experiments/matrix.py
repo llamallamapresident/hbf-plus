@@ -10,7 +10,8 @@ above coder's grid and files its cells under E1, E1C, E2 and E2B.
 WINDOWS repeats the headline comparison on five non-overlapping 20-minute
 windows of traceA to give intervals across workload samples. BLOCK and ABL
 extend the study to block sizes and the device model, and CALX, X1 and X2
-(matrix_public.py) to public traces.
+(matrix_public.py) to public traces. matrix_coverage.py holds the coverage
+experiments, which run built mechanisms that no earlier experiment ran.
 
 ``EXPERIMENTS`` at the end of this file maps each experiment name to its
 function, in the order ``run.py --list`` prints them.
@@ -19,6 +20,7 @@ function, in the order ``run.py --list`` prints them.
 from __future__ import annotations
 
 from cells import cell, renamed
+from matrix_coverage import DRAM
 from matrix_moe import E6, E6B, EPLB, ROUTING
 from matrix_robust import AGX, MEAS, MEASA
 from matrix_public import (
@@ -409,5 +411,6 @@ EXPERIMENTS = {
         AGX,
         MEAS,
         MEASA,
+        DRAM,
     )
 }

@@ -13,6 +13,7 @@ Figures go to `experiments/figures/` and tables to `experiments/tables/`.
 | `matrix_public.py` | The experiments on public traces (CALX, X1, X2) |
 | `matrix_moe.py` | The MoE experiments (E6, E6B) and their routing: the measured profile of `data/moe_routing/` |
 | `matrix_robust.py` | The robustness experiments: closed-loop agent replay (AGX) and measured kernel latencies (MEAS, MEASA) |
+| `matrix_coverage.py` | The coverage experiments: built mechanisms that no earlier experiment ran |
 | `cells.py` | The cell record that the `matrix` modules build |
 | `run.py` | Runs cells in parallel and keeps each cell's inputs next to its result |
 | `summarize.py` | Turns finished cells into `results/summary.csv` |
@@ -120,6 +121,7 @@ Credentials come from the AWS command-line interface's configuration (`AWS_SHARE
 | AGX | WEKA agent trees replayed in closed loop over the number of concurrent trees, with drop-in and asynchronous saves | 90 |
 | MEAS | the full-HBM package comparison with measured vLLM kernel tables and with the analytical model, both on the stock B200 | 195 |
 | MEASA | MEAS with asynchronous saves | 195 |
+| DRAM | CXL memory expanders and host-DRAM tiers against SSDs and HBF at 8 and 4 HBM stacks, drop-in and asynchronous saves | 600 |
 
 EXTRA files its cells under the experiments they extend: 3 under E1, 12 under E1C, 6 under E2 and 3 under E2B.
 `summary.csv` therefore holds more rows for those four experiments than their grids have.
@@ -163,6 +165,24 @@ On the first 30 minutes of traceA at 1.0x, the measured tables make attention 2.
 The measured arm therefore saturates at lower loads and has its own grid (`MEASURED_LOADS`).
 MEASA repeats MEAS with asynchronous saves.
 `run.py` keeps TokenSim's `missing_shapes_<qps>.json` as `missing_shapes.json` in each measured cell.
+
+### Coverage experiments
+
+The coverage experiments run mechanisms that the experiments above build but never run, and `matrix_coverage.py` defines them.
+Each one reuses the systems, traces and loads of its closest earlier experiment, whose cells are its control, so only the new arm runs.
+
+Every earlier cell sizes the store's host-memory tier at one block (`memory_capacity_blocks: 1` in `systems.kv_transfer_config`), as HBF Sucks? does, so KV moves between the GPU and flash.
+DRAM gives the store a real host-memory tier instead, as rank 0's share of a node pool (`global_segment_size_gb`), or a CXL tier.
+DRAM measures SLO capacity, so it runs the load grids of E2 (with EXTRA's coder loads for full-HBM systems) and E3C.
+Its systems at 8 and at 4 HBM stacks per GPU are the following.
+
+- `CXL8` has 8 expanders of the `cxl_dram` preset per node (256 GiB and 52 GB/s each), reached over the node's PCIe as the SSDs are.
+  DRAM serves reads and writes on the same channels, so its reads queue behind its writes (`media_rw: shared`).
+- `DRAM1T` and `DRAM2T` hold 1 TiB and 2 TiB of host DRAM per node and no flash, behind the host link.
+  A DGX B200 has 2 TB of host memory, and `DRAM2T` matches the capacity of `CXL8`.
+- `DRAM1T+SSD4` puts 1 TiB of host DRAM above the 4-drive SSD pool, the hierarchy of Mooncake and SGLang HiCache, and `DRAM1T+4F` puts it above 4 HBF stacks per GPU.
+
+`summary.csv` reports the tokens loaded from host DRAM as `dram_hit_tokens`, and a CXL tier's hits as `flash_hit_tokens`, the column of every offload tier.
 
 ## Figures and tables
 

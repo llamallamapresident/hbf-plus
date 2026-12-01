@@ -365,6 +365,7 @@ The repository tracks the 4H+4F system of the experiments (E2, drop-in policy) a
 ```
 
 `memory_capacity_blocks: 1` leaves a one-block host-memory tier, as in the paper's configurations, so KV moves between the GPU and flash.
+The DRAM experiment replaces it with `global_segment_size_gb`, rank 0's share of a node's host-DRAM pool ([experiments/README.md](../experiments/README.md#coverage-experiments)).
 The following command replays the 400-request window of the SMOKE experiment through these files with the experiments' scheduler settings.
 It needs the HBF plugin (`pip install -e examples/storage/hbf`) and `dataset/windows/smoke_w0.jsonl` from [experiments/README.md](../experiments/README.md#setup).
 

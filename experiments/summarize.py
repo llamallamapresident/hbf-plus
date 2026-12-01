@@ -144,6 +144,8 @@ def row_for(cell_dir: Path) -> dict | None:
         "output_tok_ps": result["output_token_ps"],
         "gpu_prefix_hit_rate": result["prefix_cache_hit_rate"],
         "flash_hit_tokens": result["mooncake_disk_hit_tokens"],
+        # Tokens loaded from the store's host-memory tier (the DRAM systems).
+        "dram_hit_tokens": result.get("mooncake_memory_hit_tokens", 0),
         "kv_capacity_tokens_per_gpu": result["kv_cache_capacity_tokens_per_dp_rank"],
         "save_wait_s": result["connector_save_wait_time"],
         "load_wait_s": result["connector_load_wait_time"],
