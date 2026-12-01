@@ -60,7 +60,7 @@ python -m pip install \
   -e '.[dev,eplb,experiments]' \
   -e examples/storage/hbf \
   --extra-index-url https://download.pytorch.org/whl/cpu
-python -m pytest tests -q           # 165 tests, 3 skip without orjson or torch
+python -m pytest tests -q           # 166 tests, 3 skip without orjson or torch
 ```
 
 The `eplb` extra installs PyTorch for the vendored DeepSeek EPLB placement, and the extra index supplies its CPU build.

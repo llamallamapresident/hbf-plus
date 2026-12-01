@@ -107,10 +107,15 @@ class OffloadTier(EraseUnitLog):
             threshold=config.offload_admission_threshold,
             history_factor=config.offload_admission_history_factor,
         )
+        # A DWPD rating is stated on the device's rated capacity when its
+        # profile records one (dwpd_capacity_bytes), else on the modeled one.
+        self.budget_capacity_bytes = (
+            self.profile.get("dwpd_capacity_bytes") or self.backend.capacity_bytes
+        ) * self.channels
         self.budget = (
             WriteBudget(
                 config.write_budget_dwpd,
-                self.backend.capacity_bytes * self.channels,
+                self.budget_capacity_bytes,
                 self.block_bytes,
                 config.write_budget_burst_s,
             )
@@ -459,6 +464,11 @@ class OffloadTier(EraseUnitLog):
             "erase_unit_groups": self.groups,
             "tier_planes": self._planes.planes if self._planes is not None else None,
         }
+        if self.budget is not None:
+            # Only budgeted runs carry it, so other results keep their fields.
+            profile["hbfplus"][
+                "write_budget_capacity_bytes"
+            ] = self.budget_capacity_bytes
         return profile
 
 

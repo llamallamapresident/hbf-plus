@@ -177,6 +177,39 @@ class StoreIntegrationTest(unittest.TestCase):
         self.assertEqual(metrics["write_blocks"], 1)
         self.assertEqual(metrics["budget_denied_blocks"], 2)
 
+    def test_write_budget_refills_on_the_rated_capacity(self):
+        # Half a CM7-V drive per rank: 1.5 TB modeled and 1.6 TB rated. 3 DWPD
+        # of 1.6 TB refills 3 x 1.6e12 / 86,400 = 55,555,555.6 B/s; the modeled
+        # capacity would give 52,083,333.3 B/s.
+        def tier(preset, stacks, **options):
+            config = parse_mooncake_config(
+                {
+                    "memory_capacity_blocks": 1,
+                    "write_budget_dwpd": 3.0,
+                    "offload": {
+                        "backend": "tokensim_hbf:HBFBackend",
+                        "name": "ssd",
+                        "config": {"preset": preset, "stacks": stacks},
+                    },
+                    **options,
+                }
+            )
+            return MooncakeStore(config, block_bytes=1 << 20).offload
+
+        ssd = tier("kioxia_cm7v", 0.5)
+        self.assertAlmostEqual(ssd.budget.rate * (1 << 20), 3 * 1.6e12 / 86_400)
+        self.assertAlmostEqual(
+            ssd.describe()["hbfplus"]["write_budget_capacity_bytes"], 1.6e12
+        )
+        # Two per-rank channels pool two rated capacities.
+        pooled = tier("kioxia_cm7v", 0.5, media_queue="per_rank", media_channels=2)
+        self.assertAlmostEqual(pooled.budget.rate / ssd.budget.rate, 2.0)
+        # A device without a rated capacity keeps its modeled one: 4 x 512 GiB.
+        hbf = tier("hbfsim_mbzuai", 4)
+        self.assertAlmostEqual(
+            hbf.budget.rate * (1 << 20), 3.0 * 4 * (512 << 30) / 86_400
+        )
+
     def test_media_queue_serializes_writes(self):
         # Each write is 64 B at 64 B/s: one second of service.
         free = store()
