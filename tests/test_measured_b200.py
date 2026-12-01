@@ -19,7 +19,8 @@ from TokenSim.latency import build_latency_backend
 from TokenSim.latency.operator_table import collective_model_for
 
 ROOT = Path(__file__).resolve().parents[1]
-TOPOLOGY = "hgx_b200_8x_xdr"
+TOPOLOGY = "hgx_b200_8x_xdr_measured"  # the analytical cells' node (opt-in)
+UPSTREAM_TOPOLOGY = "hgx_b200_8x_xdr"  # upstream TokenSim's node, unchanged
 STOCK = "b200_sxm"  # the measured device: 180 GiB at 7.7 TB/s
 TP = 8
 
@@ -63,10 +64,10 @@ def allreduce_rows(package):
     )
 
 
-def analytical_collectives(hw, device_id=STOCK):
+def analytical_collectives(hw, device_id=STOCK, topology=TOPOLOGY):
     """The collective model a TP8 worker builds under the analytical backend."""
     placement = TopologyPlacement(
-        topology=hw.topology(TOPOLOGY),
+        topology=hw.topology(topology),
         device_index_by_worker={rank: rank for rank in range(TP)},
     )
     model = collective_model_for(
@@ -111,12 +112,30 @@ class AllReduceAgainstMeasuredTest(unittest.TestCase):
     def test_b200_devices_share_the_communication_settings(self):
         # The HBM comparison changes only memory, so every B200 package
         # variant must price a collective exactly as the stock B200 does.
-        stock = self.estimate(10240)
-        for path in sorted((ROOT / "data/devices").rglob("b200_sxm*.yaml")):
-            model, layout = analytical_collectives(self.hw, path.stem)
+        for topology in (TOPOLOGY, UPSTREAM_TOPOLOGY):
+            stock_model, layout = analytical_collectives(self.hw, STOCK, topology)
             query = CollectiveQuery("all_reduce", 10240, layout, "bf16")
-            with self.subTest(device=path.stem):
-                self.assertEqual(model.estimate(query).latency_us, stock)
+            stock = stock_model.estimate(query).latency_us
+            for path in sorted((ROOT / "data/devices").rglob("b200_sxm*.yaml")):
+                model, _ = analytical_collectives(self.hw, path.stem, topology)
+                with self.subTest(topology=topology, device=path.stem):
+                    self.assertEqual(model.estimate(query).latency_us, stock)
+
+    def test_upstream_topology_keeps_upstream_cost(self):
+        # hgx_b200_8x_xdr stays as upstream TokenSim has it, so the regression
+        # check (experiments/validation/validate_regression.py, b200_sxm_hbf2)
+        # still compares equal inputs. Tree: 10 us launch, 6 rounds of 1 us,
+        # 2 (M + 4 MiB) bytes at 900 GB/s x 0.4.
+        model, layout = analytical_collectives(
+            self.hw, "b200_sxm_hbf2", UPSTREAM_TOPOLOGY
+        )
+        result = model.estimate(CollectiveQuery("all_reduce", 10240, layout, "bf16"))
+        expected = 10.0 + 6 * 1.0 + 2 * (10240 + 4194304) / (900e9 * 0.4) * 1e6
+        self.assertAlmostEqual(result.latency_us, expected, places=9)
+        self.assertAlmostEqual(result.latency_us, 39.358578, places=6)
+        self.assertEqual(
+            (result.levels[0].algorithm, result.levels[0].steps), ("tree", 6)
+        )
 
 
 class GemmAgainstMeasuredTest(unittest.TestCase):

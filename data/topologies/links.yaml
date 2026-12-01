@@ -53,9 +53,10 @@ links:
     collective_efficiency: 0.4
     source_id: nvidia-gb300-nvl72-page
     notes: 1.8 TB/s bidirectional per GPU; 72-GPU single NVLink domain.
-  # The 8-GPU HGX B200/B300 node (topology hgx_b200_8x_xdr, whose node level
-  # uses the custom_allreduce algorithm). The three timing values below and the
-  # B200's collective_launch_us of 0.5 us are fitted to the measured vLLM 0.24.0
+  # The 8-GPU HGX B200 node of the opt-in topology hgx_b200_8x_xdr_measured,
+  # whose node level uses the custom_allreduce algorithm. hgx_b200_8x_xdr keeps
+  # nvlink5 as upstream has it. The three timing values below and that
+  # topology's collective_launch_us of 0.5 us are fitted to the measured vLLM 0.24.0
   # custom all-reduce of the stock B200 (data/operator_data/b200_sxm/vllm:
   # bf16, 8 GPUs, one node; AIConfigurator import). A grid search (launch 0 to
   # 3 us and round 5 to 10 us in 0.05 us steps, half-bandwidth 0 to 32 KiB,
@@ -73,7 +74,7 @@ links:
   # 900 GB/s from 32 MiB to 512 MiB.
   # tests/test_measured_b200.py checks the fit at every measured size.
   nvlink5_hgx:
-    display_name: NVLink 5 via NVSwitch in an 8-GPU HGX B200/B300 node, aggregate per GPU
+    display_name: NVLink 5 via NVSwitch in an 8-GPU HGX B200 node, fitted to vLLM's custom all-reduce, aggregate per GPU
     bandwidth_per_direction_bytes_per_s: 900.0e9
     latency_us: 7.0
     duplex: full

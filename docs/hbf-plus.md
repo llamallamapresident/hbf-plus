@@ -413,8 +413,8 @@ The policy steps keep their request streams and miss ratios in a scratch directo
 Pass the same `--work <dir>` to every step when `lcs` runs on another system, such as Windows Subsystem for Linux (WSL).
 `experiments/validation/` keeps the outputs.
 The fork matches upstream TokenSim on all 108 compared result fields, for the dense model (`regression.txt`) and, with `--moe`, for Qwen3-235B-A22B with expert parallelism 8 (`regression_moe.txt`).
-Both files predate the B200 all-reduce fit ([operator-latency-model.md](operator-latency-model.md#b200-custom-all-reduce-fit)), which changed this fork's `hgx_b200_8x_xdr` topology and B200 device files.
-Upstream keeps the earlier values, so a rerun of the regression on that topology compares different communication costs.
+The B200 all-reduce fit ([operator-latency-model.md](operator-latency-model.md#b200-custom-all-reduce-fit)) is opt-in: the regression's `hgx_b200_8x_xdr` topology and B200 device files keep upstream's values, so the defaults still reproduce upstream.
+The experiments opt into the fit through the `hgx_b200_8x_xdr_measured` topology.
 One difference remains with every option at its default: a write of several blocks under one key that is refused for lack of space still evicts the victims it gathered, where upstream evicts none.
 TokenSim's stores write one block per key, so a serving run never takes this path.
 The eviction ports match libCacheSim 0.3.5 (`policies.csv`): LRU, FIFO and LFU exactly, ARC within 1.0 point of miss ratio, and S3-FIFO within 0.35 points on average.

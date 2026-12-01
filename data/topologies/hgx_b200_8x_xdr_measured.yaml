@@ -1,0 +1,19 @@
+schema_version: 1
+topology_id: hgx_b200_8x_xdr_measured
+description: "hgx_b200_8x_xdr with the node's all-reduce fitted to the stock B200's measured vLLM custom all-reduce (links.yaml, nvlink5_hgx). Opt-in: hgx_b200_8x_xdr keeps upstream's values."
+source_id: vllm-custom-allreduce-b200-fit
+# Fitted together with nvlink5_hgx (links.yaml). It replaces the device's
+# collective_launch_us (10 us in the B200 files) for every collective here.
+collective_launch_us: 0.5
+levels:
+  - name: node
+    size: 8
+    link: nvlink5_hgx
+    fabric: switched
+    collective_algorithm: custom_allreduce
+  - name: cluster
+    size: null
+    link: ethernet800Gb
+    fabric: fat_tree
+    links_per_endpoint: 8
+    oversubscription: 1.0

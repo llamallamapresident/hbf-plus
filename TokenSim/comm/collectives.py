@@ -31,7 +31,8 @@ round: every rank reads each peer's whole buffer), ``auto`` picks the faster
 of ring and tree per level, matching what NCCL's tuner does in practice, and
 ``custom_allreduce`` the faster of one_shot and direct for all-reduce, as
 vLLM's and TensorRT-LLM's custom all-reduce kernels switch from one-shot to
-two-shot as messages grow."""
+two-shot as messages grow. A topology's ``collective_launch_us``, when set,
+replaces ``launch_us`` for every collective on it."""
 
 from __future__ import annotations
 
@@ -90,6 +91,9 @@ class CollectiveModel:
             if launch_us is None
             else launch_us
         )
+        if topology.collective_launch_us is not None:
+            # The topology's collective kernel carries its own launch cost.
+            self.launch_us = topology.collective_launch_us
         self.family = family
         # Optional OperatorLookup with ``collective`` and/or ``ep_all2all`` tables.
         self.measured_lookup = (

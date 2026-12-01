@@ -6,6 +6,7 @@ and a 2 us launch. Every expected value below is that arithmetic by hand.
 """
 
 import unittest
+from dataclasses import replace
 
 from TokenSim.comm.collective_types import CollectiveQuery, _rounds
 from TokenSim.comm.collectives import CollectiveModel
@@ -98,6 +99,30 @@ class CustomAllReduceTest(unittest.TestCase):
         result = estimate(model("auto"), "all_reduce", 1.0e6, algorithm="one_shot")
         self.assertEqual(result.levels[0].steps, 1)
         self.assertAlmostEqual(result.latency_us, 143.0, places=9)
+
+
+class TopologyLaunchTest(unittest.TestCase):
+    def test_topology_launch_replaces_the_device_launch(self):
+        base = model("custom_allreduce")
+        topology = replace(base.topology, collective_launch_us=0.25)
+        collectives = CollectiveModel(
+            topology, base.links, launch_us=LAUNCH_US, fallback="analytical_only"
+        )
+        # one-shot 0.25 + 1 + 7 * 4096 / 5e4 = 1.82344 us
+        result = estimate(collectives, "all_reduce", 4096)
+        self.assertAlmostEqual(result.latency_us, 1.82344, places=9)
+        self.assertEqual(result.launch_us, 0.25)
+        self.assertEqual(topology.to_dict()["collective_launch_us"], 0.25)
+
+    def test_without_a_topology_launch_the_device_launch_stays(self):
+        collectives = model("custom_allreduce")
+        self.assertIsNone(collectives.topology.collective_launch_us)
+        self.assertEqual(collectives.launch_us, LAUNCH_US)
+        self.assertNotIn("collective_launch_us", collectives.topology.to_dict())
+
+    def test_negative_topology_launch_is_rejected(self):
+        with self.assertRaises(ConfigurationError):
+            replace(model("auto").topology, collective_launch_us=-1.0)
 
 
 if __name__ == "__main__":

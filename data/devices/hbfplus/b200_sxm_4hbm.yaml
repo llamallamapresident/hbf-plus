@@ -79,7 +79,7 @@ analytical:
   grade: D
   memory_efficiency: 0.8
   kernel_launch_us: 3.0
-  collective_launch_us: 0.5
+  collective_launch_us: 10.0
   multiprocessor_count: 148
   notes: Efficiency and launch parameters are carried from the base GPU and have not been calibrated for
     this memory variant.

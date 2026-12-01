@@ -8,11 +8,12 @@ cells use (``--latency_backend analytical``) on the full-HBM package (8 stacks,
 8 TB/s) and the half-HBM package (4 stacks, 4 TB/s), under three all-reduce
 settings:
 
-    before    the settings before the B200 fit: link nvlink5 (1 us per round,
-              4 MiB half-bandwidth point, efficiency 0.4), ring or tree, and a
-              10 us collective launch
-    fitted    the repository's settings (data/topologies/links.yaml,
-              nvlink5_hgx, and the B200 device files)
+    upstream  topology hgx_b200_8x_xdr as upstream TokenSim has it: link
+              nvlink5 (1 us per round, 4 MiB half-bandwidth point, efficiency
+              0.4), ring or tree, and the device's 10 us collective launch
+    fitted    topology hgx_b200_8x_xdr_measured, which the analytical cells of
+              the matrix use: link nvlink5_hgx, one-shot or two-shot, and its
+              own 0.5 us collective launch
     measured  the stock B200's measured vLLM custom all-reduce
               (data/operator_data/b200_sxm/vllm), as the MEAS cells read it
 
@@ -42,7 +43,6 @@ from __future__ import annotations
 import argparse
 import math
 import sys
-from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -50,11 +50,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from TokenSim.comm.collectives import CollectiveModel  # noqa: E402
 from TokenSim.config.parallel_config import ParallelConfig  # noqa: E402
 from TokenSim.config.parallel_config import ParallelRankInfo  # noqa: E402
 from TokenSim.hardware import HardwareContext  # noqa: E402
-from TokenSim.hardware.links import LinkCatalog, LinkClass  # noqa: E402
 from TokenSim.hardware.topology import TopologyPlacement  # noqa: E402
 from TokenSim.latency import build_latency_backend  # noqa: E402
 from TokenSim.latency.operator_table import collective_model_for  # noqa: E402
@@ -62,21 +60,15 @@ from TokenSim.operator_data.analytical import Calibration  # noqa: E402
 from TokenSim.parallel import ParallelCommunicator  # noqa: E402
 
 MODEL = "qwen3-32b.yaml"
-TOPOLOGY = "hgx_b200_8x_xdr"
+TOPOLOGIES = {
+    "upstream": "hgx_b200_8x_xdr",
+    "fitted": "hgx_b200_8x_xdr_measured",
+    "measured": "hgx_b200_8x_xdr",  # as the measured arms of MEAS and MEASA
+}
 TP = 8
 PACKAGES = {"full": "b200_sxm_8hbm", "half": "b200_sxm_4hbm"}
 MEASURED_DEVICE = "b200_sxm"
-SETTINGS = ("before", "fitted", "measured")
-# The node link and launch before the fit (commit 15d5162).
-BEFORE_LINK = LinkClass(
-    "nvlink5_before_fit",
-    "NVLink 5 settings before the B200 fit",
-    900.0e9,
-    1.0,
-    half_bandwidth_bytes=4194304,
-    collective_efficiency=0.4,
-)
-BEFORE_LAUNCH_US = 10.0
+SETTINGS = tuple(TOPOLOGIES)
 PARTS = {
     "weights": "weight reads (HBM)",
     "kv": "KV reads (HBM)",
@@ -98,35 +90,21 @@ def node_placement(topology) -> TopologyPlacement:
 
 def collectives(hw: HardwareContext, setting: str, device_id: str):
     """The collective model and topology one TP8 worker uses under a setting."""
-    topology = hw.topology(TOPOLOGY)
-    device = hw.device(device_id)
-    if setting == "before":
-        node = replace(
-            topology.levels[0],
-            link=BEFORE_LINK.link_id,
-            collective_algorithm="auto",
-        )
-        topology = replace(topology, levels=(node, *topology.levels[1:]))
-        links = LinkCatalog(
-            [BEFORE_LINK, *(hw.link(level.link) for level in topology.levels[1:])]
-        )
-        model = CollectiveModel(
-            topology, links, launch_us=BEFORE_LAUNCH_US, fallback="analytical_only"
-        )
-        return model, topology
-    placement = node_placement(topology)
-    if setting == "fitted":
-        model = collective_model_for(
-            device, placement, hw.links, None, fallback="analytical_only"
-        )
-    elif setting == "measured":
+    if setting not in TOPOLOGIES:
+        raise ValueError(f"unknown setting {setting!r}; expected one of {SETTINGS}")
+    topology = hw.topology(TOPOLOGIES[setting])
+    package, fallback = None, "analytical_only"
+    if setting == "measured":
         # table_only: a size the table cannot answer stops the script.
         package = hw.operator_package(MEASURED_DEVICE, "vllm")
-        model = collective_model_for(
-            device, placement, hw.links, package, fallback="table_only"
-        )
-    else:
-        raise ValueError(f"unknown setting {setting!r}; expected one of {SETTINGS}")
+        fallback = "table_only"
+    model = collective_model_for(
+        hw.device(device_id),
+        node_placement(topology),
+        hw.links,
+        package,
+        fallback=fallback,
+    )
     return model, topology
 
 

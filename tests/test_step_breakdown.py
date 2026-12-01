@@ -33,8 +33,8 @@ class StepBreakdownTest(unittest.TestCase):
         backend = step_breakdown.decode_backend(self.hw, setting, package)
         return step_breakdown.step_parts(backend, batch, context)
 
-    def test_batch_1_before_the_fit_by_hand(self):
-        parts = self.parts("before", "full", 1, 1024)
+    def test_batch_1_on_the_upstream_topology_by_hand(self):
+        parts = self.parts("upstream", "full", 1, 1024)
         self.assertEqual(WEIGHT_BYTES, 7_995_883_520)
         self.assertAlmostEqual(
             parts["weights"], WEIGHT_BYTES / FULL_HBM_BYTES_PER_US, places=6
@@ -69,7 +69,7 @@ class StepBreakdownTest(unittest.TestCase):
     def test_fitted_allreduce_is_the_one_shot_formula(self):
         parts = self.parts("fitted", "full", 1, 1024)
         link = self.hw.link("nvlink5_hgx")
-        launch = self.hw.device("b200_sxm_8hbm").analytical["collective_launch_us"]
+        launch = self.hw.topology("hgx_b200_8x_xdr_measured").collective_launch_us
         bandwidth = link.bandwidth_per_direction_bytes_per_s
         bandwidth *= link.collective_efficiency
         one_shot = launch + link.latency_us

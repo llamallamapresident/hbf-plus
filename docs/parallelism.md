@@ -156,7 +156,7 @@ Clusters with mixed device or network link types require an explicit topology.
 `TokenSim/comm/collectives.py` estimates communication operations involving a group of ranks, called collectives.
 For each topology level crossed by the TP or EP group, the alpha-beta model adds fixed transfer latency and a term based on message size and bandwidth.
 The topology selects a ring, tree, direct or one-shot communication algorithm at each level.
-The 8-GPU B200 node (`hgx_b200_8x_xdr`) prices all-reduce as the serving frameworks' custom all-reduce kernel, fitted to the B200's measured vLLM table (section 6.6 of the operator latency model).
+The opt-in `hgx_b200_8x_xdr_measured` topology prices the 8-GPU B200 node's all-reduce as the serving frameworks' custom all-reduce kernel, fitted to the B200's measured vLLM table (section 6.6 of the operator latency model); `hgx_b200_8x_xdr` keeps upstream's ring and tree.
 If the device's `collective` table contains matching measurements for the operation, data type, group size and node count, the simulator uses that curve.
 Missing measurements follow `--latency_fallback`: `table_first` uses a formula and records the missing query, while `table_only` returns an error.
 Point-to-point transfers (PP activations, prefill-to-decode KV) use the link of the lowest topology level shared by the two workers.

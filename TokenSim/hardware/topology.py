@@ -93,11 +93,19 @@ class TopologySpec:
     source_id: str = "unspecified"
     # Reserved for measured collective tables keyed by topology.
     collective_table_scope: str | None = None
+    # Launch cost (us) of every collective priced on this topology. When set it
+    # replaces the device's analytical.collective_launch_us: the levels'
+    # collective_algorithm names the kernel, and the launch belongs to it.
+    collective_launch_us: float | None = None
 
     def __post_init__(self) -> None:
         if not self.levels:
             raise ConfigurationError(
                 f"topology {self.topology_id!r} needs at least one level"
+            )
+        if self.collective_launch_us is not None and self.collective_launch_us < 0:
+            raise ConfigurationError(
+                f"topology {self.topology_id!r}: collective_launch_us must be non-negative"
             )
         for level in self.levels[:-1]:
             if level.size is None:
@@ -133,6 +141,11 @@ class TopologySpec:
             description=str(raw.get("description", "")),
             source_id=str(raw.get("source_id", "unspecified")),
             collective_table_scope=raw.get("collective_table_scope"),
+            collective_launch_us=(
+                float(raw["collective_launch_us"])
+                if raw.get("collective_launch_us") is not None
+                else None
+            ),
         )
 
     @classmethod
@@ -236,7 +249,7 @@ class TopologySpec:
         return links.get(self.levels[level_index].link)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        result = {
             "topology_id": self.topology_id,
             "levels": [
                 {
@@ -250,6 +263,9 @@ class TopologySpec:
                 for level in self.levels
             ],
         }
+        if self.collective_launch_us is not None:
+            result["collective_launch_us"] = self.collective_launch_us
+        return result
 
 
 @dataclass(frozen=True)

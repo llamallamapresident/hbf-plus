@@ -62,7 +62,7 @@ The following table lists those corrections.
 | --- | --- | --- |
 | `analytical.memory_efficiency` | 0.8 | `mem_bw_empirical_scaling_factor` |
 | `analytical.kernel_launch_us` | 3.0 | `mem_empirical_constant_latency` (3 µs) |
-| `analytical.collective_launch_us` | 10.0 (B200 and B300: 0.5, fitted) | `node.p2p_latency` (10 µs) |
+| `analytical.collective_launch_us` | 10.0 | `node.p2p_latency` (10 µs) |
 | `memory.reserved_bytes` | 4,169,138,176 (392 MB NCCL buffers + 3.5 GB runtime reserve) | `misc.nccl_mem[8] + misc.other_mem` |
 
 The Intel B60 file uses its upstream values: memory efficiency 0.5, point-to-point transfer latency 2 µs and reserved memory 500 MiB.
