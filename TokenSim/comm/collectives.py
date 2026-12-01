@@ -31,12 +31,13 @@ round: every rank reads each peer's whole buffer), ``auto`` picks the faster
 of ring and tree per level, matching what NCCL's tuner does in practice, and
 ``custom_allreduce`` the faster of one_shot and direct for all-reduce, as
 vLLM's and TensorRT-LLM's custom all-reduce kernels switch from one-shot to
-two-shot as messages grow. A topology's ``collective_launch_us``, when set,
-replaces ``launch_us`` for every collective on it."""
+two-shot as messages grow. A topology's ``allreduce`` override changes the
+pricing of its all-reduces only (``CollectiveModel._allreduce_model``)."""
 
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from typing import Any, Mapping
 from TokenSim.errors import ConfigurationError
 from TokenSim.hardware.links import LinkCatalog, LinkClass
@@ -65,6 +66,10 @@ class CollectiveModel:
     ``missing_report``; ``table_only`` raises :class:`MissingOperatorDataError`
     instead, so a run can never silently rest on communication formulas;
     ``analytical_only`` never consults the tables.
+
+    ``launch_us`` prices every collective except the all-reduces of a topology
+    with an ``allreduce`` override, which use that override's launch, and
+    ``allreduce_lookup``, its measured table, whatever ``fallback`` is.
     """
 
     def __init__(
@@ -78,6 +83,7 @@ class CollectiveModel:
         measured_nodes_field: str = "nodes",
         fallback: str = "table_first",
         missing_report: MissingShapeReport | None = None,
+        allreduce_lookup: Any | None = None,
     ) -> None:
         topology.validate_links(links)
         if fallback not in FALLBACK_POLICIES:
@@ -91,10 +97,8 @@ class CollectiveModel:
             if launch_us is None
             else launch_us
         )
-        if topology.collective_launch_us is not None:
-            # The topology's collective kernel carries its own launch cost.
-            self.launch_us = topology.collective_launch_us
         self.family = family
+        self.allreduce_model = self._allreduce_model(allreduce_lookup)
         # Optional OperatorLookup with ``collective`` and/or ``ep_all2all`` tables.
         self.measured_lookup = (
             measured_lookup if fallback != "analytical_only" else None
@@ -111,10 +115,40 @@ class CollectiveModel:
             return CollectiveEstimate(
                 0.0, query.operation, n, query.message_bytes, "analytical", "trivial"
             )
+        if self.allreduce_model is not None and query.operation == "all_reduce":
+            return self.allreduce_model.estimate(query)
         measured = self._measured(query)
         if measured is not None:
             return measured
         return self.analytical(query)
+
+    def _allreduce_model(self, lookup: Any | None) -> "CollectiveModel | None":
+        """Table-first all-reduce model of the topology's ``allreduce`` override."""
+        override = self.topology.allreduce
+        if override is None:
+            return None
+        if lookup is None:
+            raise ConfigurationError(
+                f"topology {self.topology.topology_id!r} prices all-reduce from "
+                f"{override.table!r}; pass that package's lookup as allreduce_lookup"
+            )
+        node = replace(
+            self.topology.levels[0],
+            link=override.link,
+            collective_algorithm=override.algorithm,
+        )
+        formula = replace(
+            self.topology, levels=(node, *self.topology.levels[1:]), allreduce=None
+        )
+        # Sizes outside the table follow the formula; misses go unrecorded.
+        return CollectiveModel(
+            formula,
+            self.links,
+            launch_us=override.launch_us,
+            family=self.family,
+            measured_lookup=lookup,
+            fallback="table_first",
+        )
 
     def analytical(self, query: CollectiveQuery) -> CollectiveEstimate:
         layout = query.layout

@@ -171,3 +171,21 @@ class RobustCellTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TopologyForTest(unittest.TestCase):
+    def test_measured_tables_keep_the_upstream_node(self):
+        import systems
+
+        for extra, expected in (
+            ([], systems.TOPOLOGY),
+            (["--latency_backend", "analytical"], systems.TOPOLOGY),
+            (["--latency_backend", "operator_table"], systems.UPSTREAM_TOPOLOGY),
+            (["--latency_backend=operator_table"], systems.UPSTREAM_TOPOLOGY),
+            (
+                ["--latency_backend=operator_table", "--latency_backend", "analytical"],
+                systems.TOPOLOGY,
+            ),
+        ):
+            with self.subTest(extra=extra):
+                self.assertEqual(systems.topology_for(extra), expected)

@@ -12,9 +12,9 @@ settings:
     upstream  topology hgx_b200_8x_xdr as upstream TokenSim has it: link
               nvlink5 (1 us per round, 4 MiB half-bandwidth point, efficiency
               0.4), ring or tree, and the device's 10 us collective launch
-    fitted    topology hgx_b200_8x_xdr_measured, which the analytical cells of
-              the matrix use: link nvlink5_hgx, one-shot or two-shot, and its
-              own 0.5 us collective launch
+    opt-in    topology hgx_b200_8x_xdr_measured, which the analytical cells of
+              the matrix use: all-reduce from the measured table below, the
+              fit to it (nvlink5_hgx) only outside the table's sizes
     measured  the stock B200's measured vLLM custom all-reduce
               (data/operator_data/b200_sxm/vllm), as the MEAS cells read it
 
@@ -57,13 +57,16 @@ from TokenSim.hardware import HardwareContext  # noqa: E402
 from TokenSim.hardware.topology import TopologyPlacement  # noqa: E402
 from TokenSim.latency import build_latency_backend  # noqa: E402
 from TokenSim.latency.operator_table import collective_model_for  # noqa: E402
+from TokenSim.latency.operator_table.communication import (  # noqa: E402
+    allreduce_package_for,
+)
 from TokenSim.operator_data.analytical import Calibration  # noqa: E402
 from TokenSim.parallel import ParallelCommunicator  # noqa: E402
 
 MODEL = "qwen3-32b.yaml"
 TOPOLOGIES = {
     "upstream": "hgx_b200_8x_xdr",
-    "fitted": "hgx_b200_8x_xdr_measured",
+    "opt-in": "hgx_b200_8x_xdr_measured",
     "measured": "hgx_b200_8x_xdr",  # as the measured arms of MEAS and MEASA
 }
 TP = 8
@@ -105,6 +108,7 @@ def collectives(hw: HardwareContext, setting: str, device_id: str):
         hw.links,
         package,
         fallback=fallback,
+        allreduce_package=allreduce_package_for(hw, topology),
     )
     return model, topology
 

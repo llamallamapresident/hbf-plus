@@ -53,8 +53,8 @@ class StepBreakdownTest(unittest.TestCase):
         self.assertAlmostEqual(parts["total"], named, places=6)
 
     def test_half_hbm_doubles_only_the_hbm_parts(self):
-        full = self.parts("fitted", "full", 64, 1024)
-        half = self.parts("fitted", "half", 64, 1024)
+        full = self.parts("opt-in", "full", 64, 1024)
+        half = self.parts("opt-in", "half", 64, 1024)
         for name in step_breakdown.HBM_PARTS:
             self.assertAlmostEqual(half[name], 2 * full[name], places=6)
         for name in ("compute", "launches", "allreduce", "overhead", "fixed"):
@@ -66,15 +66,15 @@ class StepBreakdownTest(unittest.TestCase):
             places=12,
         )
 
-    def test_fitted_allreduce_is_the_one_shot_formula(self):
-        parts = self.parts("fitted", "full", 1, 1024)
-        link = self.hw.link("nvlink5_hgx")
-        launch = self.hw.topology("hgx_b200_8x_xdr_measured").collective_launch_us
-        bandwidth = link.bandwidth_per_direction_bytes_per_s
-        bandwidth *= link.collective_efficiency
-        one_shot = launch + link.latency_us
-        one_shot += 7 * (10240 + link.half_bandwidth_bytes) / bandwidth * 1e6
-        self.assertAlmostEqual(parts["allreduce_each"], one_shot, places=9)
+    def test_opt_in_all_reduce_reads_the_measured_table(self):
+        # hgx_b200_8x_xdr_measured prices all-reduce as the MEAS arms do.
+        for batch in (1, 64):
+            opt_in = self.parts("opt-in", "full", batch, 1024)
+            measured = self.parts("measured", "full", batch, 1024)
+            with self.subTest(batch=batch):
+                self.assertAlmostEqual(
+                    opt_in["allreduce_each"], measured["allreduce_each"], places=9
+                )
 
     def test_measured_allreduce_interpolates_on_a_log_axis(self):
         parts = self.parts("measured", "full", 1, 1024)
@@ -90,7 +90,7 @@ class StepBreakdownTest(unittest.TestCase):
         self.assertAlmostEqual(parts["allreduce_each"], expected, places=9)
 
     def test_a_missing_kernel_stops_the_script(self):
-        backend = step_breakdown.decode_backend(self.hw, "fitted", "full")
+        backend = step_breakdown.decode_backend(self.hw, "opt-in", "full")
         complete = step_breakdown.operators
 
         def drop_last(*args):

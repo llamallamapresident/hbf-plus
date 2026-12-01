@@ -6,7 +6,7 @@ Each rung adds one production optimization to the one before it and prices
 the decode step on the full-HBM (8 TB/s) and half-HBM (4 TB/s) packages:
 
     0  as upstream          hgx_b200_8x_xdr and the analytical model
-    1  measured all-reduce  hgx_b200_8x_xdr_measured (fitted to vLLM's table)
+    1  measured all-reduce  hgx_b200_8x_xdr_measured (vLLM's measured table)
     2  CUDA graphs          the 3 us per-kernel launch becomes the shortest
                             measured kernel (ladder_tables.kernel_floor)
     3  production fusion    the kernels TensorRT-LLM launches per layer
@@ -144,7 +144,7 @@ class Ladder:
 
     def _rungs(self, package: str) -> list[Rung]:
         upstream = step_breakdown.decode_backend(self.hw, "upstream", package)
-        fitted = step_breakdown.decode_backend(self.hw, "fitted", package)
+        fitted = step_breakdown.decode_backend(self.hw, "opt-in", package)
         ops = self.operators(fitted)
         bandwidth = fitted.device.memory_bandwidth_bytes_per_s.value
         layers = fitted.layers_local

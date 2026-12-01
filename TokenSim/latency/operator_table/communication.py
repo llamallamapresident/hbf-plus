@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from TokenSim.comm.collectives import CollectiveModel
+from TokenSim.errors import ConfigurationError
 from TokenSim.hardware.device import DeviceSpec
 from TokenSim.operator_data.coverage import MissingShapeReport
 from TokenSim.operator_data.lookup import OperatorLookup
@@ -17,6 +18,7 @@ def collective_model_for(
     *,
     fallback: str = "table_first",
     missing_report: MissingShapeReport | None = None,
+    allreduce_package: OperatorDataPackage | None = None,
 ) -> CollectiveModel:
     """Build the collective model a worker on ``device`` should use.
 
@@ -37,4 +39,20 @@ def collective_model_for(
         launch_us=float(launch_us) if launch_us is not None else None,
         fallback=fallback,
         missing_report=missing_report,
+        allreduce_lookup=(
+            OperatorLookup(allreduce_package) if allreduce_package is not None else None
+        ),
     )
+
+
+def allreduce_package_for(hardware, topology) -> OperatorDataPackage | None:
+    """The package whose collective table a topology's all-reduce override names."""
+    override = topology.allreduce
+    if override is None:
+        return None
+    package = hardware.operator_package(*override.device_and_backend)
+    if package is None or "collective" not in package.tables:
+        raise ConfigurationError(
+            f"topology {topology.topology_id!r}: {override.table!r} has no collective table"
+        )
+    return package

@@ -629,7 +629,7 @@ t_collective  = launch_us + sum_l(t_l)
 The variables have the following meanings.
 
 - `alpha_l` is the hop latency of the level's link class.
-  For `nvlink5_hgx` it is the fitted cost of one synchronized round of the custom all-reduce kernel (section 6.6).
+  For `nvlink5_hgx`, which only an all-reduce override uses, it is the fitted cost of one synchronized round of the custom all-reduce kernel (section 6.6).
 - `beta_l` is that link class's bandwidth in each direction.
 - `links_l` counts the parallel links used by an endpoint at this level, configured as `links_per_endpoint`.
 - `c_l` is `LinkClass.collective_efficiency`, the fraction of peak bus bandwidth achieved by large collective transfers.
@@ -637,7 +637,7 @@ The variables have the following meanings.
 - `eff(M) = M / (M + half_bandwidth_bytes)` models how transfer bandwidth increases with message size.
   `half_bandwidth_bytes` is the message size at which bandwidth reaches half its peak value.
 - `launch_us` is the software launch and synchronization cost from the device's `analytical.collective_launch_us`, set to 10 us in the bundled NVIDIA files.
-  A topology's `collective_launch_us`, when set, replaces the device's value for every collective on that topology; only the opt-in `hgx_b200_8x_xdr_measured` sets it (0.5 us, section 6.6).
+  A topology's `allreduce` override (section 6.6) has its own launch, which applies to that topology's all-reduces only; every other collective keeps the device's value, and so does a `launch_us` passed to `CollectiveModel`.
   If unset, the family default is 8.0 us for NVIDIA, 0.5 us for Groq TSP and 10.0 us for generic devices.
 
 ### 6.2 Algorithms
@@ -651,7 +651,8 @@ The variables have the following meanings.
 | `auto` | -- | -- | Faster of ring and tree per level (matches the NCCL tuner); `direct` for all-to-all and send/recv, `tree` for broadcast |
 | `custom_allreduce` | -- | -- | Faster of `one_shot` and `direct` for all-reduce, as the custom all-reduce kernels switch from one-shot to two-shot as messages grow; `auto` for the other operations |
 
-A topology level can fix the algorithm with `collective_algorithm`, and a topology can set `collective_launch_us` (section 6.1).
+A topology level can fix the algorithm with `collective_algorithm`.
+A topology can also price its all-reduces separately with an `allreduce` block (section 6.6): `table` names an operator package as `<device>/<backend>`, and `link`, `algorithm` and `launch_us` give the innermost level's formula for sizes that table cannot answer.
 Other communication operations use the following round counts and message sizes.
 
 - **all_gather / reduce_scatter**: ring uses `n-1` rounds with `(n-1)/n * M` bytes; tree uses `log2(n)` rounds with `M` bytes; direct and one_shot use 1 round.
@@ -704,27 +705,31 @@ The formula uses the bundled `dgx_a100_8x_hdr` and `hgx_h100_8x_ndr` topologies 
 
 The formula is conservative at small message sizes, where launch overhead dominates; the measured tables cover these cases.
 
-#### B200 custom all-reduce fit
+#### B200 measured all-reduce
 
-The experiment matrix prices its main cells with the analytical model, so the 8-GPU B200 node has an opt-in fitted topology, `hgx_b200_8x_xdr_measured`.
-Its node level uses the `nvlink5_hgx` link and the `custom_allreduce` algorithm, and the topology sets `collective_launch_us` to 0.5 us.
+The experiment matrix prices its main cells with the analytical model, so the 8-GPU B200 node has an opt-in topology, `hgx_b200_8x_xdr_measured`.
+Its levels are those of `hgx_b200_8x_xdr`, and its `allreduce` block prices every all-reduce from the B200's measured vLLM 0.24.0 custom all-reduce (`data/operator_data/b200_sxm/vllm`, bf16, 8 GPUs, one node).
+The lookup and its interpolation are the measured backend's, so the analytical cells charge the all-reduce that the measured arms of MEAS and MEASA charge.
+Sizes the table cannot answer fall back to a fit to it: the `nvlink5_hgx` link, the `custom_allreduce` algorithm and a 0.5 us launch.
+Every other collective, including the analytical expert-parallel dispatch and combine, and every point-to-point transfer keep `nvlink5` and the device's 10 us launch.
 `hgx_b200_8x_xdr`, the `nvlink5` link and the device files keep upstream TokenSim's values, so a cluster that names `hgx_b200_8x_xdr` is priced as upstream prices it.
-The analytical cells of the experiment matrix select the fitted topology (`experiments/systems.py`), and the measured arms of MEAS and MEASA keep `hgx_b200_8x_xdr`.
-The target is the B200's measured vLLM 0.24.0 custom all-reduce (`data/operator_data/b200_sxm/vllm`, bf16, 8 GPUs, one node).
-A grid search chose the launch, the round latency, `half_bandwidth_bytes` and `collective_efficiency` that minimize the largest relative error over the rows from 8 KiB to 512 MiB.
-The search leaves out the 128 KiB and 256 KiB rows, where the kernel takes longer than at 512 KiB; the B300 table shows the same step.
-`data/topologies/links.yaml` records the search ranges and the result, and `tests/test_measured_b200.py` checks every measured size.
+The analytical cells of the experiment matrix select `hgx_b200_8x_xdr_measured` (`experiments/systems.py`), and the measured arms of MEAS and MEASA keep `hgx_b200_8x_xdr`.
+`tests/test_measured_b200.py` checks the topology against every measured size, the step at 128 KiB and 256 KiB included.
 
-| Setting | `hgx_b200_8x_xdr` | `hgx_b200_8x_xdr_measured` |
+The fallback fit came from a grid search over the launch, the round latency, `half_bandwidth_bytes` and `collective_efficiency` that minimizes the largest relative error over the rows from 8 KiB to 512 MiB.
+The search leaves out the 128 KiB and 256 KiB rows, where the kernel takes longer than at 512 KiB; the B300 table shows the same step.
+`data/topologies/links.yaml` records the search ranges and the result.
+
+| Fallback setting | `hgx_b200_8x_xdr` | Fit |
 | --- | --- | --- |
-| Node link | `nvlink5` | `nvlink5_hgx` |
-| Node algorithm | `auto` (ring or tree) | `custom_allreduce` (one-shot or two-shot) |
-| Collective launch | 10 us (device) | 0.5 us (topology) |
+| Link | `nvlink5` | `nvlink5_hgx` |
+| Algorithm | `auto` (ring or tree) | `custom_allreduce` (one-shot or two-shot) |
+| Collective launch | 10 us (device) | 0.5 us (`allreduce` block) |
 | `latency_us` (per round) | 1.0 us | 7.0 us |
 | `half_bandwidth_bytes` | 4 MiB | 16 KiB |
 | `collective_efficiency` | 0.4 | 0.355 |
 
-| Message size | Measured | `hgx_b200_8x_xdr` | Fitted | Fitted against measured |
+| Message size | Measured | `hgx_b200_8x_xdr` | Fit | Fit against measured |
 | --- | --- | --- | --- | --- |
 | 8 KiB | 8.1 us | 39.3 us | 8.0 us | -0.4% |
 | 16 KiB | 8.2 us | 39.4 us | 8.2 us | +0.0% |
@@ -744,10 +749,9 @@ The search leaves out the 128 KiB and 256 KiB rows, where the kernel takes longe
 | 256 MiB | 1,337.4 us | 1,349.3 us | 1,484.9 us | +11.0% |
 | 512 MiB | 2,604.0 us | 2,654.2 us | 2,955.2 us | +13.5% |
 
-The fit is within 2% from 8 KiB to 2 MiB outside the step and within 14% up to 512 MiB.
-At 128 KiB and 256 KiB it charges the one-shot cost, 10.7 and 13.6 us, against 25.8 and 26.1 us measured.
-A Qwen3-32B TP8 decode step sends 10 KiB per sequence in each all-reduce, so batches of 7 to 51 sequences send sizes between the 64 KiB and 512 KiB rows, where the measured lookup interpolates across the step.
-`experiments/step_breakdown.py` prints a decode step's parts on the full- and half-HBM packages under the upstream topology, the fitted topology and the measured table.
+The fit is within 2% from 8 KiB to 2 MiB outside the step and within 14% up to 512 MiB, and it charges 10.7 and 13.6 us at 128 KiB and 256 KiB against 25.8 and 26.1 us measured.
+The opt-in topology charges the table's own values instead: a Qwen3-32B TP8 decode step sends 10 KiB per sequence in each all-reduce, so batches of 7 to 51 sequences fall between the 64 KiB and 512 KiB rows, across the step.
+`experiments/step_breakdown.py` prints a decode step's parts on the full- and half-HBM packages under the upstream topology, the opt-in topology and the measured table.
 
 ### 6.7 Scope
 

@@ -6,13 +6,19 @@ and a 2 us launch. Every expected value below is that arithmetic by hand.
 """
 
 import unittest
+from types import SimpleNamespace
 from dataclasses import replace
 
 from TokenSim.comm.collective_types import CollectiveQuery, _rounds
 from TokenSim.comm.collectives import CollectiveModel
 from TokenSim.errors import ConfigurationError
 from TokenSim.hardware.links import LinkCatalog, LinkClass
-from TokenSim.hardware.topology import TopologyLevel, TopologySpec
+from TokenSim.hardware.topology import (
+    AllReduceOverride,
+    TopologyLevel,
+    TopologySpec,
+)
+from TokenSim.operator_data.lookup import MissingOperatorDataError
 
 LAUNCH_US = 2.0
 
@@ -101,28 +107,83 @@ class CustomAllReduceTest(unittest.TestCase):
         self.assertAlmostEqual(result.latency_us, 143.0, places=9)
 
 
-class TopologyLaunchTest(unittest.TestCase):
-    def test_topology_launch_replaces_the_device_launch(self):
-        base = model("custom_allreduce")
-        topology = replace(base.topology, collective_launch_us=0.25)
-        collectives = CollectiveModel(
-            topology, base.links, launch_us=LAUNCH_US, fallback="analytical_only"
+class TableStub:
+    """A collective table with one all-reduce row: 4,096 B in 1.5 us."""
+
+    def has_table(self, table):
+        return table == "collective"
+
+    def lookup(self, table, key, scaler=None):
+        if key["message_bytes"] != 4096:
+            raise MissingOperatorDataError(table, key, "outside", kind="out_of_range")
+        return SimpleNamespace(
+            latency_us=1.5, match_type="exact", source_id="stub", key=key, detail={}
         )
-        # one-shot 0.25 + 1 + 7 * 4096 / 5e4 = 1.82344 us
-        result = estimate(collectives, "all_reduce", 4096)
-        self.assertAlmostEqual(result.latency_us, 1.82344, places=9)
-        self.assertEqual(result.launch_us, 0.25)
-        self.assertEqual(topology.to_dict()["collective_launch_us"], 0.25)
 
-    def test_without_a_topology_launch_the_device_launch_stays(self):
-        collectives = model("custom_allreduce")
-        self.assertIsNone(collectives.topology.collective_launch_us)
-        self.assertEqual(collectives.launch_us, LAUNCH_US)
-        self.assertNotIn("collective_launch_us", collectives.topology.to_dict())
 
-    def test_negative_topology_launch_is_rejected(self):
+class AllReduceOverrideTest(unittest.TestCase):
+    def setUp(self):
+        base = model("auto")
+        self.override = AllReduceOverride(
+            "stub/table", "switch-test", "custom_allreduce", 0.25
+        )
+        topology = replace(base.topology, allreduce=self.override)
+        self.collectives = CollectiveModel(
+            topology,
+            base.links,
+            launch_us=LAUNCH_US,
+            fallback="analytical_only",
+            allreduce_lookup=TableStub(),
+        )
+
+    def test_all_reduce_reads_the_table_first(self):
+        result = estimate(self.collectives, "all_reduce", 4096)
+        self.assertEqual((result.latency_us, result.match_type), (1.5, "measured"))
+
+    def test_other_sizes_use_the_override_formula(self):
+        # two-shot 0.25 + 2 + 1.75e6 / 5e4 = 37.25 us
+        result = estimate(self.collectives, "all_reduce", 1.0e6)
+        self.assertEqual(result.levels[0].algorithm, "direct")
+        self.assertAlmostEqual(result.latency_us, 37.25, places=9)
+
+    def test_other_collectives_keep_the_levels_and_launch(self):
+        plain = model("auto")
+        self.assertEqual(self.collectives.launch_us, LAUNCH_US)
+        for operation in ("all_gather", "reduce_scatter", "all_to_all"):
+            with self.subTest(operation=operation):
+                self.assertEqual(
+                    estimate(self.collectives, operation, 4096),
+                    estimate(plain, operation, 4096),
+                )
+
+    def test_override_needs_its_table(self):
         with self.assertRaises(ConfigurationError):
-            replace(model("auto").topology, collective_launch_us=-1.0)
+            CollectiveModel(
+                self.collectives.topology,
+                self.collectives.links,
+                fallback="analytical_only",
+            )
+
+    def test_to_dict_lists_the_override_only_when_set(self):
+        self.assertEqual(
+            self.collectives.topology.to_dict()["allreduce"]["launch_us"], 0.25
+        )
+        self.assertNotIn("allreduce", model("auto").topology.to_dict())
+
+    def test_mapping_validates_the_table_and_launch(self):
+        raw = {
+            "table": "b200_sxm/vllm",
+            "link": "x",
+            "algorithm": "auto",
+            "launch_us": 1,
+        }
+        self.assertEqual(
+            AllReduceOverride.from_mapping(raw, "t").device_and_backend,
+            ("b200_sxm", "vllm"),
+        )
+        for bad in ({"table": "b200_sxm"}, {"launch_us": -1}):
+            with self.subTest(bad=bad), self.assertRaises(ConfigurationError):
+                AllReduceOverride.from_mapping({**raw, **bad}, "t")
 
 
 if __name__ == "__main__":

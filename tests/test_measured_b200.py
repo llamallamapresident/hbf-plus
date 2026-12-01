@@ -7,24 +7,29 @@ so these tests price the measured shapes with the same models and require
 each estimate to stay within a stated tolerance of the measured row.
 """
 
+import math
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from TokenSim.comm.collective_types import CollectiveQuery
+from TokenSim.comm.collective_types import CollectiveQuery, EPAllToAllQuery
 from TokenSim.config.parallel_config import ParallelConfig
 from TokenSim.hardware import HardwareContext
 from TokenSim.hardware.topology import TopologyPlacement
 from TokenSim.latency import build_latency_backend
 from TokenSim.latency.operator_table import collective_model_for
+from TokenSim.latency.operator_table.communication import allreduce_package_for
 
 ROOT = Path(__file__).resolve().parents[1]
-TOPOLOGY = "hgx_b200_8x_xdr_measured"  # the analytical cells' node (opt-in)
+# The analytical cells' node (opt-in): all-reduce from the vLLM table, the
+# fit to it (nvlink5_hgx) for sizes the table cannot answer.
+TOPOLOGY = "hgx_b200_8x_xdr_measured"
 UPSTREAM_TOPOLOGY = "hgx_b200_8x_xdr"  # upstream TokenSim's node, unchanged
 STOCK = "b200_sxm"  # the measured device: 180 GiB at 7.7 TB/s
 TP = 8
 
-# All-reduce tolerance, relative to the measured row. The table is not smooth:
+# Tolerance of the fitted fallback formula, relative to the measured row (the
+# opt-in topology itself reads the rows). The table is not smooth:
 # no cost that is a straight line in message size with a fixed cost below
 # 17 us (the small messages set it near 8 to 17 us) is within 13% of both the
 # 64 MiB row (442 us) and the 512 MiB row (2,604 us). The same vLLM kernel
@@ -66,12 +71,18 @@ def allreduce_rows(package):
 
 def analytical_collectives(hw, device_id=STOCK, topology=TOPOLOGY):
     """The collective model a TP8 worker builds under the analytical backend."""
+    spec = hw.topology(topology)
     placement = TopologyPlacement(
-        topology=hw.topology(topology),
+        topology=spec,
         device_index_by_worker={rank: rank for rank in range(TP)},
     )
     model = collective_model_for(
-        hw.device(device_id), placement, hw.links, None, fallback="analytical_only"
+        hw.device(device_id),
+        placement,
+        hw.links,
+        None,
+        fallback="analytical_only",
+        allreduce_package=allreduce_package_for(hw, spec),
     )
     return model, placement.layout(list(range(TP)))
 
@@ -94,12 +105,32 @@ class AllReduceAgainstMeasuredTest(unittest.TestCase):
         self.assertTrue(set(STEP_SIZES) < set(sizes))
         self.assertIn(SMALLEST, sizes)
 
-    def test_every_size_from_8_kib_is_within_tolerance(self):
+    def test_every_row_is_within_tolerance(self):
+        # Every measured size, the 128 KiB and 256 KiB step included.
+        for size, measured in self.rows:
+            estimate = self.estimate(size)
+            with self.subTest(message_bytes=size, measured_us=measured):
+                self.assertLessEqual(
+                    abs(estimate / measured - 1), ALLREDUCE_TOLERANCE, estimate
+                )
+
+    def test_sizes_between_rows_interpolate_as_the_measured_backend(self):
+        # 10,240 B lies between the 8 KiB and 16 KiB rows; log-size axis.
+        rows = dict(self.rows)
+        low, high = rows[8192], rows[16384]
+        expected = low + (high - low) * math.log2(10240 / 8192)
+        self.assertAlmostEqual(self.estimate(10240), expected, places=9)
+        self.assertAlmostEqual(self.estimate(10240), 8.119009, places=6)
+
+    def test_fallback_formula_is_within_tolerance(self):
+        # The fit that prices sizes the table cannot answer.
+        formula = self.model.allreduce_model
         before_step = max(t for size, t in self.rows if size < min(STEP_SIZES))
         for size, measured in self.rows:
             if size < SMALLEST:
                 continue
-            estimate = self.estimate(size)
+            query = CollectiveQuery("all_reduce", size, self.layout, "bf16")
+            estimate = formula.analytical(query).latency_us
             with self.subTest(message_bytes=size, measured_us=measured):
                 if size in STEP_SIZES:
                     self.assertGreaterEqual(estimate, before_step)
@@ -108,6 +139,36 @@ class AllReduceAgainstMeasuredTest(unittest.TestCase):
                     self.assertLessEqual(
                         abs(estimate / measured - 1), ALLREDUCE_TOLERANCE, estimate
                     )
+
+    def test_other_collectives_price_as_upstream(self):
+        # Only all-reduce reads the table: all-to-all (the analytical EP
+        # dispatch and combine), all-gather, reduce-scatter and point-to-point
+        # keep upstream's nvlink5 and the device's 10 us launch.
+        upstream, layout = analytical_collectives(self.hw, STOCK, UPSTREAM_TOPOLOGY)
+        self.assertEqual(self.model.launch_us, 10.0)
+        for operation in ("all_to_all", "all_gather", "reduce_scatter"):
+            for size in (10240, 655360, 83886080):
+                query = CollectiveQuery(operation, size, layout, "bf16")
+                ours, theirs = self.model.estimate(query), upstream.estimate(query)
+                with self.subTest(operation=operation, size=size):
+                    # Equal apart from source_id, which names the topology.
+                    self.assertEqual(ours.latency_us, theirs.latency_us)
+                    self.assertEqual(ours.levels, theirs.levels)
+                    self.assertEqual(ours.launch_us, theirs.launch_us)
+        for tokens in (1, 64, 8192):
+            query = EPAllToAllQuery(
+                layout, tokens, 4096, 8, 128, mode="deepep_low_latency"
+            )
+            with self.subTest(ep_all2all_tokens=tokens):
+                self.assertEqual(
+                    self.model.ep_all2all(query).latency_us,
+                    upstream.ep_all2all(query).latency_us,
+                )
+        pair = self.hw.topology(TOPOLOGY).group_layout([0, 1])
+        self.assertEqual(
+            self.model.point_to_point(655360, pair),
+            upstream.point_to_point(655360, pair),
+        )
 
     def test_b200_devices_share_the_communication_settings(self):
         # The HBM comparison changes only memory, so every B200 package

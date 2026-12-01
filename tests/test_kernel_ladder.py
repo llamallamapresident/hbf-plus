@@ -20,8 +20,6 @@ import step_breakdown  # noqa: E402
 from TokenSim.comm.collective_types import CollectiveQuery  # noqa: E402
 from tests.test_measured_b200 import (  # noqa: E402
     ALLREDUCE_TOLERANCE,
-    SMALLEST,
-    STEP_SIZES,
     allreduce_rows,
 )
 
@@ -39,7 +37,7 @@ class KernelLadderTest(unittest.TestCase):
         cls.floor = cls.ladder.floor.latency_us
 
     def test_rungs_0_and_1_are_the_backend_steps(self):
-        for rung, setting in ((0, "upstream"), (1, "fitted")):
+        for rung, setting in ((0, "upstream"), (1, "opt-in")):
             backend = step_breakdown.decode_backend(self.hw, setting, "full")
             parts = step_breakdown.step_parts(backend, 1, 1024)
             self.assertAlmostEqual(self.full[rung].total_us, parts["total"], places=6)
@@ -49,22 +47,14 @@ class KernelLadderTest(unittest.TestCase):
     def test_rung_1_all_reduce_reproduces_the_measured_table(self):
         # The collective model rung 1 prices with, against every measured
         # size, with the tolerances of tests/test_measured_b200.py.
-        model, topology = step_breakdown.collectives(self.hw, "fitted", "b200_sxm_8hbm")
+        model, topology = step_breakdown.collectives(self.hw, "opt-in", "b200_sxm_8hbm")
         layout = topology.group_layout(list(range(8)))
         rows = allreduce_rows(self.hw.operator_package("b200_sxm", "vllm"))
-        before_step = max(t for size, t in rows if size < min(STEP_SIZES))
-        for size, measured in rows:
-            if size < SMALLEST:
-                continue
+        for size, measured in rows:  # every row, the 128-256 KiB step included
             query = CollectiveQuery("all_reduce", size, layout, "bf16")
             estimate = model.estimate(query).latency_us
             with self.subTest(message_bytes=size):
-                if size in STEP_SIZES:
-                    self.assertTrue(before_step <= estimate <= measured)
-                else:
-                    self.assertLessEqual(
-                        abs(estimate / measured - 1), ALLREDUCE_TOLERANCE
-                    )
+                self.assertLessEqual(abs(estimate / measured - 1), ALLREDUCE_TOLERANCE)
         query = CollectiveQuery("all_reduce", 10240, layout, "bf16")
         self.assertAlmostEqual(
             self.full[1].parts["all-reduces"],
@@ -95,7 +85,7 @@ class KernelLadderTest(unittest.TestCase):
             self.assertAlmostEqual(rungs[3].total_us, expected, places=6)
 
     def test_rung_4_splits_a_measured_kernel_by_hand(self):
-        backend = step_breakdown.decode_backend(self.hw, "fitted", "full")
+        backend = step_breakdown.decode_backend(self.hw, "opt-in", "full")
         o_proj = next(op for op in self.ladder.operators(backend) if op.name == "o")
         moved = 2 * 1024 * 5120 + 2 * (1024 + 5120)  # weights + activations
         self.assertEqual(o_proj.bytes, moved)
@@ -136,7 +126,7 @@ class KernelLadderTest(unittest.TestCase):
             self.assertTrue(0.5 < fit.efficiency <= 1.0)
 
     def test_rung_6_is_bytes_over_peak(self):
-        backend = step_breakdown.decode_backend(self.hw, "fitted", "full")
+        backend = step_breakdown.decode_backend(self.hw, "opt-in", "full")
         moved = sum(op.count * op.bytes for op in self.ladder.operators(backend))
         weights_and_kv = 7_995_883_520 + 64 * (2 * 1152 * 128 * 2 + 2 * 128 * 2)
         self.assertGreater(moved, weights_and_kv)

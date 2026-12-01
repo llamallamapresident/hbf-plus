@@ -133,7 +133,7 @@ Every cell holds the following conventions.
 - Paged attention with 16-token blocks unless BLOCK says otherwise, at most 256 running sequences and 8,192 batched tokens per step.
 - Open-loop arrivals at the trace's timestamps divided by the load, except AGX, which replays agent trees in closed loop.
 - Tensor parallelism over one 8-GPU B200 node (TP8), with expert parallelism over the same GPUs (EP8) for the MoE model.
-  The analytical cells use the `hgx_b200_8x_xdr_measured` topology, whose all-reduce is fitted to the B200's measured vLLM custom all-reduce ([operator-latency-model.md](../docs/operator-latency-model.md#b200-custom-all-reduce-fit)).
+  The analytical cells use the `hgx_b200_8x_xdr_measured` topology, which prices the all-reduce from the B200's measured vLLM custom all-reduce and every other collective as upstream ([operator-latency-model.md](../docs/operator-latency-model.md#b200-measured-all-reduce)).
   The measured arms of MEAS and MEASA keep upstream's `hgx_b200_8x_xdr`.
 - The device model of `systems.py` ([docs/hbf-plus.md](../docs/hbf-plus.md#device-model)) on every default system, none of it on the paper's systems as printed, and one piece at a time in E1C and ABL.
 

@@ -31,8 +31,8 @@ import copy
 from dataclasses import dataclass, field, replace
 
 GPUS = 8  # one HGX B200 node, TP8
-# The analytical cells price the all-reduce on the node fitted to the stock
-# B200's measured vLLM custom all-reduce (docs/operator-latency-model.md,
+# The analytical cells price the all-reduce from the stock B200's measured
+# vLLM custom all-reduce, everything else as upstream (docs/operator-latency-model.md,
 # "B200 custom all-reduce fit"). Cells that read the measured tables keep
 # upstream's node, whose formula only prices sizes the tables lack.
 TOPOLOGY = "hgx_b200_8x_xdr_measured"
@@ -284,13 +284,16 @@ def topology_for(extra_args: list[str]) -> str:
     """The node topology of a cell, from the TokenSim arguments it adds.
 
     run.py's common arguments select the analytical backend; a cell that
-    switches to another backend reads the measured tables.
+    switches to another backend (``--latency_backend X`` or
+    ``--latency_backend=X``, the last one counting) reads the measured tables.
     """
-    if "--latency_backend" in extra_args:
-        backend = extra_args[extra_args.index("--latency_backend") + 1]
-        if backend != "analytical":
-            return UPSTREAM_TOPOLOGY
-    return TOPOLOGY
+    backend = "analytical"
+    for index, arg in enumerate(extra_args):
+        if arg == "--latency_backend" and index + 1 < len(extra_args):
+            backend = extra_args[index + 1]
+        elif arg.startswith("--latency_backend="):
+            backend = arg.split("=", 1)[1]
+    return TOPOLOGY if backend == "analytical" else UPSTREAM_TOPOLOGY
 
 
 def cluster_config(

@@ -15,8 +15,8 @@ results differ from it (``dirty``), or, in a checkout without .git, the
 CODE_VERSION file that experiments/aws/launch.py writes into its code package.
 
 Every cell uses the same latency model (TokenSim's analytical rooflines, the
-only backend that sees a change of HBM bandwidth, with the all-reduce of the
-hgx_b200_8x_xdr_measured node), the same scheduler limits
+only backend that sees a change of HBM bandwidth, with the measured all-reduce
+of the hgx_b200_8x_xdr_measured node), the same scheduler limits
 and open-loop arrivals at the trace's own timestamps, scaled by the load. The
 robustness cells of matrix_robust.py override the latency model or the
 workload through their extra arguments, which come after COMMON_ARGS.
