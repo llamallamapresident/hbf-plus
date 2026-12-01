@@ -186,5 +186,41 @@ class WeightTest(unittest.TestCase):
             self.assertFalse(c["hbf_weights"]["prefetch"])
 
 
+class SweepTest(unittest.TestCase):
+    def test_agxw_runs_agx_with_the_write_saving_policies(self):
+        cells = check_cells(self, "AGXW", 5 * 2 * 9)
+        policies = {c["policy_name"] for c in cells}
+        self.assertEqual(policies, {"selective", "writeback-reuse"})
+
+    def test_e4d_is_e4_with_blocking_writes(self):
+        check_cells(self, "E4D", 80)
+        for old, new in zip(matrix.E4(), coverage.E4D(), strict=True):
+            self.assertEqual(old["system"], new["system"])
+            self.assertEqual((old["trace"], old["load"]), (new["trace"], new["load"]))
+            self.assertTrue(old["policy"].pop("save_async"))
+            self.assertEqual(old["policy"], new["policy"])
+            extra = store_options(new["system"], new["policy"])
+            self.assertNotIn("async_write_buffer_bytes", extra)
+
+    def test_moe_sweeps(self):
+        # Placement: 3 exponents x 3 strategies x 2 loads; weights 4 x 3 x 2.
+        check_cells(self, "E6Z", 18 + 24)
+        for c in check_cells(self, "E6R", 2 * 3 * 2):
+            copies = int(c["extra_args"][-1])
+            self.assertIn(copies, (16, 32, 64))
+            self.assertEqual((128 + copies) % GPUS, 0)
+
+    def test_rank_imbalance_is_the_busiest_gpu_over_the_mean(self):
+        # Loads 3, 1, 1, 3: mean 2, busiest 3, so 1.5. The per-expert ratio
+        # is reported unchanged.
+        row = summary_row(
+            moe_per_rank_expert_load={"0": 3.0, "1": 1.0, "2": 1.0, "3": 3.0},
+            moe_expert_load_imbalance_ratio=16.0,
+        )
+        self.assertAlmostEqual(row["moe_rank_imbalance"], 1.5)
+        self.assertEqual(row["moe_imbalance"], 16.0)
+        self.assertEqual(summary_row()["moe_rank_imbalance"], 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()

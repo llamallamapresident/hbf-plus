@@ -10,12 +10,23 @@ measure SLO capacity run E2's or E3C's load grid (capacity_loads).
   life; controls E2 (drop-in) and E3 (write-back with reuse).
 * E6D: dense (Qwen3-32B) feed-forward weights held in HBF; control E2.
 * E6P: weights in HBF without prefetch; controls E6 and E6D.
+* AGXW: second-hit admission and write-back with reuse on the closed-loop
+  WEKA agent trees; control AGX.
+* E4D: E4's flash eviction and admission with blocking (drop-in) writes.
+* E6Z, E6R: MoE routing skew beyond Zipf 1 and more EPLB copies; control E6.
 """
 
 from __future__ import annotations
 
 from cells import cell, renamed
-from matrix_moe import EPLB, MOE_LOADS, ROUTING, weights_in_hbf
+from matrix_moe import EPLB, EXPECTED, MOE_LOADS, ROUTING, ZIPF, weights_in_hbf
+from matrix_robust import (
+    AGX_CONCURRENCY,
+    AGX_SYSTEMS,
+    SYSTEMS,
+    WEKA_CLOSED,
+    agentx_args,
+)
 from systems import DEFAULT, POLICIES, cxl, dram, hbf
 
 FULL_HBM_CODER = (0.9, 1.0, 1.2)  # as EXTRA and E3C give full-HBM systems
@@ -197,4 +208,128 @@ def E6P():
                     label="w100-noprefetch",
                 )
             )
+    return cells
+
+
+def AGXW():
+    """Agent trees in closed loop: second-hit admission and write-back with reuse.
+
+    Do the two write-saving policies of E3 keep AGX's capacity in concurrent
+    trees with fewer flash writes? AGX's systems, concurrencies and replay;
+    AGX's drop-in and asynchronous cells are the controls. The WEKA trees
+    come from experiments/traces/weka_closed.py.
+    """
+    return [
+        cell(
+            "AGXW",
+            SYSTEMS[name],
+            policy,
+            trace="weka-closed",
+            extra=agentx_args(concurrency),
+            label=f"c{concurrency}",
+            external=WEKA_CLOSED,
+            concurrency=concurrency,
+        )
+        for name in AGX_SYSTEMS
+        for policy in ("selective", "writeback-reuse")
+        for concurrency in AGX_CONCURRENCY
+    ]
+
+
+def E4D():
+    """E4 with blocking writes: does the best eviction and admission rule change?
+
+    E4's systems, rules, traces and loads, with each policy's save_async
+    removed (drop-in saves).
+    """
+    from matrix import E4
+
+    return [
+        cell(
+            "E4D",
+            c["system"],
+            {k: v for k, v in c["policy"].items() if k != "save_async"},
+            trace=c["trace"],
+            load=c["load"],
+            label=c["label"],
+        )
+        for c in E4()
+    ]
+
+
+ZIPF_S = (1.2, 1.5, 2.0)
+
+
+def zipf(s: float) -> list[str]:
+    return ["--moe_routing_distribution", "zipf", "--moe_zipf_s", f"{s:g}"] + EXPECTED
+
+
+def E6Z():
+    """MoE routing beyond Zipf 1: placement and experts in HBF under heavier skew.
+
+    E6's placement comparison (8H+SSD4, loads 0.5 and 0.875) at Zipf
+    exponents 1.2, 1.5 and 2, and 4H+4F with none, half or all of its routed
+    experts in HBF (EPLB, write-back with reuse, as E6) at the same loads and
+    at exponent 1, which E6 runs for placement only.
+    """
+    cells = []
+    for s in ZIPF_S:
+        for strategy in ("linear", "round_robin", "eplb"):
+            placement = (
+                EPLB
+                if strategy == "eplb"
+                else ["--expert_placement_strategy", strategy]
+            )
+            for load in (0.5, 0.875):
+                cells.append(
+                    cell(
+                        "E6Z",
+                        DEFAULT["8H+SSD4"],
+                        model="qwen3-235b",
+                        load=load,
+                        extra=zipf(s) + placement,
+                        label=f"place-{strategy}-zipf{s:g}",
+                    )
+                )
+    system = DEFAULT["4H+4F"]
+    for s in (1.0,) + ZIPF_S:
+        for fraction in (None, 0.5, 1.0):
+            for load in (0.5, 0.875):
+                cells.append(
+                    cell(
+                        "E6Z",
+                        system,
+                        "writeback-reuse",
+                        model="qwen3-235b",
+                        load=load,
+                        extra=zipf(s) + EPLB,
+                        hbf_weights=weights_in_hbf(system, fraction),
+                        label=f"w{int(100 * (fraction or 0))}-zipf{s:g}",
+                    )
+                )
+    return cells
+
+
+def E6R():
+    """More EPLB copies: do 16, 32 or 64 redundant experts even out the GPUs' load?
+
+    E6's EPLB placement arm (8H+SSD4, measured and Zipf-1 routing, loads 0.5
+    and 0.875) with more redundant experts. 128 experts plus the copies must
+    divide over 8 GPUs, so the counts are multiples of 8.
+    """
+    cells = []
+    for routing, suffix in ((ROUTING, ""), (ZIPF, "-zipf1")):
+        for copies in (16, 32, 64):
+            placement = EPLB[:-1] + [str(copies)]
+            for load in (0.5, 0.875):
+                cells.append(
+                    cell(
+                        "E6R",
+                        DEFAULT["8H+SSD4"],
+                        model="qwen3-235b",
+                        load=load,
+                        extra=routing + placement,
+                        label=f"eplb{copies}{suffix}",
+                    )
+                )
     return cells

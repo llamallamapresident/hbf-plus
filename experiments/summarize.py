@@ -255,6 +255,12 @@ def row_for(cell_dir: Path) -> dict | None:
                 "lane_wait_seconds", 0.0
             )
     row["moe_imbalance"] = result.get("moe_expert_load_imbalance_ratio", 0.0)
+    # The busiest GPU's routed load over the mean, which placement and EPLB
+    # copies change. moe_imbalance is per expert, and Zipf routing with
+    # exponent 1 or more holds it at 16: the top share is capped at 1/k.
+    ranks = list((result.get("moe_per_rank_expert_load") or {}).values())
+    mean_rank = statistics.fmean(ranks) if ranks else 0.0
+    row["moe_rank_imbalance"] = max(ranks) / mean_rank if mean_rank else 0.0
     status = cell_dir / "status.json"
     if status.exists():
         row["sim_wall_s"] = json.loads(status.read_text()).get("wall_s")

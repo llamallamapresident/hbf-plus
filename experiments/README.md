@@ -122,8 +122,12 @@ Credentials come from the AWS command-line interface's configuration (`AWS_SHARE
 | MEAS | the full-HBM package comparison with measured vLLM kernel tables and with the analytical model, both on the stock B200 | 195 |
 | MEASA | MEAS with asynchronous saves | 195 |
 | E6D | dense (Qwen3-32B) feed-forward weights held in HBF, half or all, against E2 | 186 |
+| AGXW | AGX's closed-loop agent replay with second-hit admission and write-back with reuse | 90 |
 | DRAM | CXL memory expanders and host-DRAM tiers against SSDs and HBF at 8 and 4 HBM stacks, drop-in and asynchronous saves | 600 |
 | BUDGET | the DWPD write budget holding SSD and HBF writes to a five-year life, at MID loads | 40 |
+| E4D | E4 with blocking (drop-in) writes | 80 |
+| E6Z | MoE placement and experts in HBF under Zipf routing with exponents 1.2, 1.5 and 2 | 42 |
+| E6R | MoE EPLB placement with 16, 32 and 64 redundant experts | 12 |
 | E6P | weights in HBF without prefetch, for E6's MoE arms and E6D's dense arms | 36 |
 
 EXTRA files its cells under the experiments they extend: 3 under E1, 12 under E1C, 6 under E2 and 3 under E2B.
@@ -194,6 +198,11 @@ At MID, E2's HBF cells write at most 17.8 DWPD, so the SLC budget is a check tha
 
 E6D moves half or all of Qwen3-32B's feed-forward weights to the HBF stacks of 4H+4F, 2H+6F and 8H+4F on E2's grid, so E2's cells are its control.
 `hbf_weights` prefetches by default, so E6 and E6D read weights without a per-layer latency, and E6P turns prefetch off.
+
+AGXW needs the closed-loop WEKA trees of AGX, and E4D repeats E4 with drop-in saves.
+The EPLB arms of E6Z, E6R and E6P need PyTorch (the `eplb` extra).
+Under Zipf routing with exponent 1 or more, `moe_imbalance` (the busiest expert over the mean) reads 16 in every cell, because a token picks an expert at most once and the top share is capped at 1/8.
+E6Z and E6R therefore compare `moe_rank_imbalance`, the busiest GPU's routed load over the mean.
 
 ## Figures and tables
 
