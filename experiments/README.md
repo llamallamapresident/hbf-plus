@@ -121,8 +121,10 @@ Credentials come from the AWS command-line interface's configuration (`AWS_SHARE
 | AGX | WEKA agent trees replayed in closed loop over the number of concurrent trees, with drop-in and asynchronous saves | 90 |
 | MEAS | the full-HBM package comparison with measured vLLM kernel tables and with the analytical model, both on the stock B200 | 195 |
 | MEASA | MEAS with asynchronous saves | 195 |
+| E6D | dense (Qwen3-32B) feed-forward weights held in HBF, half or all, against E2 | 186 |
 | DRAM | CXL memory expanders and host-DRAM tiers against SSDs and HBF at 8 and 4 HBM stacks, drop-in and asynchronous saves | 600 |
 | BUDGET | the DWPD write budget holding SSD and HBF writes to a five-year life, at MID loads | 40 |
+| E6P | weights in HBF without prefetch, for E6's MoE arms and E6D's dense arms | 36 |
 
 EXTRA files its cells under the experiments they extend: 3 under E1, 12 under E1C, 6 under E2 and 3 under E2B.
 `summary.csv` therefore holds more rows for those four experiments than their grids have.
@@ -189,6 +191,9 @@ BUDGET holds flash writes to a five-year life, the period `analysis/cost.py` amo
 The CM7-V's rating of 3 DWPD on its 3.2 TB covers five years, so the SSD budget is 3 DWPD, which the store states on the rated capacity.
 HBF has no DWPD rating, so its budget is its program/erase (P/E) cycles over five years: 54.8 DWPD of the modeled capacity for the 100,000-cycle SLC stack and 1.81 DWPD for a 3,300-cycle TLC stack (`-tlc`, the `hbf_sucks` preset's endurance).
 At MID, E2's HBF cells write at most 17.8 DWPD, so the SLC budget is a check that a loose budget changes nothing.
+
+E6D moves half or all of Qwen3-32B's feed-forward weights to the HBF stacks of 4H+4F, 2H+6F and 8H+4F on E2's grid, so E2's cells are its control.
+`hbf_weights` prefetches by default, so E6 and E6D read weights without a per-layer latency, and E6P turns prefetch off.
 
 ## Figures and tables
 

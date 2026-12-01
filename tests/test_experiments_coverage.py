@@ -172,5 +172,19 @@ class BudgetTest(unittest.TestCase):
             self.assertEqual(c["policy"]["write_budget_dwpd"], dwpd)
 
 
+class WeightTest(unittest.TestCase):
+    def test_dense_arms_move_half_or_all_ffn_weights(self):
+        # 2 fractions x (4H+4F 30, 2H+6F 30 and 8H+4F 33 loads).
+        cells = check_cells(self, "E6D", 2 * (30 + 30 + 33))
+        fractions = {c["hbf_weights"]["fraction"] for c in cells}
+        self.assertEqual(fractions, {0.5, 1.0})
+        self.assertTrue(all(c["model"] == "qwen3-32b" for c in cells))
+
+    def test_prefetch_arms_turn_prefetch_off(self):
+        # 4 MoE arms x 6 loads, 3 dense arms x 4 traces at MID.
+        for c in check_cells(self, "E6P", 4 * 6 + 3 * 4):
+            self.assertFalse(c["hbf_weights"]["prefetch"])
+
+
 if __name__ == "__main__":
     unittest.main()

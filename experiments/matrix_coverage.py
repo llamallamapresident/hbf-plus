@@ -8,11 +8,14 @@ measure SLO capacity run E2's or E3C's load grid (capacity_loads).
   the same HBM; controls E2 (drop-in) and E3C (asynchronous saves).
 * BUDGET: the DWPD write budget, holding SSD and HBF writes to a five-year
   life; controls E2 (drop-in) and E3 (write-back with reuse).
+* E6D: dense (Qwen3-32B) feed-forward weights held in HBF; control E2.
+* E6P: weights in HBF without prefetch; controls E6 and E6D.
 """
 
 from __future__ import annotations
 
 from cells import cell, renamed
+from matrix_moe import EPLB, MOE_LOADS, ROUTING, weights_in_hbf
 from systems import DEFAULT, POLICIES, cxl, dram, hbf
 
 FULL_HBM_CODER = (0.9, 1.0, 1.2)  # as EXTRA and E3C give full-HBM systems
@@ -122,4 +125,76 @@ def BUDGET():
                         label=f"{name}-life{LIFE_YEARS}y",
                     )
                 )
+    return cells
+
+
+def E6D():
+    """Dense FFN weights in HBF: does freeing HBM for KV outweigh slower reads?
+
+    Qwen3-32B keeps attention and embeddings in HBM and moves half or all of
+    its feed-forward weights to the package's HBF stacks, which also hold the
+    KV tier (share_stacks). Drop-in saves and E2's grid, so E2's cells of the
+    same systems are the fraction-0 control.
+    """
+    from matrix import TRACES
+
+    return [
+        cell(
+            "E6D",
+            system,
+            trace=trace,
+            load=load,
+            hbf_weights=weights_in_hbf(system, fraction),
+            label=f"w{int(100 * fraction)}",
+        )
+        for system in (DEFAULT["4H+4F"], DEFAULT["2H+6F"], DEFAULT["8H+4F"])
+        for fraction in (0.5, 1.0)
+        for trace in TRACES
+        for load in capacity_loads(trace, system, "dropin")
+    ]
+
+
+def E6P():
+    """Weight prefetch off: what does one HBF read latency per layer and step cost?
+
+    HBFWeightPlacement prefetches by default, so E6 and E6D read weights
+    without a per-layer latency. These arms turn prefetch off: E6's weights
+    arms at E6's loads, and the dense all-in-HBF arms of E6D at MID.
+    """
+    from matrix import MID, TRACES
+
+    cells = []
+    for system, fraction in (
+        (DEFAULT["4H+4F"], 0.5),
+        (DEFAULT["4H+4F"], 1.0),
+        (DEFAULT["2H+6F"], 1.0),
+        (DEFAULT["8H+4F"], 1.0),
+    ):
+        weights = {**weights_in_hbf(system, fraction), "prefetch": False}
+        for load in MOE_LOADS:
+            cells.append(
+                cell(
+                    "E6P",
+                    system,
+                    "writeback-reuse",
+                    model="qwen3-235b",
+                    load=load,
+                    extra=ROUTING + EPLB,
+                    hbf_weights=weights,
+                    label=f"w{int(100 * fraction)}-noprefetch",
+                )
+            )
+    for system in (DEFAULT["4H+4F"], DEFAULT["2H+6F"], DEFAULT["8H+4F"]):
+        weights = {**weights_in_hbf(system, 1.0), "prefetch": False}
+        for trace in TRACES:
+            cells.append(
+                cell(
+                    "E6P",
+                    system,
+                    trace=trace,
+                    load=MID[trace],
+                    hbf_weights=weights,
+                    label="w100-noprefetch",
+                )
+            )
     return cells

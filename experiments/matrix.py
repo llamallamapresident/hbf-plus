@@ -20,7 +20,7 @@ function, in the order ``run.py --list`` prints them.
 from __future__ import annotations
 
 from cells import cell, renamed
-from matrix_coverage import BUDGET, DRAM
+from matrix_coverage import BUDGET, DRAM, E6D, E6P
 from matrix_moe import E6, E6B, EPLB, ROUTING
 from matrix_robust import AGX, MEAS, MEASA
 from matrix_public import (
@@ -411,7 +411,9 @@ EXPERIMENTS = {
         AGX,
         MEAS,
         MEASA,
+        E6D,
         DRAM,
         BUDGET,
+        E6P,
     )
 }
