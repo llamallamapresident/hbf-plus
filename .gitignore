@@ -17,10 +17,10 @@ __pycache__/
 
 # hbf-plus
 /.venv/
-/dataset/bailian/
-/dataset/windows/
+/dataset/bailian
+/dataset/windows
 /experiments/results/*/
 /experiments/aws/setup.json
 /references/papers/
 /overleaf/
-/dataset/external/
+/dataset/external

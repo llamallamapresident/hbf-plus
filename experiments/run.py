@@ -98,12 +98,23 @@ def code_version() -> dict:
     return version or {"commit": None, "dirty": None}
 
 
-def cell_dir(cell: dict) -> Path:
-    return RESULTS / cell["experiment"] / cell["id"]
+def cell_dir(cell: dict, results: Path = RESULTS) -> Path:
+    return results / cell["experiment"] / cell["id"]
 
 
-def prepare(cell: dict) -> list[str]:
-    out = cell_dir(cell)
+def trace_path(cell: dict) -> Path:
+    """The trace file the cell replays."""
+    if cell.get("external"):
+        # Converted public traces (experiments/traces/), one file per trace
+        # and block granularity under dataset/external/<name>/.
+        return ROOT / "dataset/external" / cell["external"]
+    if cell.get("full_trace"):
+        return ROOT / f"dataset/bailian/qwen_{cell['trace']}_blksz_16.jsonl"
+    return ROOT / f"dataset/windows/{cell['trace']}_w{cell['window']}.jsonl"
+
+
+def prepare(cell: dict, results: Path = RESULTS) -> list[str]:
+    out = cell_dir(cell, results)
     out.mkdir(parents=True, exist_ok=True)
     model_path, is_moe = MODELS[cell["model"]]
     cluster = cluster_config(
@@ -120,13 +131,7 @@ def prepare(cell: dict) -> list[str]:
     meta["as_printed"] = cell["system"].as_printed
     meta["code_version"] = code_version()
     (out / "cell.json").write_text(json.dumps(meta, indent=1, default=str))
-    trace = ROOT / f"dataset/windows/{cell['trace']}_w{cell['window']}.jsonl"
-    if cell.get("full_trace"):
-        trace = ROOT / f"dataset/bailian/qwen_{cell['trace']}_blksz_16.jsonl"
-    if cell.get("external"):
-        # Converted public traces (experiments/traces/), one file per trace
-        # and block granularity under dataset/external/<name>/.
-        trace = ROOT / "dataset/external" / cell["external"]
+    trace = trace_path(cell)
     args = [
         sys.executable,
         str(ROOT / "benchmark.py"),
@@ -153,11 +158,12 @@ def prepare(cell: dict) -> list[str]:
     return args
 
 
-def run_cell(cell: dict) -> tuple[str, str, float]:
-    out = cell_dir(cell)
+def run_cell(cell: dict, results: Path = RESULTS) -> tuple[str, str, float]:
+    """Run one cell into ``results``/<experiment>/<id>/ unless it is finished."""
+    out = cell_dir(cell, results)
     if (out / "result.json").exists():
         return cell["id"], "skip", 0.0
-    args = prepare(cell)
+    args = prepare(cell, results)
     env = dict(
         os.environ, PYTHONPATH=str(ROOT / "examples/storage/hbf"), OMP_NUM_THREADS="1"
     )

@@ -16,6 +16,7 @@ Figures go to `experiments/figures/` and tables to `experiments/tables/`.
 | `cells.py` | The cell record that the `matrix` modules build |
 | `run.py` | Runs cells in parallel and keeps each cell's inputs next to its result |
 | `summarize.py` | Turns finished cells into `results/summary.csv` |
+| `rerun_sample.py` | Reruns a sample of finished cells and compares them with `results/summary.csv` |
 | `analyze.py`, `analysis/` | Figures, tables and the cost model from `summary.csv` (one `analysis` module per group of experiments) |
 | `aws/launch.py` | Runs shards of the matrix on AWS spot instances |
 | `traces/` | Bailian windows (`prepare_windows.py`) and converters for the public traces |
@@ -50,6 +51,8 @@ The URL above serves the LFS object of that commit, and each file's SHA-256 chec
 WINDOWS replays the traceA windows, and SMOKE replays `smoke_w0.jsonl`, the first 400 requests of traceA's first window.
 The other Bailian cells replay the full two-hour traces.
 CALX, X1, X2, BLOCK and AGX also need the converted traces of [Public traces](#public-traces).
+`dataset/bailian`, `dataset/windows` and `dataset/external` may be symbolic links to another checkout's copies.
+Git ignores them either way, so they do not mark a run's code version as changed.
 
 ## Running
 
@@ -73,12 +76,48 @@ Each cell writes `experiments/results/<experiment>/<cell id>/`.
   A checkout without `.git` reads the `CODE_VERSION` file that `aws/launch.py` writes into its code package.
   Cells run before the field existed do not record it.
   Three of them rerun with later code reproduced their committed `result.json` exactly, apart from wall time.
+  `summarize.py` copies the revision into the `code_commit` and `code_dirty` columns of `summary.csv`, which stay empty for cells that do not record it.
 - `log.txt` and `status.json` record the run, and `result.json` is TokenSim's result.
 
 A cell is finished when `result.json` exists.
 A cell takes 1 to 30 minutes of one core, and the 2,114 single-node cells of the matrix take about 450 core-hours.
 Machines short of memory can rerun failed cells with fewer workers.
 An AGX cell holds all 392 WEKA trees in memory and peaks near 4 GB, so AGX needs at most one worker per 4 GB of memory.
+
+### Rerunning a sample
+
+`rerun_sample.py` checks that the code still produces the committed `summary.csv`.
+It picks cells across the experiments, reruns them two at a time and compares each rerun's summary row with the committed row.
+
+```bash
+python experiments/rerun_sample.py --n 30 --seed 2430 --list   # the pick, and the cells this machine skips
+python experiments/rerun_sample.py --n 30 --seed 2430           # rerun and compare
+python experiments/rerun_sample.py --experiments WINDOWS --n 3  # three 20-minute windows, about a minute
+python experiments/rerun_sample.py --cells sample.txt           # one "EXPERIMENT CELL_ID" line per cell
+```
+
+The pick visits the experiments in a seeded random order and takes one cell from each per round.
+A pick of 30 cells therefore includes every one of the 20 experiments in `summary.csv`.
+The same seed, `summary.csv` and matrix give the same pick.
+Each cell runs through `run_cell` of `run.py` into a new temporary directory, so `experiments/results/` stays unchanged.
+`--out DIR` keeps the reruns in `DIR`, and a second run with the same `DIR` compares the finished cells without running them again.
+
+A full-trace cell peaks near 3.7 GB of memory, so a laptop with 16 GB runs two cells at once, the default of `--workers`.
+With the Bailian traces and without the public traces or `torch`, 21 of the 30 cells of the default pick run.
+Their committed wall times add up to about 2.3 hours on two workers.
+
+`summarize.row_for` turns each rerun into a summary row, and the script compares it with the committed row field by field as text.
+The comparison leaves out the run's wall time (`sim_wall_s`) and its code version (`code_commit` and `code_dirty`).
+Each cell is reported as one of the following outcomes.
+
+- `equal`: every compared field has the same text.
+- `different`: the report lists each differing field with both values and their relative difference.
+- `skipped`: an input is missing on this machine, a trace that was not downloaded or converted, or `torch` for the EPLB expert placement of E6 and E6B.
+- `failed`: the simulator exited with an error, and the report names the cell's `log.txt`.
+
+The script exits with status 1 when a cell is different or failed.
+
+### Running on AWS
 
 The same matrix runs on AWS spot instances, one shard per instance.
 
