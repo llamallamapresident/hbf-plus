@@ -10,6 +10,25 @@ source .venv/bin/activate
 python -m pip install -e '.[dev]'
 ```
 
+### Several checkouts with one environment
+
+An editable install points the environment at one checkout.
+Another checkout of the repository, such as a `git worktree`, can share that environment when its commands run from its own root with `PYTHONPATH=$PWD:$PWD/examples/storage/hbf`.
+`TokenSim/__init__.py` then looks up every `TokenSim` module in that checkout, and a module the checkout lacks raises `ModuleNotFoundError` instead of loading from the installed checkout.
+Python puts the directory of the script it runs, or the current directory for `python -m`, at the front of the import path, so `python benchmark.py` and `python -m unittest` from the root import the checkout's `TokenSim`.
+A script in a subdirectory that runs without `PYTHONPATH` imports the installed checkout's `TokenSim`, unless it puts its own checkout on the import path as `experiments/run.py` and the scripts that import it do.
+Check which checkout a command imports before relying on its output.
+
+```bash
+PYTHONPATH=$PWD:$PWD/examples/storage/hbf \
+  python -c "import TokenSim, tokensim_hbf; print(TokenSim.__file__, tokensim_hbf.__file__)"
+```
+
+Both printed paths must lie inside the current checkout.
+A branch without `TokenSim/__init__.py` still loads its missing `TokenSim` modules from the installed checkout until it is rebased.
+The plugin package `tokensim_hbf` has no such guard, so a plugin module missing from the current checkout loads from the installed checkout.
+A separate environment for each checkout avoids both cases.
+
 ## Code standards
 
 - Keep every source, test and script file at 500 physical lines or fewer, including comments and blank lines.
