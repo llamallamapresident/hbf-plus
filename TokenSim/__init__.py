@@ -4,7 +4,7 @@ This file makes ``TokenSim`` a regular package and keeps its imports inside
 the checkout it comes from. An editable install (``pip install -e .``) adds a
 finder to ``sys.meta_path`` that looks up every direct submodule of
 ``TokenSim`` in the installed checkout's directory, whatever the package's
-``__path__`` says. A second checkout that runs with the same environment
+``__path__`` says. Another checkout that runs with the same environment
 (``PYTHONPATH=$PWD``) would then load a module it lacks from the installed
 checkout. ``_ThisCheckoutFinder`` answers ``TokenSim.*`` imports before that
 finder: it searches only the parent package's ``__path__`` and raises

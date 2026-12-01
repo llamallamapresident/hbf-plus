@@ -100,10 +100,10 @@ The pick visits the experiments in a seeded random order and takes one cell from
 A pick of 30 cells therefore includes every one of the 20 experiments in `summary.csv`.
 The same seed, `summary.csv` and matrix give the same pick.
 Each cell runs through `run_cell` of `run.py` into a new temporary directory, so `experiments/results/` stays unchanged.
-`--out DIR` keeps the reruns in `DIR`, and a second run with the same `DIR` compares the finished cells without running them again.
+`--out DIR` keeps the reruns in `DIR`, and a later run with the same `DIR` compares the finished cells without running them again.
 
 A full-trace cell peaks near 3.7 GB of memory, so a laptop with 16 GB runs two cells at once, the default of `--workers`.
-With the Bailian traces and without the public traces or `torch`, 21 of the 30 cells of the default pick run.
+With the Bailian traces and the BLOCK traces that `coarsen.py` builds from them, and without the public traces or `torch`, 21 of the 30 cells of the default pick run.
 Their committed wall times add up to about 2.3 hours on two workers.
 
 `summarize.row_for` turns each rerun into a summary row, and the script compares it with the committed row field by field as text.

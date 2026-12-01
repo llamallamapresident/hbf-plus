@@ -14,7 +14,7 @@ over the experiments. The same seed, reference and matrix give the same pick.
 Each picked cell runs through run.py's ``run_cell`` into ``--out`` (default: a
 new temporary directory), ``--workers`` cells at a time (default 2). A
 full-trace cell peaks near 3.7 GB of memory, so a 16 GB laptop runs two at
-once. A second run with the same ``--out`` resumes: finished cells are compared
+once. A later run with the same ``--out`` resumes: finished cells are compared
 without running again.
 
 ``summarize.row_for`` turns each rerun into a summary row, and the script

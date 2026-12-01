@@ -36,8 +36,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# This checkout's TokenSim, HBF plugin and experiment modules come first, so
-# an editable install of another checkout cannot supply them.
+# Import this checkout's TokenSim, HBF plugin and experiment modules ahead
+# of an editable install of another checkout.
 sys.path.insert(0, str(ROOT / "experiments"))
 sys.path.insert(0, str(ROOT / "examples/storage/hbf"))
 sys.path.insert(0, str(ROOT))
