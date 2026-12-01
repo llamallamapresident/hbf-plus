@@ -299,6 +299,7 @@ TokenSim simulates a tensor-parallel group through rank 0, whose tier is its own
 `offload.reserved_bytes` is also a store option on its own: bytes of each device held by other data.
 The tier's capacity drops by that amount, its timing does not change, and its offload profile records `reserved_bytes`.
 The experiments' `cluster_config` sets `derate: true` for every weights arm and `share_stacks: true` when the system's tier is HBF.
+[docs/limitations.md](limitations.md#expert-and-ffn-weights-read-from-hbf) times one decode step of Qwen3-235B-A22B with these options and lists what the overlay does not model.
 
 ## Example
 
