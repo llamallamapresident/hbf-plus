@@ -17,6 +17,7 @@ Figures go to `experiments/figures/` and tables to `experiments/tables/`.
 | `run.py` | Runs cells in parallel and keeps each cell's inputs next to its result |
 | `summarize.py` | Turns finished cells into `results/summary.csv` |
 | `analyze.py`, `analysis/` | Figures, tables and the cost model from `summary.csv` (one `analysis` module per group of experiments) |
+| `step_breakdown.py` | The parts of one Qwen3-32B decode step (HBM reads, launches, all-reduces) on the full- and half-HBM packages under three all-reduce settings |
 | `aws/launch.py` | Runs shards of the matrix on AWS spot instances |
 | `traces/` | Bailian windows (`prepare_windows.py`) and converters for the public traces |
 | `validation/` | Regression and eviction-policy checks and their outputs |

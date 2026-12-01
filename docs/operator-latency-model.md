@@ -745,6 +745,7 @@ The search leaves out the 128 KiB and 256 KiB rows, where the kernel takes longe
 The fit is within 2% from 8 KiB to 2 MiB outside the step and within 14% up to 512 MiB.
 At 128 KiB and 256 KiB it charges the one-shot cost, 10.7 and 13.6 us, against 25.8 and 26.1 us measured.
 A Qwen3-32B TP8 decode step sends 10 KiB per sequence in each all-reduce, so batches of 7 to 51 sequences send sizes between the 64 KiB and 512 KiB rows, where the measured lookup interpolates across the step.
+`experiments/step_breakdown.py` prints a decode step's parts on the full- and half-HBM packages under the settings before the fit, the fitted settings and the measured table.
 
 ### 6.7 Scope
 
