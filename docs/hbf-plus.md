@@ -105,6 +105,15 @@ The experiments use a depth of 32, which never binds, because a fixed latency di
 Queued I/Os therefore pay one fixed latency per busy period, close to the byte cursor of UCSC's HBFSim (`mqsim_online.cpp`), which allows depths of 64 to 256.
 The device bounds outstanding commands separately (see [Command credits](#command-credits)).
 
+An I/O's fixed latency and transfer time come from the backend's `estimate_io` (`examples/storage/hbf/tokensim_hbf/backend.py`).
+It charges one first-access latency and then streams the I/O's bytes at the device's bounded rate, so its time is a fixed startup plus a term proportional to the size (an affine model).
+NAND flash programs one page per plane in each program time, so a large write proceeds in waves of pages across the planes.
+The affine model approximates that wave timing and does not reproduce it exactly.
+A save of 256 Qwen3-32B KV blocks (524,288 bytes each on one rank) to four HBFSim stacks (1,024 planes with 4 KiB pages) fills exactly 32 waves of 75 µs programs.
+Streaming its bytes at the backend's 56 GB/s takes 2.397 ms, `estimate_io` adds one 75 µs startup for 2.472 ms, and ideal discrete page waves take 2.400 ms.
+With the plane model and erases on (`media_rw: plane`, `media_erase: true`), the same save to fresh planes completes in 4.40 ms, because each plane erases a block for 2 ms before the 2.400 ms of program waves.
+The SSD presets use the same formula with their own latencies and rates.
+
 ### Media lanes
 
 `media_queue` decides whether operations wait for a busy medium.
