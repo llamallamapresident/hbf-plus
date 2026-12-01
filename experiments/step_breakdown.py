@@ -2,6 +2,7 @@
 
     python experiments/step_breakdown.py
     python experiments/step_breakdown.py --batches 1 16 64 --contexts 1024
+    python experiments/step_breakdown.py --ladder     # kernel_ladder.py
 
 Each block prices one decode step with the analytical compute model the main
 cells use (``--latency_backend analytical``) on the full-HBM package (8 stacks,
@@ -152,8 +153,8 @@ def decode_requests(batch: int, context: int) -> list[SimpleNamespace]:
     ]
 
 
-def operators(backend, batch: int, context: int) -> list[tuple[int, str, dict]]:
-    """(count per step, table, key) of every kernel in a dense decode step.
+def operators(backend, batch: int, context: int) -> list[tuple[int, str, dict, str]]:
+    """(count per step, table, key, name) of every kernel in a dense decode step.
 
     Mirrors StepComposition._compose for a dense model with standard
     attention; step_parts checks the result against the backend's total.
@@ -163,12 +164,13 @@ def operators(backend, batch: int, context: int) -> list[tuple[int, str, dict]]:
         raise ValueError("the breakdown covers dense models with standard attention")
     h = model.hidden_size
 
-    def gemm(m, n, k, dtype=None):
-        return "gemm", {"dtype": dtype or model.dtype, "m": m, "n": n, "k": k}
+    def gemm(name, m, n, k, dtype=None):
+        key = {"dtype": dtype or model.dtype, "m": m, "n": n, "k": k}
+        return "gemm", key, name
 
     def elementwise(op, rows, width):
         key = {"op_name": op, "dtype": model.activation_dtype}
-        return "elementwise", {**key, "num_tokens": rows, "hidden_size": width}
+        return "elementwise", {**key, "num_tokens": rows, "hidden_size": width}, op
 
     attention = {
         "attn_dtype": model.activation_dtype,
@@ -182,17 +184,21 @@ def operators(backend, batch: int, context: int) -> list[tuple[int, str, dict]]:
     }
     layers, dense = b.layers_local, b.dense_layers_local
     # The QKV and output projections, as the backend's projection plan has them.
-    ops = [(layers, p.table, p.key(batch)) for p in b.native_attention_projections]
+    names = {"qkv": "qkv", "output": "o"}
+    ops = [
+        (layers, p.table, p.key(batch), names[p.name])
+        for p in b.native_attention_projections
+    ]
     ops += [
         (layers, *elementwise("rmsnorm", batch, h)),
         (layers, *elementwise("residual_add", batch, h)),
         (layers, *elementwise("rope", batch, b.q_dim_local + b.kv_dim_local)),
-        (layers, "generation_attention", attention),
-        (dense, *gemm(batch, model.ffn_projection_count * b.inter_local, h)),
-        (dense, *gemm(batch, h, b.inter_local)),
+        (layers, "generation_attention", attention, "attention"),
+        (dense, *gemm("gate_up", batch, model.ffn_projection_count * b.inter_local, h)),
+        (dense, *gemm("down", batch, h, b.inter_local)),
         (dense, *elementwise("rmsnorm", batch, h)),
         (dense, *elementwise("residual_add", batch, h)),
-        (1, *gemm(batch, b.vocab_local, h, model.operator_dtype("lm_head"))),
+        (1, *gemm("lm_head", batch, b.vocab_local, h, model.operator_dtype("lm_head"))),
         (1, *elementwise("rmsnorm", batch, h)),
     ]
     if model.gated:
@@ -204,7 +210,7 @@ def step_parts(backend, batch: int, context: int) -> dict[str, float]:
     """One decode step's parts in microseconds, plus the total and two memos."""
     parts = dict.fromkeys(PARTS, 0.0)
     gemm_us = 0.0
-    for count, table, key in operators(backend, batch, context):
+    for count, table, key, _ in operators(backend, batch, context):
         estimate = backend.analytical.estimate(
             table, key, backend.device, Calibration(), gated=backend.model.gated
         )
@@ -278,12 +284,39 @@ def format_block(batch: int, context: int, results: dict) -> list[str]:
     return lines
 
 
+def print_ladder(hw: HardwareContext, batches, contexts) -> None:
+    """The kernel optimization ladder for every batch and context."""
+    sys.path.insert(0, str(ROOT / "experiments"))
+    import kernel_ladder
+
+    print("Kernel optimization ladder: Qwen3-32B decode step, TP8, 8 x B200.")
+    first = True
+    for context in contexts:
+        for batch in batches:
+            ladder = kernel_ladder.Ladder(hw, batch, context)
+            if first:
+                print("\n".join(kernel_ladder.format_sources(ladder)))
+                first = False
+            print()
+            print("\n".join(kernel_ladder.format_ladder(ladder)))
+            winners = ", ".join(f"{op} {e}" for op, e in ladder.winners.items())
+            print(f"Fastest engine: {winners}")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--batches", type=int, nargs="+", default=[1, 64])
     parser.add_argument("--contexts", type=int, nargs="+", default=[1024, 4096])
+    parser.add_argument(
+        "--ladder",
+        action="store_true",
+        help="print the kernel optimization ladder (kernel_ladder.py) instead",
+    )
     args = parser.parse_args(argv)
     hw = HardwareContext.load(ROOT / "data")
+    if args.ladder:
+        print_ladder(hw, args.batches, args.contexts)
+        return
     print("Qwen3-32B decode step, TP8 on one 8-GPU B200 node, analytical compute.")
     print(f"full = {PACKAGES['full']} (8 TB/s), half = {PACKAGES['half']} (4 TB/s).")
     for context in args.contexts:
