@@ -82,11 +82,17 @@ def rated_capacity_bytes(media):
     """
     rated = media.get("dwpd_capacity_bytes")
     if rated is None and media.get("preset"):
-        from tokensim_hbf.presets import PRESETS
+        try:
+            from tokensim_hbf.presets import PRESETS
+        except ImportError as error:
+            raise ImportError(
+                "summarizing results written before dwpd_capacity_bytes needs"
+                " the HBF plugin (pip install -e examples/storage/hbf)"
+            ) from error
 
         per_device = PRESETS.get(media["preset"], {}).get("dwpd_capacity_bytes")
         if per_device is not None:
-            rated = per_device * media.get("stacks", 1.0)
+            rated = per_device * (media.get("stacks") or 1)
     return rated
 
 
