@@ -16,6 +16,7 @@ An editable install points the environment at one checkout.
 Another checkout of the repository, such as a `git worktree`, can share that environment when its commands run from its own root with `PYTHONPATH=$PWD:$PWD/examples/storage/hbf`.
 `TokenSim/__init__.py` then looks up every `TokenSim` module in that checkout, and a module the checkout lacks raises `ModuleNotFoundError` instead of loading from the installed checkout.
 Python puts the directory of the script it runs, or the current directory for `python -m`, at the front of the import path, so `python benchmark.py` and `python -m unittest` from the root import the checkout's `TokenSim`.
+Without the `PYTHONPATH` above, the same commands import the whole `tokensim_hbf` plugin from the installed checkout, because the plugin lives in `examples/storage/hbf`.
 A script in a subdirectory that runs without `PYTHONPATH` imports the installed checkout's `TokenSim`, unless it puts its own checkout on the import path as `experiments/run.py` and the scripts that import it do.
 Check which checkout a command imports before relying on its output.
 

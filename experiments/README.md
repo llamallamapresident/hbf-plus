@@ -104,7 +104,7 @@ Each cell runs through `run_cell` of `run.py` into a new temporary directory, so
 
 A full-trace cell peaks near 3.7 GB of memory, so a laptop with 16 GB runs two cells at once, the default of `--workers`.
 With the Bailian traces and the BLOCK traces that `coarsen.py` builds from them, and without the public traces or `torch`, 21 of the 30 cells of the default pick run.
-Their committed wall times add up to about 2.3 hours on two workers.
+Their committed wall times add up to 4.5 hours, about 2.3 hours on two workers.
 
 `summarize.row_for` turns each rerun into a summary row, and the script compares it with the committed row field by field as text.
 The comparison leaves out the run's wall time (`sim_wall_s`) and its code version (`code_commit` and `code_dirty`).

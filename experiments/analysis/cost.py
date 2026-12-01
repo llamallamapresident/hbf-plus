@@ -21,10 +21,9 @@ five years, or over the flash's wear-out life when that is shorter.
 * Enterprise TLC SSD: $22,600 for a 30 TB drive, so $0.753 per GB (VDURA Flash
   Volatility Index, August 2026, via StorageReview).
 * HBF: no part is on sale and no price is published. The central value,
-  $1.55 per GB, is this project's own estimate, not a published figure: the
-  HBM3e price above divided by 8, after the ratio in Sandisk's HBF
-  announcement (about one-eighth of HBM's cost per bit). The sweep runs
-  $0.25-5.00 per GB.
+  $1.55 per GB, is this project's own estimate: the HBM3e price above
+  divided by 8, after the ratio in Sandisk's HBF announcement (about
+  one-eighth of HBM's cost per bit). The sweep runs $0.25-5.00 per GB.
 """
 
 from __future__ import annotations
@@ -34,7 +33,7 @@ GPU_RETAIL_HOUR_USD = 3.70
 GPU_RENTAL_HOUR_USD = 113.9328 / 8
 HBM3E_USD_PER_GB = 12.40
 SSD_USD_PER_GB = 22_600 / 30_000
-HBF_CENTRAL_USD_PER_GB = HBM3E_USD_PER_GB / 8  # our estimate, not a published price
+HBF_CENTRAL_USD_PER_GB = HBM3E_USD_PER_GB / 8  # this project's estimate
 HBF_PRICE_SWEEP = (0.25, 0.5, 1.0, 1.55, 2.0, 3.0, 5.0)
 AMORTIZE_YEARS = 5.0
 HOURS_PER_YEAR = 8_760.0
