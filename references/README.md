@@ -63,7 +63,8 @@ Considered but not used: Azure GHCP coding-agent traces and TraceLab (no prefix 
 | Cost | When Is HBF Cost-Effective? (arXiv 2611.11036) | Break-even analysis | `arxiv-2611.11036.pdf` |
 | Other device | Dissecting CXL Memory (arXiv 2409.14317) | `cxl_dram` preset | `arxiv-2409.14317.pdf` |
 
-Prices in the cost model (`experiments/analysis/cost.py`) cite the AWS Pricing API (p6-b200.48xlarge), Capital & Compute's HBM price tracker, StorageReview's VDURA SSD price report and Sandisk's HBF announcement.
+Prices in the cost model (`experiments/analysis/cost.py`) cite the AWS Pricing API (p6-b200.48xlarge), Capital & Compute's HBM price tracker and StorageReview's VDURA SSD price report.
+No HBF price is published, so the central HBF price of $1.55 per GB is this project's own estimate: the HBM3e price divided by 8, after the one-eighth cost ratio in Sandisk's HBF announcement.
 
 ## Related reading
 
