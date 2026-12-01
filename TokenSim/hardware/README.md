@@ -68,6 +68,7 @@ All family defaults are grade D.
 Device YAML files override individual parameters in `analytical:` and identify their source and evidence grade with `source_id` and `grade`.
 These are exposed as `DeviceSpec.analytical_source_id` and `DeviceSpec.analytical_grade`.
 The NVIDIA GPU files use AIConfigurator's grade C corrections: `memory_efficiency 0.8`, `kernel_launch_us 3.0` and `collective_launch_us 10.0`.
+The B200 and B300 files set `collective_launch_us` to 0.5, fitted with the `nvlink5_hgx` link to the B200's measured custom all-reduce ([operator-latency-model.md](../../docs/operator-latency-model.md#b200-custom-all-reduce-fit)).
 `operator_data.cli calibrate` fits the parameters from measured data.
 
 ## Reserved device memory

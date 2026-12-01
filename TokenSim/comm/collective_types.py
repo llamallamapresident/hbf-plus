@@ -18,7 +18,11 @@ OPERATIONS = (
     "broadcast",
 )
 
-ALGORITHMS = ("auto", "ring", "tree", "direct")
+# ``auto`` and ``custom_allreduce`` choose among the others per level:
+# ``auto`` the faster of ring and tree (NCCL's tuner), ``custom_allreduce`` the
+# faster of one_shot and direct for all-reduce (the one-shot and two-shot
+# kernels of vLLM's and TensorRT-LLM's custom all-reduce) and auto otherwise.
+ALGORITHMS = ("auto", "ring", "tree", "direct", "one_shot", "custom_allreduce")
 
 EP_ALL2ALL_MODE_SCALE = {
     "naive": 1.5,
@@ -146,12 +150,16 @@ def _rounds(
         if algorithm == "direct":
             # one-shot reduce-scatter and all-gather over a non-blocking fabric
             return 2, ring_bytes
+        if algorithm == "one_shot":
+            # every rank reads the whole buffer of each of its n - 1 peers and
+            # reduces locally: one round, n - 1 buffers per endpoint
+            return 1, (n - 1) * message_bytes
     elif operation in {"all_gather", "reduce_scatter"}:
         if algorithm == "ring":
             return n - 1, ring_bytes
         if algorithm == "tree":
             return log_steps, message_bytes
-        if algorithm == "direct":
+        if algorithm in {"direct", "one_shot"}:
             return 1, ring_bytes
     elif operation == "all_to_all":
         if algorithm == "ring":

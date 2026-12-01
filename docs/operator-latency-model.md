@@ -546,6 +546,7 @@ memory:
 ```
 
 All NVIDIA GPU files carry these AIConfigurator-derived values as grade C defaults.
+The B200 and B300 files replace `collective_launch_us` with 0.5 us, fitted together with the `nvlink5_hgx` link to the B200's measured custom all-reduce (section 6.6).
 `memory.reserved_bytes` (NCCL buffers plus framework workspace) is subtracted by `CacheConfig` before KV-cache blocks are computed, and `collective_launch_us` replaces the family default launch cost in the communication model.
 `DeviceSpec.analytical_grade` and `analytical_source_id` record the evidence grade and source identifier in results.
 
@@ -629,13 +630,14 @@ t_collective  = launch_us + sum_l(t_l)
 The variables have the following meanings.
 
 - `alpha_l` is the hop latency of the level's link class.
+  For `nvlink5_hgx` it is the fitted cost of one synchronized round of the custom all-reduce kernel (section 6.6).
 - `beta_l` is that link class's bandwidth in each direction.
 - `links_l` counts the parallel links used by an endpoint at this level, configured as `links_per_endpoint`.
 - `c_l` is `LinkClass.collective_efficiency`, the fraction of peak bus bandwidth achieved by large collective transfers.
 - `oversub_l` is the level's `oversubscription` factor, with a default of 1.
 - `eff(M) = M / (M + half_bandwidth_bytes)` models how transfer bandwidth increases with message size.
   `half_bandwidth_bytes` is the message size at which bandwidth reaches half its peak value.
-- `launch_us` is the software launch and synchronization cost from the device's `analytical.collective_launch_us`, set to 10 us in the bundled NVIDIA files.
+- `launch_us` is the software launch and synchronization cost from the device's `analytical.collective_launch_us`, set to 10 us in the bundled NVIDIA files except the B200 and B300 files, which use the fitted 0.5 us of section 6.6.
   If unset, the family default is 8.0 us for NVIDIA, 0.5 us for Groq TSP and 10.0 us for generic devices.
 
 ### 6.2 Algorithms
@@ -644,13 +646,15 @@ The variables have the following meanings.
 | --- | --- | --- | --- |
 | `ring` | `2(n-1)` | `2(n-1)/n * M` | Bandwidth-optimal for large messages |
 | `tree` | `2 * ceil(log2 n)` | `2 * M` | Latency-optimal for small messages |
-| `direct` | `2` | `2(n-1)/n * M` | One-shot over a non-blocking fabric (NVSwitch multicast, Groq software-scheduled network) |
+| `direct` | `2` | `2(n-1)/n * M` | Reduce-scatter and all-gather in one round each over a non-blocking fabric (NVSwitch multicast, Groq software-scheduled network, the two-shot custom all-reduce) |
+| `one_shot` | `1` | `(n-1) * M` | Every rank reads each peer's whole buffer and reduces locally (the one-shot custom all-reduce of vLLM and TensorRT-LLM) |
 | `auto` | -- | -- | Faster of ring and tree per level (matches the NCCL tuner); `direct` for all-to-all and send/recv, `tree` for broadcast |
+| `custom_allreduce` | -- | -- | Faster of `one_shot` and `direct` for all-reduce, as the custom all-reduce kernels switch from one-shot to two-shot as messages grow; `auto` for the other operations |
 
 A topology level can fix the algorithm with `collective_algorithm`.
 Other communication operations use the following round counts and message sizes.
 
-- **all_gather / reduce_scatter**: ring uses `n-1` rounds with `(n-1)/n * M` bytes; tree uses `log2(n)` rounds with `M` bytes; direct uses 1 round.
+- **all_gather / reduce_scatter**: ring uses `n-1` rounds with `(n-1)/n * M` bytes; tree uses `log2(n)` rounds with `M` bytes; direct and one_shot use 1 round.
 - **all_to_all**: ring uses `n-1` rounds; direct uses 1 round.
   Both inject `(n-1)/n * M` bytes.
 - `send_recv` always uses 1 round and transfers `M` bytes.
@@ -699,6 +703,48 @@ The formula uses the bundled `dgx_a100_8x_hdr` and `hgx_h100_8x_ndr` topologies 
 | H100 8-GPU NCCL | 64 MiB all-reduce | 579 us | 579 us |
 
 The formula is conservative at small message sizes, where launch overhead dominates; the measured tables cover these cases.
+
+#### B200 custom all-reduce fit
+
+The experiment matrix prices every main cell with the analytical model, so the 8-GPU B200 node has its own fitted link class.
+The `hgx_b200_8x_xdr` node level uses the `nvlink5_hgx` link and the `custom_allreduce` algorithm, and the B200 and B300 device files set `collective_launch_us` to 0.5 us.
+The target is the B200's measured vLLM 0.24.0 custom all-reduce (`data/operator_data/b200_sxm/vllm`, bf16, 8 GPUs, one node).
+A grid search chose the launch, the round latency, `half_bandwidth_bytes` and `collective_efficiency` that minimize the largest relative error over the rows from 8 KiB to 512 MiB.
+The search leaves out the 128 KiB and 256 KiB rows, where the kernel takes longer than at 512 KiB; the B300 table shows the same step.
+`data/topologies/links.yaml` records the search ranges and the result, and `tests/test_measured_b200.py` checks every measured size.
+
+| Setting | Before | Fitted |
+| --- | --- | --- |
+| Node link | `nvlink5` | `nvlink5_hgx` |
+| Node algorithm | `auto` (ring or tree) | `custom_allreduce` (one-shot or two-shot) |
+| `collective_launch_us` | 10 us | 0.5 us |
+| `latency_us` (per round) | 1.0 us | 7.0 us |
+| `half_bandwidth_bytes` | 4 MiB | 16 KiB |
+| `collective_efficiency` | 0.4 | 0.355 |
+
+| Message size | Measured | Before | Fitted | Fitted against measured |
+| --- | --- | --- | --- | --- |
+| 8 KiB | 8.1 us | 39.3 us | 8.0 us | -0.4% |
+| 16 KiB | 8.2 us | 39.4 us | 8.2 us | +0.0% |
+| 32 KiB | 8.6 us | 39.5 us | 8.6 us | -0.7% |
+| 64 KiB | 9.4 us | 39.7 us | 9.3 us | -0.7% |
+| 128 KiB | 25.8 us | 40.0 us | 10.7 us | -58.4% |
+| 256 KiB | 26.1 us | 40.8 us | 13.6 us | -48.0% |
+| 512 KiB | 17.2 us | 42.2 us | 17.5 us | +1.7% |
+| 1 MiB | 20.7 us | 45.1 us | 20.3 us | -1.9% |
+| 2 MiB | 26.3 us | 51.0 us | 26.1 us | -0.9% |
+| 4 MiB | 39.2 us | 62.6 us | 37.6 us | -4.3% |
+| 8 MiB | 63.2 us | 85.2 us | 60.5 us | -4.2% |
+| 16 MiB | 111.3 us | 125.9 us | 106.5 us | -4.4% |
+| 32 MiB | 222.8 us | 207.5 us | 198.4 us | -11.0% |
+| 64 MiB | 442.3 us | 370.6 us | 382.2 us | -13.6% |
+| 128 MiB | 715.0 us | 696.8 us | 749.7 us | +4.9% |
+| 256 MiB | 1,337.4 us | 1,349.3 us | 1,484.9 us | +11.0% |
+| 512 MiB | 2,604.0 us | 2,654.2 us | 2,955.2 us | +13.5% |
+
+The fit is within 2% from 8 KiB to 2 MiB outside the step and within 14% up to 512 MiB.
+At 128 KiB and 256 KiB it charges the one-shot cost, 10.7 and 13.6 us, against 25.8 and 26.1 us measured.
+A Qwen3-32B TP8 decode step sends 10 KiB per sequence in each all-reduce, so batches of 7 to 51 sequences send sizes between the 64 KiB and 512 KiB rows, where the measured lookup interpolates across the step.
 
 ### 6.7 Scope
 

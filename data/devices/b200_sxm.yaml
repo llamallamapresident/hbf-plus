@@ -78,8 +78,11 @@ analytical:
   grade: C
   memory_efficiency: 0.8
   kernel_launch_us: 3.0
-  collective_launch_us: 10.0
+  collective_launch_us: 0.5
   multiprocessor_count: 148
+  notes: collective_launch_us is fitted together with the nvlink5_hgx link of
+    data/topologies/links.yaml to this device's measured vLLM custom all-reduce,
+    in place of AIConfigurator's 10 us node.p2p_latency.
 step_overhead_us:
   value: 0.0
   source_id: aiconfigurator-system-yaml

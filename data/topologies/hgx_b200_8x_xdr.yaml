@@ -5,8 +5,10 @@ source_id: nvidia-hgx-b200-datasheet
 levels:
   - name: node
     size: 8
-    link: nvlink5
+    # Fitted to the B200's measured vLLM custom all-reduce (links.yaml).
+    link: nvlink5_hgx
     fabric: switched
+    collective_algorithm: custom_allreduce
   - name: cluster
     size: null
     link: ethernet800Gb

@@ -25,8 +25,13 @@ formula is only used when no measured ``collective`` table covers a query.
 Algorithms: ``ring`` (bandwidth optimal, 2(n-1) rounds for all-reduce),
 ``tree`` (latency optimal, 2*log2 n rounds), ``direct`` (one round, every
 rank exchanges with every other rank - the Groq software-scheduled network
-and NVSwitch multicast behave this way), ``auto`` picks the faster of ring
-and tree per level, matching what NCCL's tuner does in practice."""
+and NVSwitch multicast behave this way; an all-reduce takes two such rounds,
+as the two-shot custom all-reduce does), ``one_shot`` (an all-reduce in one
+round: every rank reads each peer's whole buffer), ``auto`` picks the faster
+of ring and tree per level, matching what NCCL's tuner does in practice, and
+``custom_allreduce`` the faster of one_shot and direct for all-reduce, as
+vLLM's and TensorRT-LLM's custom all-reduce kernels switch from one-shot to
+two-shot as messages grow."""
 
 from __future__ import annotations
 
@@ -416,21 +421,41 @@ class CollectiveModel:
         message_bytes: float,
     ) -> str:
         algorithm = query.algorithm if query.algorithm != "auto" else level_default
+        if algorithm == "custom_allreduce":
+            if query.operation == "all_reduce":
+                # One-shot for small messages, two-shot for large ones.
+                return self._fastest(
+                    query.operation, ("one_shot", "direct"), fan, link, message_bytes
+                )
+            algorithm = "auto"
         if algorithm != "auto":
             return algorithm
         if query.operation in {"all_to_all", "send_recv", "broadcast"}:
             return "direct" if query.operation != "broadcast" else "tree"
         # Latency-optimal tree for small messages, ring for large ones.
-        candidates = {}
+        return self._fastest(
+            query.operation, ("ring", "tree"), fan, link, message_bytes
+        )
+
+    def _fastest(
+        self,
+        operation: str,
+        candidates: tuple[str, ...],
+        fan: int,
+        link: LinkClass,
+        message_bytes: float,
+    ) -> str:
+        """The candidate with the shortest rounds-plus-transfer time on ``link``."""
+        times = {}
         bandwidth = (
             link.bandwidth_per_direction_bytes_per_s * link.collective_efficiency
         )
-        for name in ("ring", "tree"):
-            steps, injected = _rounds(query.operation, name, fan, message_bytes)
+        for name in candidates:
+            steps, injected = _rounds(operation, name, fan, message_bytes)
             transfer = (
                 injected / (bandwidth * link.efficiency(message_bytes)) * 1e6
                 if injected
                 else 0.0
             )
-            candidates[name] = steps * link.latency_us + transfer
-        return min(candidates, key=candidates.get)
+            times[name] = steps * link.latency_us + transfer
+        return min(times, key=times.get)

@@ -79,8 +79,11 @@ analytical:
   grade: C
   memory_efficiency: 0.8
   kernel_launch_us: 3.0
-  collective_launch_us: 10.0
+  collective_launch_us: 0.5
   multiprocessor_count: 148
+  notes: collective_launch_us is the B200 fit made with the nvlink5_hgx link of
+    data/topologies/links.yaml, in place of AIConfigurator's 10 us node.p2p_latency.
+    This device's own vLLM custom all-reduce takes 7.0 to 7.8 us up to 8 KiB.
 step_overhead_us:
   value: 0.0
   source_id: aiconfigurator-system-yaml
