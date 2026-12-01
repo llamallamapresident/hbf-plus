@@ -14,9 +14,13 @@ Definitions (units in the column names):
   ``reads_per_write`` is read bytes over written bytes, HBF Sucks?'s rho.
 * Endurance: written bytes per day scaled from the simulated duration, times
   the preset's write amplification, against the tier's capacity. ``life_years``
-  is ``P/E x capacity / (bytes written per day x 365)``; ``dwpd`` is drive
-  writes per day. Both use the preset's P/E rating (100,000 for SLC HBF;
-  SSDs use their DWPD rating over 5 years).
+  is ``P/E x capacity / (bytes written per day x 365)``, and ``dwpd`` is drive
+  writes per day of the modeled capacity (``flash_capacity_bytes``). HBF uses
+  the preset's P/E rating (100,000 for SLC). An SSD's ``pe_cycles`` is its
+  5-year DWPD rating, stated on the rated capacity (``dwpd_capacity_bytes``,
+  3.2 TB for the CM7-V) and spread over the modeled capacity (3 TB per
+  drive), so ``pe_cycles x flash_capacity_bytes`` is the rated write budget
+  and every row has ``life_years = pe_cycles / (365 x dwpd)``.
 * Energy: read and write bytes times the preset's pJ/bit, averaged over the
   simulated time, plus idle power, per stack.
 """
@@ -39,6 +43,7 @@ SLO_TBT_S = 0.2
 SLO_LONG_TTFT_S = 6.0
 SLO_LONG_TBT_S = 0.175
 SLO_SHARE = 0.95
+DWPD_RATING_YEARS = 5  # SSD DWPD ratings are stated over a 5-year warranty
 
 
 def pct(values, q):
@@ -52,6 +57,44 @@ def pct(values, q):
 def flash_profile(result):
     profiles = result.get("mooncake_offload_profiles") or []
     return profiles[0] if profiles else {}
+
+
+def dwpd_pe_cycles(dwpd_rating, capacity_bytes, rated_capacity_bytes=None):
+    """P/E cycles of ``capacity_bytes`` that a 5-year DWPD rating allows.
+
+    The rating allows ``dwpd_rating`` writes of ``rated_capacity_bytes`` a day
+    for 5 years, dwpd x rated x 365 x 5 bytes. Spread over the modeled
+    capacity, that is dwpd x 365 x 5 x rated / modeled cycles. Without a rated
+    capacity, the rating is stated on the modeled capacity.
+    """
+    cycles = dwpd_rating * 365 * DWPD_RATING_YEARS
+    if rated_capacity_bytes is None:
+        return cycles
+    return cycles * rated_capacity_bytes / capacity_bytes
+
+
+def rated_capacity_bytes(media):
+    """Bytes the DWPD rating is stated on, for the devices the rank sees.
+
+    Results written before offload profiles carried ``dwpd_capacity_bytes``
+    take it from the preset, scaled by ``stacks`` as the backend scales it.
+    None means the rating is stated on the modeled capacity.
+    """
+    rated = media.get("dwpd_capacity_bytes")
+    if rated is None and media.get("preset"):
+        from tokensim_hbf.presets import PRESETS
+
+        per_device = PRESETS.get(media["preset"], {}).get("dwpd_capacity_bytes")
+        if per_device is not None:
+            rated = per_device * media.get("stacks", 1.0)
+    return rated
+
+
+def wear_life_years(pe, capacity_bytes, bytes_per_day):
+    """Years until ``bytes_per_day`` uses ``pe`` cycles of ``capacity_bytes``."""
+    if not (pe and bytes_per_day):
+        return math.inf
+    return pe * capacity_bytes / (bytes_per_day * 365)
 
 
 def row_for(cell_dir: Path) -> dict | None:
@@ -129,12 +172,17 @@ def row_for(cell_dir: Path) -> dict | None:
         reclaim = metrics.get("reclaim_write_bytes", 0.0) * gpus
         physical = written * wa + copied + reclaim
         per_day = physical / duration * 86_400 if duration else 0.0
+        stacks = media.get("stacks") or 1
+        channels = (profile.get("hbfplus") or {}).get("media_channels", 1)
         pe = media.get("pe_cycles")
         dwpd_rating = media.get("dwpd_rating")
         if pe is None and dwpd_rating:
-            pe = dwpd_rating * 365 * 5  # a 5-year DWPD rating as a P/E budget
-        stacks = media.get("stacks") or 1
-        channels = (profile.get("hbfplus") or {}).get("media_channels", 1)
+            # The rating's capacity in the node, scaled as ``capacity`` is:
+            # the tier pools ``channels`` backends (TokenSim/mooncake/ssd.py).
+            rated = rated_capacity_bytes(media)
+            if rated is not None:
+                rated *= channels * (1 if cell.get("as_printed") else gpus)
+            pe = dwpd_pe_cycles(dwpd_rating, capacity, rated if capacity else None)
         energy_j = 0.0
         if media.get("read_energy_pj_per_bit"):
             energy_j += read * 8 * media["read_energy_pj_per_bit"] * 1e-12
@@ -153,9 +201,7 @@ def row_for(cell_dir: Path) -> dict | None:
                 "flash_capacity_bytes": capacity,
                 "flash_bytes_written_per_day": per_day,
                 "dwpd": per_day / capacity if capacity else math.nan,
-                "life_years": (
-                    (pe * capacity / (per_day * 365)) if (pe and per_day) else math.inf
-                ),
+                "life_years": wear_life_years(pe, capacity, per_day),
                 "pe_cycles": pe,
                 "flash_power_w_per_device": (
                     energy_j / duration / devices + (media.get("idle_power_w") or 0.0)

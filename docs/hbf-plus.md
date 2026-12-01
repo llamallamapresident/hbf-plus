@@ -227,6 +227,11 @@ Every read adds a 250 ns ECC decode (`ecc_decode_latency_us`, HBFSim's `hbf-ecc-
 HBFSim fixes no endurance, so the preset uses 100,000 program/erase (P/E) cycles, the single-level cell (SLC) value most HBF papers assume.
 Without a preset, the plugin keeps the defaults of TokenSim's HBF snapshot: 128 GiB/s sequential read and write, random 4 KiB access at 80% of that, and 12 µs read and 120 µs write latency.
 
+The SSD presets state endurance as a DWPD rating over five years (`dwpd_rating`).
+`dwpd_capacity_bytes` records the capacity a rating is stated on when it differs from the modeled capacity, and it scales with `stacks` as the capacity does.
+KIOXIA states the CM7-V's 3 DWPD on the whole 3,200 GB drive, and `kioxia_cm7v` models 3 TB of each drive as cache, as HBF Sucks? does.
+`experiments/summarize.py` sets an SSD's write budget to the rating times the rated capacity over five years and reports it in `pe_cycles` as cycles of the modeled capacity.
+
 `data/devices/hbfplus/b200_sxm_{8,4,2}hbm.yaml` are B200 GPUs with 8, 4 or 2 HBM3e stacks at 24 GiB and 1.0 TB/s per stack, the per-stack values of TokenSim's HBF-2 B200 variant.
 Package comparisons therefore change only the stack count.
 Systems are named per GPU, HBM first.
