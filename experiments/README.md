@@ -122,6 +122,7 @@ Credentials come from the AWS command-line interface's configuration (`AWS_SHARE
 | MEAS | the full-HBM package comparison with measured vLLM kernel tables and with the analytical model, both on the stock B200 | 195 |
 | MEASA | MEAS with asynchronous saves | 195 |
 | DRAM | CXL memory expanders and host-DRAM tiers against SSDs and HBF at 8 and 4 HBM stacks, drop-in and asynchronous saves | 600 |
+| BUDGET | the DWPD write budget holding SSD and HBF writes to a five-year life, at MID loads | 40 |
 
 EXTRA files its cells under the experiments they extend: 3 under E1, 12 under E1C, 6 under E2 and 3 under E2B.
 `summary.csv` therefore holds more rows for those four experiments than their grids have.
@@ -183,6 +184,11 @@ Its systems at 8 and at 4 HBM stacks per GPU are the following.
 - `DRAM1T+SSD4` puts 1 TiB of host DRAM above the 4-drive SSD pool, the hierarchy of Mooncake and SGLang HiCache, and `DRAM1T+4F` puts it above 4 HBF stacks per GPU.
 
 `summary.csv` reports the tokens loaded from host DRAM as `dram_hit_tokens`, and a CXL tier's hits as `flash_hit_tokens`, the column of every offload tier.
+
+BUDGET holds flash writes to a five-year life, the period `analysis/cost.py` amortizes flash over, at the MID loads of E3.
+The CM7-V's rating of 3 DWPD on its 3.2 TB covers five years, so the SSD budget is 3 DWPD, which the store states on the rated capacity.
+HBF has no DWPD rating, so its budget is its program/erase (P/E) cycles over five years: 54.8 DWPD of the modeled capacity for the 100,000-cycle SLC stack and 1.81 DWPD for a 3,300-cycle TLC stack (`-tlc`, the `hbf_sucks` preset's endurance).
+At MID, E2's HBF cells write at most 17.8 DWPD, so the SLC budget is a check that a loose budget changes nothing.
 
 ## Figures and tables
 

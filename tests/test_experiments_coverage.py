@@ -19,7 +19,7 @@ for path in (ROOT / "experiments", ROOT / "examples/storage/hbf"):
 import matrix  # noqa: E402
 import matrix_coverage as coverage  # noqa: E402
 import summarize  # noqa: E402
-from systems import DEFAULT, POLICIES, cxl, dram  # noqa: E402
+from systems import DEFAULT, GPUS, POLICIES, cxl, dram  # noqa: E402
 from systems import kv_transfer_config  # noqa: E402
 from TokenSim.mooncake.config import parse_mooncake_config  # noqa: E402
 from TokenSim.mooncake.store import MooncakeStore  # noqa: E402
@@ -139,6 +139,37 @@ class DramTest(unittest.TestCase):
         row = summary_row(mooncake_memory_hit_tokens=4_096)
         self.assertEqual(row["dram_hit_tokens"], 4_096)
         self.assertNotIn("flash_write_bytes", row)
+
+
+class BudgetTest(unittest.TestCase):
+    def arms(self):
+        return {system.name: (system, dwpd) for system, dwpd in coverage.budget_arms()}
+
+    def test_budgets_hold_each_tier_to_five_years(self):
+        arms = self.arms()
+        self.assertEqual(arms["8H+SSD4"][1], 3.0)  # the CM7-V's 5-year rating
+        # HBF: P/E cycles over 365 x 5 days.
+        self.assertAlmostEqual(arms["4H+4F"][1], 100_000 / 1_825)
+        self.assertAlmostEqual(arms["8H+4F-tlc"][1], 3_300 / 1_825)
+        self.assertEqual(arms["4H+4F-tlc"][0].tier_overrides, {"pe_cycles": 3_300})
+
+    def test_ssd_budget_refills_the_drives_rated_writes(self):
+        # Node refill: 8 ranks x half a drive = 3 DWPD of 4 x 3.2 TB a day,
+        # which summarize.py counts as exactly five years of life.
+        system, dwpd = self.arms()["8H+SSD4"]
+        policy = {**POLICIES["dropin"], "write_budget_dwpd": dwpd}
+        tier = store(system, policy).offload
+        node_per_day = tier.budget.rate * BLOCK * 86_400 * GPUS
+        self.assertAlmostEqual(node_per_day / 1e12, 3 * 4 * 3.2)
+        pe = summarize.dwpd_pe_cycles(3.0, 12e12, 12.8e12)
+        self.assertAlmostEqual(summarize.wear_life_years(pe, 12e12, node_per_day), 5)
+
+    def test_cells_carry_their_systems_budget(self):
+        arms = self.arms()
+        # 5 arms x 2 policies x 4 traces at MID.
+        for c in check_cells(self, "BUDGET", 40):
+            dwpd = arms[c["system"].name][1]
+            self.assertEqual(c["policy"]["write_budget_dwpd"], dwpd)
 
 
 if __name__ == "__main__":

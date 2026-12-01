@@ -6,12 +6,14 @@ measure SLO capacity run E2's or E3C's load grid (capacity_loads).
 
 * DRAM: CXL memory expanders and host-DRAM tiers against SSDs and HBF at
   the same HBM; controls E2 (drop-in) and E3C (asynchronous saves).
+* BUDGET: the DWPD write budget, holding SSD and HBF writes to a five-year
+  life; controls E2 (drop-in) and E3 (write-back with reuse).
 """
 
 from __future__ import annotations
 
-from cells import cell
-from systems import DEFAULT, cxl, dram
+from cells import cell, renamed
+from systems import DEFAULT, POLICIES, cxl, dram, hbf
 
 FULL_HBM_CODER = (0.9, 1.0, 1.2)  # as EXTRA and E3C give full-HBM systems
 
@@ -67,3 +69,57 @@ def DRAM():
         for trace in TRACES
         for load in capacity_loads(trace, system, policy)
     ]
+
+
+LIFE_YEARS = 5  # analysis/cost.py amortizes flash over five years
+TLC_PE = 3_300  # the hbf_sucks preset's TLC endurance (HBF Sucks? Table 3(c))
+
+
+def budget_arms():
+    """(system, DWPD budget) pairs that hold each tier to LIFE_YEARS.
+
+    The CM7-V's 3 DWPD rating covers 5 years of its rated 3.2 TB, so the
+    budget is the rating scaled to LIFE_YEARS (the store states it on the
+    rated capacity). HBF has no DWPD rating: P/E cycles over LIFE_YEARS give
+    the drive writes per day of the modeled capacity, 100,000 / 1,825 = 54.8
+    for the SLC stack and 3,300 / 1,825 = 1.81 for a TLC stack.
+    """
+    from tokensim_hbf.presets import PRESETS
+
+    ssd = PRESETS["kioxia_cm7v"]["dwpd_rating"] * 5 / LIFE_YEARS
+    slc = PRESETS["hbfsim_mbzuai"]["pe_cycles"] / (365 * LIFE_YEARS)
+    arms = [(DEFAULT["8H+SSD4"], ssd)]
+    for hbm in (4, 8):
+        arms.append((DEFAULT[f"{hbm}H+4F"], slc))
+        tlc = renamed(hbf(hbm, 4, pe_cycles=TLC_PE), f"{hbm}H+4F-tlc")
+        arms.append((tlc, TLC_PE / (365 * LIFE_YEARS)))
+    return arms
+
+
+def BUDGET():
+    """DWPD write budget: what remains when flash writes must last five years?
+
+    SLO attainment and flash hits at the MID loads of E3's systems, with
+    drop-in saves (control E2) and write-back with reuse (control E3). The
+    SLC HBF budget lies above every HBF write rate of E2 at MID (at most 17.8
+    DWPD), so it checks that a loose budget changes nothing. The SSD budget
+    and the TLC budget lie below most of them and bind.
+    """
+    from matrix import MID, TRACES
+
+    cells = []
+    for system, dwpd in budget_arms():
+        for name in ("dropin", "writeback-reuse"):
+            policy = {**POLICIES[name], "write_budget_dwpd": dwpd}
+            for trace in TRACES:
+                cells.append(
+                    cell(
+                        "BUDGET",
+                        system,
+                        policy,
+                        trace=trace,
+                        load=MID[trace],
+                        label=f"{name}-life{LIFE_YEARS}y",
+                    )
+                )
+    return cells
