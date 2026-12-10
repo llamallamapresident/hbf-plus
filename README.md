@@ -41,6 +41,7 @@ A load is sustained when 95% of requests meet the service-level objective (SLO),
 | Path | What is there |
 |---|---|
 | [`docs/hbf-plus.md`](docs/hbf-plus.md) | Every option hbf-plus adds, its values, default and source, the device model and a runnable example |
+| [`docs/limitations.md`](docs/limitations.md) | How a step waits for weights read from HBF, with a worked example, and what each reported metric can and cannot show |
 | [`TokenSim/hbfplus/`](TokenSim/hbfplus/) | Eviction, admission, expert placement and weights-in-HBF modules, and the list of hooks in other TokenSim files |
 | [`TokenSim/mooncake/ssd.py`](TokenSim/mooncake/ssd.py) | The flash tier: queues, reads behind programs, erase-unit reclaim, read reclaim |
 | [`TokenSim/kv_transfer/connectors/block_store/`](TokenSim/kv_transfer/connectors/block_store/) | The KV write path: write-back, asynchronous saves and overlapped loads (`core.py`), access-path latency (`paths.py`) and transfer plans (`plans.py`) |
