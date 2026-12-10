@@ -152,9 +152,12 @@ DEFAULT = {
 STRONG_SSD = {s.name: s for s in (ssd(8, 16), ssd(4, 16))}
 
 # The paper's own configurations (HBF Sucks? Table 3(c)) as printed: HBF-2 on
-# B200 is 96 GB HBM3e at 4.0 TB/s per GPU with a 24 TB, 1.2 TB/s HBF tier
-# shared by the node, against 4 CM7-V SSDs (12 TB). Rank 0 sees the whole
-# tier, every block pays its own I/O latency, and there is no media queue.
+# B200 has HBM3e at 4.0 TB/s per GPU with a 24 TB, 1.2 TB/s HBF tier shared
+# by the node, against 4 CM7-V SSDs (12 TB). The paper prints the HBM as
+# "96 GB", and its TokenSim snapshot (0b8d751) implements it as 96 GiB
+# (capacity_gib_per_card, _GB = 1 << 30), which this tier keeps
+# (data/devices/hbf/b200_sxm_hbf2.yaml). Rank 0 sees the whole tier, every
+# block pays its own I/O latency, and there is no media queue.
 PAPER = {
     "paper-SSD12": System(
         name="paper-SSD12",

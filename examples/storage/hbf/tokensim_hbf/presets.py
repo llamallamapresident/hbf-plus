@@ -180,6 +180,9 @@ PRESETS = {
     },
     # KIOXIA CM7-V 3.2 TB (the SSD HBF Sucks? names): 14.0 / 6.75 GB/s
     # sequential, 3 DWPD; 3 TB modeled usable per drive as in the paper.
+    # KIOXIA states the 3 DWPD over 5 years on the whole 3,200 GB drive
+    # (decimal GB), and dwpd_capacity_bytes records that capacity for the
+    # write budget (kioxia.com/en-jp/business/ssd/enterprise-ssd/cm7-v.html).
     # Latency: TokenSim's SSD defaults (100 us read, 200 us write).
     "kioxia_cm7v": {
         "kind": "ssd",
@@ -191,6 +194,7 @@ PRESETS = {
         "random_4k_read_bandwidth_bytes_per_s": 11 * GB,
         "random_4k_write_bandwidth_bytes_per_s": 2.4 * GB,
         "dwpd_rating": 3.0,
+        "dwpd_capacity_bytes": 3.2 * TB,
         "read_energy_pj_per_bit": None,
         "write_energy_pj_per_bit": None,
         "idle_power_w": None,
@@ -232,6 +236,7 @@ PRESETS = {
 # Keys that scale with the device count.
 SCALED_KEYS = (
     "capacity_bytes",
+    "dwpd_capacity_bytes",
     "link_bandwidth_bytes_per_s",
     "seq_read_bandwidth_bytes_per_s",
     "seq_write_bandwidth_bytes_per_s",

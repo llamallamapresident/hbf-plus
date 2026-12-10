@@ -9,8 +9,11 @@ as before:
   (``hbfsim_mbzuai``); without a preset the plugin keeps the defaults below,
   128 GiB/s each way and 12/120 us read/write latency.
 * endurance and energy metadata (``pe_cycles``, ``dwpd_rating``,
-  ``write_amplification``, ``*_energy_pj_per_bit``, ``idle_power_w``) that the
-  analysis scripts read from the result's offload profile.
+  ``dwpd_capacity_bytes``, ``write_amplification``, ``*_energy_pj_per_bit``,
+  ``idle_power_w``) that the analysis scripts read from the result's offload
+  profile. ``dwpd_capacity_bytes`` is the capacity a DWPD rating is stated
+  on, when it differs from the modeled ``capacity_bytes``, and it scales
+  with ``stacks`` like the capacity.
 * the bandwidth bound. Each direction's bandwidth is the smallest of the
   array rate (``seq_*`` and ``random_4k_*``), the package link
   (``link_bandwidth_bytes_per_s``) and, with ``thermal_cap`` (on by default),
@@ -57,6 +60,7 @@ class HBFConfig:
     stacks: float = 1.0
     pe_cycles: float | None = None
     dwpd_rating: float | None = None
+    dwpd_capacity_bytes: float | None = None
     write_amplification: float = 1.0
     read_energy_pj_per_bit: float | None = None
     write_energy_pj_per_bit: float | None = None
@@ -95,6 +99,8 @@ class HBFConfig:
                 object.__setattr__(self, name, float(getattr(self, name)))
         number(self.stacks, "HBF stacks", positive=True)
         number(self.write_amplification, "HBF write_amplification", positive=True)
+        if self.dwpd_capacity_bytes is not None:
+            number(self.dwpd_capacity_bytes, "HBF dwpd_capacity_bytes", positive=True)
         if self.ecc_decode_latency_us is not None:
             number(self.ecc_decode_latency_us, "HBF ecc_decode_latency_us")
         for name in ("channels", "command_credits"):

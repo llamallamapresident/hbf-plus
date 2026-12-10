@@ -101,9 +101,23 @@ The I/O then completes at the later of its issue time plus its fixed latency and
 A read held behind a program (`media_rw: read_priority` or `plane`) starts its fixed latency when the program ends.
 Its lane stays busy until it completes, and for at least its fixed latency divided by the depth.
 Queue depth takes effect only with a media queue.
-The experiments use a depth of 32, which never binds, because a fixed latency divided by 32 is shorter than any block's transfer.
-Queued I/Os therefore pay one fixed latency per busy period, close to the byte cursor of UCSC's HBFSim (`mqsim_online.cpp`), which allows depths of 64 to 256.
+The experiments use a depth of 32, so an I/O holds its lane for at least its fixed latency divided by 32.
+That floor binds when it exceeds the I/O's transfer.
+For Qwen3-32B blocks (524,288 bytes per rank), it binds for single-block writes on the device-enabled paper tier (`paper-HBF2-rank-batch-device`, 120 µs ÷ 32 = 3.75 µs against a 3.495 µs transfer) and for single-block reads on four Sandisk stacks (`sandisk_1p6`, 3 µs ÷ 32 = 0.094 µs against 0.082 µs).
+There it adds at most about 0.25 µs of lane time per I/O.
+A batched I/O carries a request's blocks, so its longer transfer amortizes the fixed latency.
+The aggregate effect on a full trace has not been measured.
+Where the floor does not bind, queued I/Os pay one fixed latency per busy period, close to the byte cursor of UCSC's HBFSim (`mqsim_online.cpp`), which allows depths of 64 to 256.
 The device bounds outstanding commands separately (see [Command credits](#command-credits)).
+
+An I/O's fixed latency and transfer time come from the backend's `estimate_io` (`examples/storage/hbf/tokensim_hbf/backend.py`).
+It charges one first-access latency and then streams the I/O's bytes at the device's bounded rate, so its time is a fixed startup plus a term proportional to the size (an affine model).
+NAND flash programs one page per plane in each program time, so a large write proceeds in waves of pages across the planes.
+The affine model approximates that wave timing and does not reproduce it exactly.
+A save of 256 Qwen3-32B KV blocks (524,288 bytes each on one rank) to four HBFSim stacks (1,024 planes with 4 KiB pages) fills exactly 32 waves of 75 µs programs.
+Streaming its bytes at the backend's 56 GB/s takes 2.397 ms, `estimate_io` adds one 75 µs startup for 2.472 ms, and ideal discrete page waves take 2.400 ms.
+With the plane model and erases on (`media_rw: plane`, `media_erase: true`), the same save to fresh planes completes in 4.40 ms, because each plane erases a block for 2 ms before the 2.400 ms of program waves.
+The SSD presets use the same formula with their own latencies and rates.
 
 ### Media lanes
 
@@ -226,6 +240,11 @@ It has an OCP grade-2 link (1.536 TB/s) of 16 channels, 8 and 150 pJ/bit for rea
 Every read adds a 250 ns ECC decode (`ecc_decode_latency_us`, HBFSim's `hbf-ecc-decode-latency-ns`), and a block erase takes 2 ms (`erase_latency_us`).
 HBFSim fixes no endurance, so the preset uses 100,000 program/erase (P/E) cycles, the single-level cell (SLC) value most HBF papers assume.
 Without a preset, the plugin keeps the defaults of TokenSim's HBF snapshot: 128 GiB/s sequential read and write, random 4 KiB access at 80% of that, and 12 µs read and 120 µs write latency.
+
+The SSD presets state endurance as a DWPD rating over five years (`dwpd_rating`).
+`dwpd_capacity_bytes` records the capacity a rating is stated on when it differs from the modeled capacity, and it scales with `stacks` as the capacity does.
+KIOXIA states the CM7-V's 3 DWPD on the whole 3,200 GB drive, and `kioxia_cm7v` models 3 TB of each drive as cache, as HBF Sucks? does.
+`experiments/summarize.py` sets an SSD's write budget to the rating times the rated capacity over five years and reports it in `pe_cycles` as cycles of the modeled capacity.
 
 `data/devices/hbfplus/b200_sxm_{8,4,2}hbm.yaml` are B200 GPUs with 8, 4 or 2 HBM3e stacks at 24 GiB and 1.0 TB/s per stack, the per-stack values of TokenSim's HBF-2 B200 variant.
 Package comparisons therefore change only the stack count.
