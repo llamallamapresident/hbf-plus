@@ -23,6 +23,10 @@ Definitions (units in the column names):
   and every row has ``life_years = pe_cycles / (365 x dwpd)``.
 * Energy: read and write bytes times the preset's pJ/bit, averaged over the
   simulated time, plus idle power, per stack.
+* Code version: ``code_commit`` and ``code_dirty`` copy the ``code_version``
+  that run.py records in cell.json (the git commit, and whether files other
+  than results differed from it). Both are empty for cells run before run.py
+  recorded it, so readers must accept an empty value.
 """
 
 from __future__ import annotations
@@ -256,6 +260,9 @@ def row_for(cell_dir: Path) -> dict | None:
     status = cell_dir / "status.json"
     if status.exists():
         row["sim_wall_s"] = json.loads(status.read_text()).get("wall_s")
+    version = cell.get("code_version") or {}
+    row["code_commit"] = version.get("commit")
+    row["code_dirty"] = version.get("dirty")
     return row
 
 

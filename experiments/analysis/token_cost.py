@@ -148,7 +148,7 @@ SENSITIVITY_SYSTEMS = ("8H+4F", "4H+4F")  # 4H+4F shows the HBM3e credit
 
 
 def sensitivity_point(ratio, lives, system, gpu, ssd_factor, hbm_factor):
-    """Break-even HBF price and the cost per token at $1.55/GB vs 8H+SSD4.
+    """Break-even HBF price and the cost per token at our $1.55/GB estimate vs 8H+SSD4.
 
     ``lives`` holds the flash wear-out lives (years) of 8H+SSD4 and of the
     system. The cost per token is relative, so it is 0 at parity.
