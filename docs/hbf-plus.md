@@ -15,7 +15,7 @@ The experiments ([experiments/README.md](../experiments/README.md)) compare GPU 
 | `TokenSim/storage/config.py`, `TokenSim/storage/factory.py` | `offload.reserved_bytes`, device capacity held by other data such as weights |
 | `examples/storage/hbf/tokensim_hbf/` | Device presets, `stacks` and the bandwidth bound in the HBF storage plugin |
 | `TokenSim/cli/arguments.py`, `configuration.py`, `run.py` | Command-line options for EPLB placement and Zipf routing |
-| `data/devices/hbfplus/`, `data/models/qwen3-32b.yaml` | B200 packages with 8, 4 or 2 HBM3e stacks, and the dense model of the experiments |
+| `data/devices/hbfplus/`, `data/models/qwen3-32b.yaml` | B200 packages with 2 to 8 HBM3e stacks, and the dense model of the experiments |
 | `tests/test_hbfplus.py`, `tests/test_hbfplus_device.py`, `tests/test_hbfplus_flash.py`, `tests/test_hbfplus_writes.py` | Known-answer tests |
 
 Every other change to an existing TokenSim file carries an `hbf-plus` comment.
@@ -246,7 +246,7 @@ The SSD presets state endurance as a DWPD rating over five years (`dwpd_rating`)
 KIOXIA states the CM7-V's 3 DWPD on the whole 3,200 GB drive, and `kioxia_cm7v` models 3 TB of each drive as cache, as HBF Sucks? does.
 `experiments/summarize.py` sets an SSD's write budget to the rating times the rated capacity over five years and reports it in `pe_cycles` as cycles of the modeled capacity.
 
-`data/devices/hbfplus/b200_sxm_{8,4,2}hbm.yaml` are B200 GPUs with 8, 4 or 2 HBM3e stacks at 24 GiB and 1.0 TB/s per stack, the per-stack values of TokenSim's HBF-2 B200 variant.
+`data/devices/hbfplus/b200_sxm_{8,7,6,5,4,3,2}hbm.yaml` are B200 GPUs with 2 to 8 HBM3e stacks at 24 GiB and 1.0 TB/s per stack, the per-stack values of TokenSim's HBF-2 B200 variant.
 Package comparisons therefore change only the stack count.
 Systems are named per GPU, HBM first.
 `4H+4F` has 4 HBM stacks and 4 HBF stacks on each GPU, and `8H+SSD4` has 8 HBM stacks per GPU and 4 SSDs per node.

@@ -76,7 +76,7 @@ Experimental HBF1/HBF2 memory variants in `hbf/` are independent catalog entries
 See [HBF examples](../../docs/hbf.md) for their parameters and storage selection.
 
 The `hbfplus/` entries are B200 packages for the hbf-plus package comparisons.
-Each keeps the B200's compute and links and holds 8, 4 or 2 HBM3e stacks at 24 GiB and 1.0 TB/s per stack, a grade D assumption taken from TokenSim's HBF-2 B200 variant.
+Each keeps the B200's compute and links and holds 2 to 8 HBM3e stacks at 24 GiB and 1.0 TB/s per stack, a grade D assumption taken from TokenSim's HBF-2 B200 variant.
 The package sites without HBM are left for High-Bandwidth Flash (HBF) stacks, which the storage plugin models.
 See [hbf-plus](../../docs/hbf-plus.md#devices-and-units) for how the experiments use them.
 

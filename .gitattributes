@@ -1,0 +1,4 @@
+# The ICML 2025 style files are kept byte-identical to the published template,
+# which carries trailing whitespace.
+/overleaf-short/*.sty -whitespace
+/overleaf-short/*.bst -whitespace

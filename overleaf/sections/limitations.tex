@@ -1,0 +1,52 @@
+\subsection{Limitations}
+\label{sec:limits}
+
+Every number in this report comes from a simulation of hardware that does not
+exist yet. No HBF part is on sale, and published per-stack read rates range
+from about 25\,GB/s, the rate implied by the \hbfsucks tier, to 2\,TB/s. Every
+simulation except the measured-kernel check uses TokenSim's analytical operator
+model, which applies a roofline to each operator, so absolute latencies carry
+that model's error. The measured kernels halve the baseline's capacity but keep
+the order of the systems, so comparisons between systems are more reliable
+than absolute numbers. The size of the HBF-2 penalty is the exception, because
+it depends on the fixed per-step costs that the model charges
+(Section~\ref{sec:repro}). The measured kernels cannot test it end to end,
+because they come from a GPU with full HBM. Within one decode step, measured
+B200 kernels raise the cost of halving HBM from 1.15 to between 1.28 and 1.38
+times. Our results for packages that give up HBM are therefore likely
+optimistic. Our
+reproduction runs the setup \hbfsucks describes on a
+later version of its simulator rather than repeating its exact runs.
+TokenSim also simulates one rank per tensor-parallel group, which assumes that
+all ranks behave alike.
+
+Our device model is simpler than the simulators it borrows from. Reads do not
+occupy planes, so a program never waits for a read, while HBFSim makes a
+program wait until a read has sensed its page. HBFSim also starts each write on
+a different plane, so its erase blocks mix data from different KV blocks, and
+its reclaim may find more live data to copy than ours. We charge read reclaim at an expected rate instead
+of counting reads per block, and we omit thermal transients and refresh. The
+power bound is a steady-state cap that reads and programs may each use in
+full.
+
+Our cache policies also simplify their sources. Our store is flat like
+Mooncake's, so a policy can evict the first block of a prefix and leave the
+rest of the prefix unreachable. SGLang avoids this by evicting only the leaves
+of its radix tree. Our write-back holds evicted blocks in a 1\,GiB buffer while
+flash programs them. SGLang instead copies each evicted block to a pool in host
+memory, and eviction waits for that copy.
+
+The MoE results carry more modeling error than the dense ones. The routing
+profile comes from a smaller model, Qwen3-30B-A3B, because the only open trace
+of Qwen3-235B-A22B states no license. Every step splits its tokens among the
+experts in the profile's average proportions, so the simulation misses how
+routing varies from step to step. EPLB also places experts using the same profile it is tested on, which makes
+placement look better than it would on unseen traffic.
+
+The public traces broaden the workloads, but every run still uses a single
+8-GPU node. Raising a trace's load also shortens the time agents spend between
+turns, and only the WEKA trace has a closed-loop replay. The public traces
+count tokens with tokenizers other than Qwen3's.
+
+Memory and flash prices are volatile, so the inputs to our cost model
+may change.

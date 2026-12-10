@@ -105,7 +105,7 @@ def missing_input(cell: dict) -> str | None:
     """Why the cell cannot run on this machine, or None when it can."""
     trace = run.trace_path(cell)
     if not trace.exists():
-        return f"trace {trace.relative_to(run.ROOT)} is missing"
+        return f"trace {trace.relative_to(run.ROOT).as_posix()} is missing"
     args = cell.get("extra_args", [])
     flag = "--expert_placement_strategy"
     placement = args[args.index(flag) + 1] if flag in args[:-1] else None

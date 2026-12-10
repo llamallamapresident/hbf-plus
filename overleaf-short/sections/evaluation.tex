@@ -1,0 +1,282 @@
+\section{Evaluation}
+\label{sec:eval}
+
+H1 and H2 test where the HBF-2 penalty comes from, and H3 to H5 test when HBF
+beside HBM helps and lasts.
+
+\subsection{Experimental Setup}
+\label{sec:setup}
+
+\paragraph{Systems.} Each system is one HGX B200 node with eight GPUs.
+Qwen3-32B in BF16 runs with tensor parallelism across all eight, which leaves
+each GPU 8.2\,GB of weights and 32\,KiB of KV per token. Qwen3-235B-A22B adds
+expert parallelism, with DeepSeek's EPLB copying popular experts into 8 spare
+slots~\cite{eplb}. A system's name gives its HBM stacks per GPU (H), then its
+HBF stacks per GPU (F) or its SSDs per node (Table~\ref{tab:systems}). Every
+HBM stack holds 24\,GiB at 1\,TB/s. \textsf{8H+SSD4} is the baseline, with four
+KIOXIA CM7-V SSDs, the drive \hbfsucks uses. \textsf{4H+4F} follows HBF-2.
+\textsf{8H+4F} keeps all of the HBM and adds HBF, as HBF-3 and \hthree
+propose~\cite{h3,hbfpool}. \textsf{2H+6F} is HBFSim's default
+package. \textsf{4H+SSD4} and \textsf{8H+SSD16} are controls that change only
+the HBM or only the SSDs.
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\caption{Systems, per GPU. KV room is the millions of Qwen3-32B tokens whose
+KV fits in HBM. Each GPU gets one eighth of the node's SSDs.}
+\label{tab:systems}
+\begin{tabular}{l r r r r r r}
+\toprule
+System & \multicolumn{2}{c}{HBM} & KV & \multicolumn{3}{c}{Flash} \\
+\cmidrule(lr){2-3}\cmidrule(lr){5-7}
+ & GiB & TB/s & room & TB & Read GB/s & Write GB/s \\
+\midrule
+\textsf{8H+SSD4} & 192 & 8 & 5.9 & 1.5 & 7 & 3.4 \\
+\textsf{4H+SSD4} & 96 & 4 & 2.8 & 1.5 & 7 & 3.4 \\
+\textsf{4H+4F} & 96 & 4 & 2.8 & 2.2 & 1{,}048 & 56 \\
+\textsf{8H+4F} & 192 & 8 & 5.9 & 2.2 & 1{,}048 & 56 \\
+\textsf{2H+6F} & 48 & 2 & 1.2 & 3.3 & 1{,}572 & 84 \\
+\textsf{8H+SSD16} & 192 & 8 & 5.9 & 6.0 & 28 & 13.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Workloads.} Our main workloads are the four two-hour Qwen-Bailian
+traces that \hbfsucks uses~\cite{bailian}. traceA is consumer chat, traceB is
+short API calls, coder has long code contexts and thinking has long outputs.
+Requests arrive at their recorded times divided by a load multiplier. We also
+replay four public traces with repeated prefixes. Mooncake's conversation and
+tool-agent traces come from the Kimi chat service~\cite{mooncakefast},
+FreeInference records coding agents~\cite{freeinference} and WEKA records
+Claude Code sessions~\cite{wekatraces}. Raising an open trace's load also
+shortens the time agents think between turns, so we also replay WEKA in closed
+loop with TokenSim's AgentX workload. There each request waits for the
+requests it depends on and then for its recorded gap, and the number of
+concurrent sessions sets the load. KV is paged in 16-token blocks, the size at
+which the Bailian traces publish their prefix hashes.
+
+\paragraph{Metrics.} A request meets the SLO when its first token arrives
+within 2\,s and its later tokens arrive on average at most 0.2\,s apart, the
+MLPerf server limits for Llama-2-70B~\cite{mlperf}. The public traces have
+much longer prompts and use MLPerf's long-context limits of 6\,s and 175\,ms.
+A system sustains a load when
+95\% of requests meet the SLO, or 90\% on the public traces. Its SLO capacity
+is the largest load it sustains, interpolated between simulated loads. A flash
+tier's life is its capacity times its P/E cycles, divided by the bytes written
+per day. KIOXIA rates the CM7-V for 3 drive writes per day over five years on
+its full 3{,}200\,GB. We cache on 3\,TB of each drive, as \hbfsucks does, so
+the rating allows 5{,}840 cycles of that capacity. Latencies come from TokenSim's analytical operator model, the
+only one of its latency models that responds to HBM bandwidth.
+
+\paragraph{Runs.} TokenSim is deterministic, so each configuration runs once.
+Five non-overlapping 20-minute windows of traceA give 95\% confidence
+intervals. All 2{,}336 configurations ran on the same simulator code on AWS
+m7a.16xlarge instances, for about 520 core-hours.
+
+\subsection{H1. The HBF-2 Penalty Depends on the Latency Model}
+\label{sec:repro}
+
+We first run HBF-2 and SSD12 as \hbfsucks describes them. HBF-2 has 96\,GB of
+HBM per GPU and a 24\,TB HBF tier per node, built from 48 stacks with
+12\,$\mu$s reads and 120\,$\mu$s programs, one point of the paper's sweep.
+SSD12 keeps 192\,GB of HBM and four CM7-V SSDs. No released configuration
+matches this setup, so we reproduce the setup rather than the exact runs. As in
+the paper, HBF-2 has higher latency and sustains less load on three of the four
+traces. At loads that both systems sustain, however, its mean latency on traceA
+is only \PAPERTRACEA{} times SSD12's, while the paper reports about twice even
+at its lowest loads.
+
+Running the paper's own snapshot explains the gap. On a 20-minute window of
+traceA at 1 request per second, the snapshot gives HBF-2 1.93 times SSD12's
+mean latency, and our fork gives 1.15 times. In both simulators, giving HBF-2
+the full 8\,TB/s of HBM bandwidth brings it within 2\% of SSD12, so the
+slowdown comes entirely from bandwidth. The snapshot's whole-model roofline
+charges a decode step only for its memory traffic, so halving the bandwidth
+doubles the step, from 1.76 to 3.51\,ms at batch 1. Our fork charges 9.2\,ms
+for that step. All-reduces take 5.1\,ms, kernel launches calibrated by
+AIConfigurator~\cite{aiconfigurator} 2.4\,ms and other work 0.3\,ms. Only the
+1.4\,ms of HBM reads depend on bandwidth, so at half bandwidth the step takes
+10.6\,ms, 1.15 times as long. Adding the fixed 7.8\,ms to the
+snapshot lowers its ratio to 1.18 times, and removing it from our fork raises
+ours to 1.95 times. TokenSim's formula may overstate this fixed cost. vLLM's
+all-reduce, measured on a stock B200, takes 8.1\,$\mu$s where the formula
+charges 39\,$\mu$s. With it and the other measured production kernels, halving
+HBM lengthens a step 1.28 to 1.38 times.
+
+The three corrections of Section~\ref{sec:fixes} nearly cancel. Giving each
+rank its share of the tier slows SSD12 more than HBF-2, and batching then
+speeds up SSD12 more, so the traceA ratio ends at 1.13. Batching also explains
+the media sweep that tests C1. Without it, a 3.75 times faster medium cuts
+traceA latency by \MEDIAASPRINTED{}, because every block pays the full flash
+latency in turn. With it, the change is at most \MEDIAFIXED{} on any trace, so
+C1 fails as the paper found.
+
+\subsection{H2. The Loss Comes from the Package}
+\label{sec:package}
+
+HBF-2 halves the HBM and replaces the SSDs with HBF at the same time, and the
+two controls separate these changes (Figure~\ref{fig:capacity}). Halving the
+HBM while keeping the SSDs costs \PKGLOSS{} of SLO capacity, as a geometric
+mean over the four traces. Adding HBF beside full HBM gains \MEDIAGAIN{}, more
+than the \SSDSIXTEENGAIN{} that sixteen SSDs gain. \textsf{4H+4F}, which makes
+both changes, loses \HBFTWOLOSS{}. It sustains 19\% less than \textsf{8H+4F},
+so halving HBM costs 15 to 19\% with either flash tier. \textsf{2H+6F}
+sustains the least load on every trace. On five windows of traceA at native
+load, \textsf{4H+4F} is \WINFOURFOUR{} slower than \textsf{8H+SSD4} and
+\textsf{8H+4F} is \WINEIGHTFOUR{} faster. HBF-2 therefore loses because it
+gives up HBM, not because flash is slow. Under drop-in writes, the other
+splits of the package's 8 memory sites, \textsf{7H+1F}, \textsf{6H+2F},
+\textsf{5H+3F} and \textsf{3H+5F}, sustain \SPLITSEVENCAP{}, \SPLITSIXCAP{},
+\SPLITFIVECAP{} and \SPLITTHREECAP{} times the baseline's load. With
+background writes, every split falls below it.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/f2_capacity.pdf}
+\caption{SLO capacity relative to \textsf{8H+SSD4} under drop-in writes.
+\textsf{8H+SSD4} sustains \BASECAPS{} requests per second on the four traces.}
+\label{fig:capacity}
+\end{figure}
+
+\subsection{H3. HBF Wins When Writes Block or Reads Are Frequent}
+\label{sec:writes}
+
+Under drop-in, each step waits for its flash writes, and SSDs write more slowly
+than HBF. Background writes remove this wait (Table~\ref{tab:timing}), and the
+write buffer then holds steps for at most 2.4\,s in two hours. Under drop-in,
+flash returns at most 0.7 bytes read per byte written, so C2 fails as the
+paper found. With reads this rare and writes off the critical path,
+\textsf{8H+SSD4} sustains \ASYNCBASEGAIN{} more load, and \textsf{8H+4F} and
+sixteen SSDs match it within 1\%. The half-HBM systems still lose 18 to 20\%
+to their missing HBM.
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Capacity relative to \textsf{8H+SSD4} with the same write timing. The
+Bailian columns give SLO capacity as a geometric mean over the four traces.
+The closed-loop columns give the WEKA sessions at which 90\% of requests meet
+the long-context SLO.}
+\label{tab:timing}
+\begin{tabular}{l r r r r}
+\toprule
+ & \multicolumn{2}{c}{Bailian traces} & \multicolumn{2}{c}{Agents, closed loop} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+System & Drop-in & Async & Drop-in & Async \\
+\midrule
+\textsf{4H+SSD4} & 0.85 & 0.80 & 0.47 & 0.46 \\
+\textsf{4H+4F} & 0.92 & 0.82 & 0.56 & 0.55 \\
+\textsf{8H+4F} & 1.13 & 1.00 & 1.11 & 1.08 \\
+\textsf{8H+SSD16} & 1.10 & 1.01 & 1.03 & 1.05 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Coding agents in closed loop behave differently. WEKA prompts average 46K
+tokens, against 0.9K to 5.7K on the Bailian traces, and 91\% of their blocks
+repeat, against 46 to 66\%. Each turn rereads a long, mostly repeated prompt.
+With dozens of sessions open at once, this KV spills to flash. Halving
+the HBM then costs about half of the sessions a system sustains. Beside full
+HBM, HBF sustains \AGXGAIN{} times the baseline's sessions under drop-in and
+\AGXGAINASYNC{} times with background writes, because near saturation four
+SSDs wait about 100 times longer for loads. Long prompts also favor HBF. On
+Mooncake's traces, drop-in writes each 12K-token prompt through a rank's
+3.4\,GB/s share of four SSDs. \textsf{4H+4F} therefore sustains 25\% more load
+than \textsf{8H+SSD4} on the conversation trace despite half the HBM, and four
+SSDs miss the SLO at every load on the tool-agent trace. On FreeInference and
+open-loop WEKA, flash serves few reads and the HBM decides the ranking.
+
+\subsection{H4. Writing Only Reused Blocks Makes Flash Last}
+\label{sec:endurance}
+
+Write-back alone writes about as much as drop-in, because nearly every prompt
+block leaves the GPU. The reuse-aware policies cut flash writes by
+\WRITECUT{} and raise mean latency by at most 2.5\%. Within the SLO, drop-in
+writes 17 to 365\,TB of KV per node per day (Table~\ref{tab:endurance}). At the
+middle load, four SSDs then last 1.3 years on the median trace, and SLC HBF
+lasts over a decade. TLC HBF lasts about a year on the median trace and under
+half a year on the worst. The reuse-aware policies extend every medium's life
+fourfold. The snapshot behind \hbfsucks counts each flash write twice, so
+the paper's 48 to 140\,TB per day may be doubled.
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\caption{Node flash writes per day, the median over the four traces, and life
+in years on the worst trace, both at the middle load.}
+\label{tab:endurance}
+\input{tables/t_endurance_compact.tex}
+\end{table}
+
+When flash is scarce, admission matters more than eviction. With 32 or
+128\,GiB of HBF per GPU for KV and every block admitted, 92 to 100\% of
+blocks evicted from flash were never read. Second-hit admission cuts writes by
+64 to 77\%. Evicting out of write order leaves live blocks in many erase units. Dropping them on reclaim makes every policy behave like FIFO.
+Copying them with HBFSim's small reserve writes up to 9.5 times the host's
+bytes and raises S3-FIFO's mean latency by 71\% at 128\,GiB. FIFO with
+second-hit admission comes within 15\% of the most tokens any policy serves
+from flash, with no write amplification.
+
+\subsection{H5. The Results Are Robust}
+\label{sec:sensitivity}
+
+Published HBF stacks differ widely, so we vary the HBFSim stack one parameter
+at a time on \textsf{4H+4F} at the middle load. Read bandwidth from 25 to
+1{,}000\,GB/s changes latency by under 1\%, and read latency from 4 to
+100\,$\mu$s by at most 2.3\%. Only a 3.5\,GB/s program rate matters, 7\% on
+traceA, because drop-in writes block the step. Complete stacks from five other
+sources stay within 1.8\% of the default. Adding the device model's pieces one
+at a time, the access path changes latency by up to 4\% and every other piece
+by under 1\%. Kernel latencies measured with vLLM on a stock B200 by
+AIConfigurator~\cite{aiconfigurator} halve the full-HBM systems' capacity but
+keep their order. There \textsf{8H+4F} sustains \MEASGAIN{} times the
+baseline's load under drop-in, against \MEASGAINANALYTICAL{} times with the
+analytical model. Merging traceA
+into 128- or 512-token blocks moves capacity by under 8\%.
+
+\subsection{MoE Weights and Cost}
+\label{sec:cost}
+
+Qwen3-235B-A22B has 128 experts per MoE layer, and each token uses 8. Its
+weights leave less HBM for KV, so halving the HBM costs \MOEPKGSSD{} of its
+capacity. Expert parallelism with 8 redundant copies gives each GPU 17 experts per layer, and decode
+reads most of them every step. Four HBFSim stacks give a GPU 1.05\,TB/s, a
+quarter of \textsf{4H+4F}'s 4\,TB/s of HBM. There, moving each GPU's 8
+least-used experts (28\,GB) gains 1\%, and moving all 17 (60\,GB) loses 42\%.
+Four 1\,TB/s consensus stacks give 4\,TB/s per GPU, and moving all experts to
+them raises capacity \MOECONSHBM{} times. Reading that fast would wear them out
+in under three years through read reclaim~\cite{readreclaim}.
+
+We price each part at what it costs to own (Table~\ref{tab:cost}), following
+the HBF cost study~\cite{hbfcost}. A B200 costs \$1.73 per
+GPU-hour~\cite{semianalysistco}, HBM \$12.40/GB~\cite{hbmprice} and SSDs
+\$0.75/GB~\cite{ssdprice}. HBF has no price yet, so we assume one eighth of
+HBM's cost per bit~\cite{sandiskhbf}, \$1.55/GB. GPU time dominates, since a
+B200 costs \GPUFIVEYEARS{} over five years and four HBF stacks cost
+\HBFFOURSTACKS{}, so cost per token tracks capacity. Under drop-in,
+\textsf{8H+4F} costs less per token than the baseline at HBF prices up to
+\BREAKEVEN{} per GB, above every published estimate. With background writes its
+capacity gain disappears, but HBF spares the node four SSDs that wear out
+after a median of 1.6 years, which pays for HBF up to \BREAKEVENEQUAL{} per GB.
+Over a grid of GPU, SSD and HBM prices, these break-even prices range from
+\SENSDROPIN{} and from \SENSASYNC{}. Today's B200 package has no room for
+\textsf{8H+4F}, so HBF must replace HBM. Under drop-in, \textsf{4H+4F} never
+breaks even and costs 7\% more per token, since halving HBM loses more
+capacity than it saves in cost. \textsf{7H+1F} still pays off, up to
+\SPLITSEVENBREAKEVEN{} per GB under drop-in and \SPLITSEVENASYNCBREAKEVEN{}
+with background writes.
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\caption{Cost against \textsf{8H+SSD4} under drop-in writes. Capacity is
+relative, flash life is the median over all loads in years, break-even is in
+\$/GB, and token cost assumes HBF at \$1.55/GB.}
+\label{tab:cost}
+\input{tables/t_cost.tex}
+\end{table}

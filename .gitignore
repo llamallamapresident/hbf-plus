@@ -22,5 +22,14 @@ __pycache__/
 /experiments/results/*/
 /experiments/aws/setup.json
 /references/papers/
-/overleaf/
 /dataset/external
+
+# LaTeX build outputs of the two report sources
+/overleaf*/*.aux
+/overleaf*/*.bbl
+/overleaf*/*.blg
+/overleaf*/*.fdb_latexmk
+/overleaf*/*.fls
+/overleaf*/*.out
+/overleaf*/*.synctex.gz
+/overleaf*/main.pdf
