@@ -91,6 +91,7 @@ An AGX cell holds all 392 WEKA trees in memory and peaks near 4 GB, so AGX needs
 
 `rerun_sample.py` checks that the code still produces the committed `summary.csv`.
 It picks cells across the experiments, reruns them two at a time and compares each rerun's summary row with the committed row.
+The committed rows predate the `hgx_b200_8x_xdr_measured` topology (see [The experiments](#the-experiments)), so analytical cells compare equal only when their cluster uses `hgx_b200_8x_xdr`.
 
 ```bash
 python experiments/rerun_sample.py --n 30 --seed 2430 --list   # the pick, and the cells this machine skips
@@ -177,6 +178,8 @@ Every cell holds the following conventions.
 - Tensor parallelism over one 8-GPU B200 node (TP8), with expert parallelism over the same GPUs (EP8) for the MoE model.
   The analytical cells use the `hgx_b200_8x_xdr_measured` topology, which prices the all-reduce from the B200's measured vLLM custom all-reduce and every other collective as upstream ([operator-latency-model.md](../docs/operator-latency-model.md#b200-measured-all-reduce)).
   The measured arms of MEAS and MEASA keep upstream's `hgx_b200_8x_xdr`.
+  Every row of the committed `summary.csv` ran on `hgx_b200_8x_xdr`, as its cells' `cluster.json` files record, because the measured topology was added after those runs.
+  A rerun of an analytical cell with the current matrix prices its all-reduces lower and differs from the committed row.
 - The device model of `systems.py` ([docs/hbf-plus.md](../docs/hbf-plus.md#device-model)) on every default system, none of it on the paper's systems as printed, and one piece at a time in E1C and ABL.
 
 A request meets the service-level objective (SLO) when its time to first token (TTFT) is at most 2 s and its mean time between tokens (TBT) is at most 0.2 s.
