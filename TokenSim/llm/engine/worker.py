@@ -19,6 +19,7 @@ from TokenSim.hardware import HardwareContext
 from TokenSim.hardware.topology import TopologyPlacement
 from TokenSim.latency import build_latency_backend, effective_fallback
 from TokenSim.latency.operator_table import collective_model_for
+from TokenSim.latency.operator_table.communication import allreduce_package_for
 from TokenSim.operator_data.coverage import MissingShapeReport
 from TokenSim.llm.llm_request import Request
 from TokenSim.llm.llm_scheduler import (
@@ -152,6 +153,7 @@ class LLMWorker(Worker):
             self.operator_package,
             fallback=fallback,
             missing_report=self.missing_report,
+            allreduce_package=allreduce_package_for(hardware, self.placement.topology),
         )
         self.parallel_communicator = ParallelCommunicator(
             placement=self.placement,

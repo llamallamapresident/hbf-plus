@@ -1,0 +1,25 @@
+schema_version: 1
+topology_id: hgx_b200_8x_xdr_measured
+description: "hgx_b200_8x_xdr with all-reduce priced from the stock B200's measured vLLM custom all-reduce. Opt-in: hgx_b200_8x_xdr keeps upstream's values."
+source_id: vllm-custom-allreduce-b200-fit
+# The levels are upstream's hgx_b200_8x_xdr: every collective other than
+# all-reduce, and point-to-point transfers, price as there, with the device's
+# collective_launch_us. All-reduces read the measured table with the measured
+# backend's lookup and interpolation; sizes it cannot answer use the fit to it
+# on the node level (nvlink5_hgx in links.yaml, one-shot or two-shot, 0.5 us).
+allreduce:
+  table: b200_sxm/vllm
+  link: nvlink5_hgx
+  algorithm: custom_allreduce
+  launch_us: 0.5
+levels:
+  - name: node
+    size: 8
+    link: nvlink5
+    fabric: switched
+  - name: cluster
+    size: null
+    link: ethernet800Gb
+    fabric: fat_tree
+    links_per_endpoint: 8
+    oversubscription: 1.0

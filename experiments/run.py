@@ -15,7 +15,8 @@ results differ from it (``dirty``), or, in a checkout without .git, the
 CODE_VERSION file that experiments/aws/launch.py writes into its code package.
 
 Every cell uses the same latency model (TokenSim's analytical rooflines, the
-only backend that sees a change of HBM bandwidth), the same scheduler limits
+only backend that sees a change of HBM bandwidth, with the measured all-reduce
+of the hgx_b200_8x_xdr_measured node), the same scheduler limits
 and open-loop arrivals at the trace's own timestamps, scaled by the load. The
 robustness cells of matrix_robust.py override the latency model or the
 workload through their extra arguments, which come after COMMON_ARGS.
@@ -40,7 +41,7 @@ sys.path.insert(0, str(ROOT / "experiments"))
 sys.path.insert(0, str(ROOT / "examples/storage/hbf"))
 
 import matrix  # noqa: E402
-from systems import cluster_config, kv_transfer_config  # noqa: E402
+from systems import cluster_config, kv_transfer_config, topology_for  # noqa: E402
 
 RESULTS = ROOT / "experiments/results"
 CODE_VERSION = ROOT / "CODE_VERSION"  # written by aws/launch.py into its package
@@ -107,7 +108,10 @@ def prepare(cell: dict) -> list[str]:
     out.mkdir(parents=True, exist_ok=True)
     model_path, is_moe = MODELS[cell["model"]]
     cluster = cluster_config(
-        cell["system"], model_is_moe=is_moe, hbf_weights=cell.get("hbf_weights")
+        cell["system"],
+        model_is_moe=is_moe,
+        hbf_weights=cell.get("hbf_weights"),
+        topology=topology_for(cell.get("extra_args", [])),
     )
     kv = kv_transfer_config(cell["system"], cell["policy"])
     (out / "cluster.json").write_text(json.dumps(cluster, indent=1))

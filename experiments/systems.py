@@ -31,6 +31,12 @@ import copy
 from dataclasses import dataclass, field, replace
 
 GPUS = 8  # one HGX B200 node, TP8
+# The analytical cells price the all-reduce from the stock B200's measured
+# vLLM custom all-reduce, everything else as upstream (docs/operator-latency-model.md,
+# "B200 custom all-reduce fit"). Cells that read the measured tables keep
+# upstream's node, whose formula only prices sizes the tables lack.
+TOPOLOGY = "hgx_b200_8x_xdr_measured"
+UPSTREAM_TOPOLOGY = "hgx_b200_8x_xdr"
 HBM_DEVICE = {8: "b200_sxm_8hbm", 4: "b200_sxm_4hbm", 2: "b200_sxm_2hbm"}
 
 # The device model (docs/hbf-plus.md, "Device model"), as named pieces:
@@ -277,8 +283,28 @@ def kv_transfer_config(system: System, policy: dict) -> dict:
     }
 
 
+def topology_for(extra_args: list[str]) -> str:
+    """The node topology of a cell, from the TokenSim arguments it adds.
+
+    run.py's common arguments select the analytical backend; a cell that
+    switches to another backend (``--latency_backend X`` or
+    ``--latency_backend=X``, the last one counting) reads the measured tables.
+    """
+    backend = "analytical"
+    for index, arg in enumerate(extra_args):
+        if arg == "--latency_backend" and index + 1 < len(extra_args):
+            backend = extra_args[index + 1]
+        elif arg.startswith("--latency_backend="):
+            backend = arg.split("=", 1)[1]
+    return TOPOLOGY if backend == "analytical" else UPSTREAM_TOPOLOGY
+
+
 def cluster_config(
-    system: System, *, model_is_moe: bool, hbf_weights: dict | None = None
+    system: System,
+    *,
+    model_is_moe: bool,
+    hbf_weights: dict | None = None,
+    topology: str = TOPOLOGY,
 ) -> dict:
     group = {
         "role": "hybrid",
@@ -303,7 +329,7 @@ def cluster_config(
         parallel.update({"enable_expert_parallel": True, "expert_parallel_size": GPUS})
     return {
         "num_workers": GPUS,
-        "topology": "hgx_b200_8x_xdr",
+        "topology": topology,
         "networks": {"netw1": "ethernet800Gb"},
         "parallel_config": parallel,
         "worker_groups": [group],

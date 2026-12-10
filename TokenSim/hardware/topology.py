@@ -86,6 +86,57 @@ class GroupLayout:
 
 
 @dataclass(frozen=True)
+class AllReduceOverride:
+    """All-reduce pricing that replaces the levels' formula on one topology.
+
+    ``table`` names an operator package, ``<device>/<backend>``, whose
+    ``collective`` rows price every all-reduce with the measured lookup.
+    ``link``, ``algorithm`` and ``launch_us`` give the innermost level's
+    formula for sizes the table cannot answer. Every other collective, and
+    point-to-point transfers, keep the levels' links and the device's launch.
+    """
+
+    table: str
+    link: str
+    algorithm: str
+    launch_us: float
+
+    @property
+    def device_and_backend(self) -> tuple[str, str]:
+        device, _, backend = self.table.partition("/")
+        return device, backend
+
+    @classmethod
+    def from_mapping(cls, raw: Mapping[str, Any], context: str) -> "AllReduceOverride":
+        if not isinstance(raw, Mapping):
+            raise ConfigurationError(f"{context}: allreduce must be a mapping")
+        table = str(require(raw, "table", context))
+        if table.count("/") != 1 or not all(table.split("/")):
+            raise ConfigurationError(
+                f"{context}: allreduce.table must be <device>/<backend>"
+            )
+        launch_us = float(require(raw, "launch_us", context))
+        if launch_us < 0:
+            raise ConfigurationError(
+                f"{context}: allreduce.launch_us must be non-negative"
+            )
+        return cls(
+            table=table,
+            link=str(require(raw, "link", context)),
+            algorithm=str(require(raw, "algorithm", context)),
+            launch_us=launch_us,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "table": self.table,
+            "link": self.link,
+            "algorithm": self.algorithm,
+            "launch_us": self.launch_us,
+        }
+
+
+@dataclass(frozen=True)
 class TopologySpec:
     topology_id: str
     levels: tuple[TopologyLevel, ...]
@@ -93,6 +144,8 @@ class TopologySpec:
     source_id: str = "unspecified"
     # Reserved for measured collective tables keyed by topology.
     collective_table_scope: str | None = None
+    # Measured all-reduce pricing for this topology only (AllReduceOverride).
+    allreduce: AllReduceOverride | None = None
 
     def __post_init__(self) -> None:
         if not self.levels:
@@ -133,6 +186,13 @@ class TopologySpec:
             description=str(raw.get("description", "")),
             source_id=str(raw.get("source_id", "unspecified")),
             collective_table_scope=raw.get("collective_table_scope"),
+            allreduce=(
+                AllReduceOverride.from_mapping(
+                    raw["allreduce"], f"topology {topology_id!r}"
+                )
+                if raw.get("allreduce") is not None
+                else None
+            ),
         )
 
     @classmethod
@@ -175,6 +235,10 @@ class TopologySpec:
                 raise ConfigurationError(
                     f"topology {self.topology_id!r} level {level.name!r} references unknown link {level.link!r}"
                 )
+        if self.allreduce is not None and self.allreduce.link not in links:
+            raise ConfigurationError(
+                f"topology {self.topology_id!r} allreduce references unknown link {self.allreduce.link!r}"
+            )
 
     # -- coordinates ------------------------------------------------------
 
@@ -236,7 +300,7 @@ class TopologySpec:
         return links.get(self.levels[level_index].link)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        result = {
             "topology_id": self.topology_id,
             "levels": [
                 {
@@ -250,6 +314,9 @@ class TopologySpec:
                 for level in self.levels
             ],
         }
+        if self.allreduce is not None:
+            result["allreduce"] = self.allreduce.to_dict()
+        return result
 
 
 @dataclass(frozen=True)

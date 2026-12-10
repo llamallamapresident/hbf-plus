@@ -18,6 +18,8 @@ Figures go to `experiments/figures/` and tables to `experiments/tables/`.
 | `summarize.py` | Turns finished cells into `results/summary.csv` |
 | `migrate_ssd_endurance.py` | Recomputes the SSD endurance columns of a `summary.csv` written before the SSD write budget used the drive's rated capacity, without the raw cells |
 | `analyze.py`, `analysis/` | Figures, tables and the cost model from `summary.csv` (one `analysis` module per group of experiments) |
+| `step_breakdown.py` | The parts of one Qwen3-32B decode step (HBM reads, launches, all-reduces) on the full- and half-HBM packages under three all-reduce settings; `--ladder` prints the kernel optimization ladder |
+| `kernel_ladder.py`, `ladder_tables.py` | The kernel optimization ladder: the decode step with one production optimization added per rung, from the analytical model to the fastest measured B200 kernels and the HBM speed of light |
 | `aws/launch.py` | Runs shards of the matrix on AWS spot instances |
 | `traces/` | Bailian windows (`prepare_windows.py`) and converters for the public traces |
 | `validation/` | Regression and eviction-policy checks and their outputs |
@@ -132,6 +134,8 @@ Every cell holds the following conventions.
 - Paged attention with 16-token blocks unless BLOCK says otherwise, at most 256 running sequences and 8,192 batched tokens per step.
 - Open-loop arrivals at the trace's timestamps divided by the load, except AGX, which replays agent trees in closed loop.
 - Tensor parallelism over one 8-GPU B200 node (TP8), with expert parallelism over the same GPUs (EP8) for the MoE model.
+  The analytical cells use the `hgx_b200_8x_xdr_measured` topology, which prices the all-reduce from the B200's measured vLLM custom all-reduce and every other collective as upstream ([operator-latency-model.md](../docs/operator-latency-model.md#b200-measured-all-reduce)).
+  The measured arms of MEAS and MEASA keep upstream's `hgx_b200_8x_xdr`.
 - The device model of `systems.py` ([docs/hbf-plus.md](../docs/hbf-plus.md#device-model)) on every default system, none of it on the paper's systems as printed, and one piece at a time in E1C and ABL.
 
 A request meets the service-level objective (SLO) when its time to first token (TTFT) is at most 2 s and its mean time between tokens (TBT) is at most 0.2 s.
