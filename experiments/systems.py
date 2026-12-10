@@ -37,7 +37,7 @@ GPUS = 8  # one HGX B200 node, TP8
 # upstream's node, whose formula only prices sizes the tables lack.
 TOPOLOGY = "hgx_b200_8x_xdr_measured"
 UPSTREAM_TOPOLOGY = "hgx_b200_8x_xdr"
-HBM_DEVICE = {8: "b200_sxm_8hbm", 4: "b200_sxm_4hbm", 2: "b200_sxm_2hbm"}
+HBM_DEVICE = {h: f"b200_sxm_{h}hbm" for h in (8, 7, 6, 5, 4, 3, 2)}
 
 # The device model (docs/hbf-plus.md, "Device model"), as named pieces:
 #   path     HBF over its package link, SSDs over the node's PCIe (not the
@@ -152,6 +152,11 @@ DEFAULT = {
         hbf(2, 6),  # HBFSim's own 2hbm-6hbf organization
     )
 }
+
+# The other splits of the package's 8 memory sites between HBM and HBF, around
+# HBF-2's 4H+4F and HBFSim's 2H+6F: how much HBM can a package give up for HBF
+# and still beat the SSD baseline?
+SPLITS = {s.name: s for s in (hbf(7, 1), hbf(6, 2), hbf(5, 3), hbf(3, 5))}
 
 # Stronger SSD pools (16 drives per node, the paper's largest SSD48 tier) to
 # check that an HBF win is not just a win over too few SSDs.

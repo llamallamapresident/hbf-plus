@@ -31,6 +31,7 @@ from systems import (
     DEFAULT,
     PAPER,
     PAPER_FIXED,
+    SPLITS,
     STRONG_SSD,
     hbf,
     hbf_read_bandwidth_per_gpu,
@@ -199,6 +200,27 @@ def E3C():
         for trace in TRACES
         for load in LOADS[trace]
         + ((0.9, 1.0, 1.2) if trace == "coder" and system.name in full_hbm else ())
+        if not (trace == "thinking" and load > 1.0)  # every system saturates by 1x
+    ]
+
+
+def E2S():
+    """The other HBM-HBF splits of the 8 package sites, drop-in policy (E2's grid)."""
+    return [
+        cell("E2S", system, trace=trace, load=load)
+        for system in SPLITS.values()
+        for trace in TRACES
+        for load in LOADS[trace]
+    ]
+
+
+def E3CS():
+    """The same splits under asynchronous saves (E3C's grid)."""
+    return [
+        cell("E3CS", system, "async", trace=trace, load=load)
+        for system in SPLITS.values()
+        for trace in TRACES
+        for load in LOADS[trace]
         if not (trace == "thinking" and load > 1.0)  # every system saturates by 1x
     ]
 
@@ -395,6 +417,8 @@ EXPERIMENTS = {
         E2B,
         E3,
         E3C,
+        E2S,
+        E3CS,
         E4,
         E5,
         E6,
