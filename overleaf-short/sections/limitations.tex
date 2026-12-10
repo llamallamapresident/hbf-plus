@@ -1,0 +1,21 @@
+\section{Limitations and Future Work}
+\label{sec:limits}
+
+Every number in this report comes from simulated hardware. No HBF part is on
+sale, and published read rates per stack range from 25\,GB/s to 2\,TB/s. Our
+latencies come from TokenSim's analytical model, whose fixed per-step costs set
+the size of the HBF-2 penalty. Measured kernel latencies keep the order of the
+systems but cannot vary HBM bandwidth. Measured B200 kernels have smaller fixed
+costs, and with them halving HBM lengthens a step 1.28 to 1.38 times instead of
+1.15. Our half-HBM results are therefore likely optimistic. TokenSim simulates one rank per
+tensor-parallel group on one node, so we model neither imbalance between ranks
+nor KV traffic across nodes. Our device model omits reads that delay programs,
+thermal transients and refresh. HBFSim also mixes data from different KV blocks
+in each erase block, so its reclaim may copy more than ours. Our store is flat
+like Mooncake's, so eviction can strand the rest of a prefix, while SGLang
+evicts only the leaves of its radix tree. The MoE routing comes from a smaller
+model and splits every step's tokens in average proportions.
+
+Future work could validate the device model against HBF parts, extend the
+study to multiple nodes, add prefix-aware eviction, and replay more agent
+traces in closed loop.

@@ -1,0 +1,117 @@
+\section{Discussion}
+\label{sec:discussion}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\caption{\hbfsucks against this study on the Bailian traces.}
+\label{tab:compare}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.6cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
+\toprule
+ & \hbfsucks & This study \\
+\midrule
+HBF-2 latency vs SSD12 & 2.0 to 2.4 times over its load sweep on B200, about 2 times at low load & 1.0 to 1.3 times within the SLO, up to 3.5 times past saturation \\
+HBF-2 SLO goodput vs SSD12 & 1.1 to 1.7 times lower & \COMPARECAP{} \\
+Cause & the HBM that HBF displaces & the same. Halving HBM costs \PKGLOSS{} with SSDs and 19\% with HBF, and HBF beside full HBM gains \MEDIAGAIN{} under blocking writes \\
+C1, effect of a faster medium & under 1\% & \MEDIAFIXED{} once I/O is batched \\
+C2, bytes read per byte written & 0.20 to 0.88 & under 0.7 with drop-in, up to 2.3 with reuse-aware policies \\
+C3, writes per node per day & 48 to 140\,TB & 17 to 365\,TB with drop-in, 2.9 to 86\,TB with reuse-aware policies \\
+C3, flash life & TLC 0.8 to 2.3 years & TLC 0.4 to 13 years with drop-in, SLC over a decade \\
+Write policies & proposed & cut writes by \WRITECUT{} \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsection{Comparison with \hbfsucks}
+
+We agree with the paper that, under drop-in writes, KV caching meets none of
+its three conditions (Table~\ref{tab:compare}). Flash reads stay off the
+critical path, so a faster medium barely changes latency. Drop-in writes
+outweigh reads, and TLC HBF wears out before the SSDs it replaces. We disagree
+on how large the HBF-2 penalty is. The paper reports 2.0 to 2.4 times over its
+load sweep and about 2 times even at its lowest loads. On the setup the paper
+describes, we find 1.0 to 1.3 times within the SLO, and our three corrections
+barely change this. The paper's own snapshot reproduces its 2 times, and the
+difference is its latency model. It omits the fixed time each decode step
+spends on tensor-parallel communication and kernel launches, so halving HBM
+bandwidth doubles every step. TokenSim may overstate that fixed time. With
+measured B200 kernels, halving HBM lengthens a step 1.28 to 1.38 times, between
+the two simulators. In our runs, what remains of the penalty is the
+cost of giving up half of the HBM.
+
+\subsection{Lessons for HBF}
+
+Our results point to four lessons for using HBF as a KV tier.
+\begin{enumerate}
+\item \textbf{HBF should sit beside HBM, not replace it.} As a KV tier beside
+full HBM, HBF never reduced capacity by more than 1\%. Giving up half the HBM for HBF lost capacity
+on three of the four Bailian traces, on FreeInference and on the closed-loop
+agents. Atassi et al.\ similarly find that replacing all of the HBM stalls the
+GPU~\cite{hma}. The trade
+won only on traceB, where halving HBM costs just 8\% and SSD writes stall each
+step, and on Mooncake's traces, where SSD writes of long prompts stall each
+step even more. Keeping all of the HBM beside HBF needs a larger package than
+today's B200, with HBF beside the GPU as in HBF-3 or chained behind each HBM
+stack as in \hthree~\cite{hbfroadmap,h3,hbfpool}. Within today's package, HBF should take as
+few HBM sites as possible. One stack of HBF in place of one HBM stack still
+lowers cost per token with either write timing, while every split loses
+capacity with asynchronous writes.
+\item \textbf{HBF beats SSDs when writes block or reads are frequent.} When
+each step waits for its flash writes, HBF absorbs them faster and raises
+capacity by \MEDIAGAIN{}. With asynchronous writes, four SSDs serve as much
+load on the Bailian traces, where flash serves few reads. Agents in closed loop
+read far more from flash, and there HBF still sustains \AGXGAINASYNC{} times as
+many sessions. The reuse-aware policies remove most writes on either
+medium. When HBF reclaims space by erase unit, FIFO eviction also avoids write
+amplification, because it evicts blocks in the order they were written.
+\item \textbf{Endurance must be SLC class.} Under drop-in, a node writes up to
+365\,TB of KV per day, which would wear out TLC HBF in under half a year.
+\item \textbf{Expert weights need HBM-class bandwidth.} Moving all experts to
+HBF pays off only when the stacks are as fast as HBM. Such stacks last decades
+at our simulated read rates, and read reclaim would wear them out within three
+years only if they read at their full rate~\cite{readreclaim}. Moving each
+GPU's 8 least-used experts to HBFSim stacks gains only 1\% capacity, and moving
+all 17 loses 42\%.
+\end{enumerate}
+The results show where HBF helps. Counting the fixed cost of each decode step
+shrinks the twofold HBF-2 slowdown to about 1.15 times. Beside full HBM, HBF
+adds \MEDIAGAIN{} of capacity under drop-in writes and sustains
+\AGXGAINASYNC{} times the agent sessions with asynchronous writes. Reuse-aware
+writes cut flash writes by \WRITECUT{}, so SLC HBF lasts decades. Beside full
+HBM, HBF also pays for itself at prices up to \BREAKEVENEQUAL{} per GB with
+asynchronous writes, partly because the node no longer replaces worn-out SSDs.
+The results also show where HBF falls short. Halving the HBM loses 15 to 19\%
+of capacity with either flash tier, and under drop-in writes HBF in its place
+never pays off. With asynchronous writes,
+four SSDs match HBF on the production traces. Today's B200 package has no room
+for HBF beside full HBM. Only the least-used half of an MoE model's experts
+fits in HBFSim stacks without losing capacity.
+
+\input{sections/limitations}
+
+\section{Conclusion}
+
+HBF is not simply a faster SSD. When it replaces SSDs at the cost of half the
+HBM, it loses, as \hbfsucks found. Halving the HBM costs 15 to 19\% of
+capacity, and under drop-in writes HBF in its place never pays for itself. At
+the loads a service would run, however, our reproduction finds a much smaller
+loss than the paper reports. Each decode step also pays a fixed cost that HBM
+bandwidth does not change, and the paper's simulator omits it.
+Added beside full HBM, HBF raises capacity by \MEDIAGAIN{} when writes block
+each step, because it absorbs them faster than four SSDs. When writes run in
+the background, an SSD pool serves as much load on the production traces,
+which rarely read KV back from flash. Agents that reread long prompts are the
+exception, and there HBF sustains \AGXGAINASYNC{} times the sessions. SLC HBF
+outlasts four SSDs by more than an order of magnitude and sixteen SSDs by about
+six times. Beside full HBM, HBF lowers cost per token at prices up to
+\BREAKEVENEQUAL{} per GB even with background writes. Today's B200 package has
+no room for HBF there, so these gains need a larger package, as in HBF-3
+or \hthree. In today's package HBF pays off only in place of a
+few HBM stacks. Only the least-used half of an MoE model's experts fits
+in HBFSim stacks without losing capacity. These findings hold with a device model drawn from four HBF simulators,
+with stacks from five other sources, with measured kernel latencies, with
+coarser KV blocks, on public traces and with agents in closed loop. HBF might
+not suck. Whether it does depends on
+where it sits in the package and on how the runtime writes to it.
+\texttt{hbf-plus} keeps every mechanism as an option that cites its source, so
+these conclusions can be rechecked as HBF parameters become known.

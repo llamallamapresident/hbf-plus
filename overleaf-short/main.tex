@@ -1,0 +1,76 @@
+%%%%%%%% Final report, built on the ICML 2025 example submission file %%%%%%%%
+
+\documentclass{article}
+
+% Recommended, but optional, packages for figures and better typesetting:
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs} % for professional tables
+\usepackage{tabularx}
+
+% hyperref makes hyperlinks in the resulting PDF.
+\usepackage{hyperref}
+\def\UrlBreaks{\do\/\do-\do\.\do\_}
+
+% Camera-ready mode, so that author names appear.
+\usepackage[accepted]{icml2025}
+% Replace the ICML proceedings notice with the course's.
+\makeatletter
+\renewcommand{\Notice@String}{CS 2430 final project report, Harvard University, Fall 2026.}
+\makeatother
+
+\usepackage{amsmath}
+\usepackage{xspace}
+\usepackage{enumitem}
+\setcitestyle{numbers,square,comma,sort&compress}
+\setlist{itemsep=1pt,topsep=2pt,parsep=0pt}
+
+\newcommand{\hbfsucks}{\texorpdfstring{\textit{HBF Sucks?}\@\xspace}{HBF Sucks? }}
+\newcommand{\hthree}{\texorpdfstring{H\textsuperscript{3}\xspace}{H3 }}
+\newcommand{\NTESTSHBF}{Ninety-eight}
+\input{tables/numbers}
+% Placeholders for the package split sweep until tables/numbers.tex defines them.
+\providecommand{\SPLITSEVENCAP}{\textbf{??}}
+\providecommand{\SPLITSIXCAP}{\textbf{??}}
+\providecommand{\SPLITFIVECAP}{\textbf{??}}
+\providecommand{\SPLITTHREECAP}{\textbf{??}}
+
+% The \icmltitle below is too long as a header, so a short running title:
+\icmltitlerunning{HBF Might Not Suck}
+
+\begin{document}
+
+\twocolumn[
+\icmltitle{HBF Might Not Suck\texorpdfstring{\\[3pt]{\large An Extended Simulator for KV Caches and Model Weights in High-Bandwidth Flash}}{}}
+
+\begin{icmlauthorlist}
+\icmlauthor{Rem Turatbekov}{harvard}
+\icmlauthor{Simon Manivong}{harvard}
+\icmlauthor{Russell Luo}{harvard}
+\end{icmlauthorlist}
+
+\icmlaffiliation{harvard}{Harvard University, Cambridge, MA, USA}
+
+\icmlcorrespondingauthor{Rem Turatbekov}{rturatbekov@college.harvard.edu}
+\icmlcorrespondingauthor{Simon Manivong}{simonmanivong@g.harvard.edu}
+\icmlcorrespondingauthor{Russell Luo}{rluo@g.harvard.edu}
+
+\icmlkeywords{High-Bandwidth Flash, KV cache, LLM serving, simulation}
+
+\vskip 0.3in
+]
+
+\printAffiliationsAndNotice{}
+
+\input{sections/abstract}
+\input{sections/intro}
+\input{sections/design}
+\input{sections/evaluation}
+\input{sections/related}
+\input{sections/limitations}
+\input{sections/conclusion}
+
+\bibliography{refs}
+\bibliographystyle{icml2025}
+
+\end{document}
