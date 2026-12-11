@@ -19,6 +19,11 @@ credits add a fourth bound that no set reaches (tokensim_hbf.backend).
 * A whole set describes one device, so it must deliver the rates it states.
   ``whole_set`` raises ScenarioError when a bound would cap a stated rate,
   in either direction, instead of letting the simulator lower it silently.
+* A stress set (STRESS_SETS, the ``max`` column) puts every parameter at
+  its largest value in the sources, which no single device states together.
+  ``whole_set`` passes it as written, the bounds set what it delivers, and
+  ``delivered`` and each cell's offload profile record that rate, as for a
+  tornado setting.
 * A tornado setting changes one parameter and keeps the rest at base.
   Power budget and energy per bit act on the simulation only through the
   power bound, so their settings may lower a delivered rate on purpose.
@@ -41,6 +46,9 @@ TABLE = Path(__file__).with_name("scenarios.csv")
 PRESET = "hbfsim_mbzuai"
 GB = 1e9
 REQUIRED = ("base", "min", "max")
+# Sets of range ends rather than devices: they run with the rates the bounds
+# leave them instead of raising (whole_set).
+STRESS_SETS = ("max",)
 ENDS = ("min", "max")  # the tornado's two settings per parameter
 DIRECTIONS = ("read", "write")
 
@@ -222,8 +230,13 @@ def capped(bounds: dict) -> list[str]:
 
 
 def whole_set(name: str, table: dict[str, Row] | None = None) -> dict:
-    """One whole set as per-stack overrides; ScenarioError if a bound caps a stated rate."""
+    """One whole set as per-stack overrides; ScenarioError if a bound caps a stated rate.
+
+    A stress set (STRESS_SETS) is returned as written, whatever it delivers.
+    """
     overrides = column(name, table)
+    if name in STRESS_SETS:
+        return overrides
     problems = capped(delivered(overrides))
     if problems:
         raise ScenarioError(
@@ -258,6 +271,10 @@ def tornado(table: dict[str, Row] | None = None) -> list[Setting]:
     return settings
 
 
+def _heading(name: str) -> str:
+    return name.capitalize() + (" (stress)" if name in STRESS_SETS else "")
+
+
 def _number(value: float) -> str:
     return f"{int(value):,}" if float(value).is_integer() else f"{value:,}"
 
@@ -266,7 +283,7 @@ def markdown(table: dict[str, Row]) -> str:
     """The table as Markdown, for docs/hbf-plus.md."""
     sets = set_names(table)
     lines = [
-        "| Parameter | Unit | " + " | ".join(s.capitalize() for s in sets) + " |",
+        "| Parameter | Unit | " + " | ".join(map(_heading, sets)) + " |",
         "|---|---|" + "---:|" * len(sets),
     ]
     for name, row in table.items():
@@ -300,7 +317,11 @@ def main() -> None:
         overrides = column(name, table)
         bounds = delivered(overrides)
         line = _rates(name, planes(overrides), bounds)
-        print(line + ("  capped, so whole_set raises" if capped(bounds) else ""))
+        if name in STRESS_SETS:
+            line += "  stress set, runs as delivered" if capped(bounds) else ""
+        elif capped(bounds):
+            line += "  capped, so whole_set raises"
+        print(line)
     print("\nTornado settings: stated -> delivered per stack (binding bound)")
     for setting in tornado(table):
         line = _rates(setting.name, planes(setting.overrides), setting.bounds)

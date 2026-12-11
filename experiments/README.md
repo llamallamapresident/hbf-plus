@@ -87,10 +87,10 @@ Each cell writes `experiments/results/<experiment>/<cell id>/`.
 
 A cell is finished when `result.json` exists.
 A cell takes 1 to 30 minutes of one core.
-The matrix has 5,172 single-node cells, 116 of them SMOKE and SMOKEX.
+The matrix has 5,304 single-node cells, 116 of them SMOKE and SMOKEX.
 The 2,336 cells in `summary.csv` took about 517 core-hours by their recorded wall times, 468 of them in the analytical cells.
 The 1,430 cells of the coverage experiments (SMOKEX aside) take about 360 core-hours, by the wall time of each cell's closest committed cell.
-SCEN and TORNADO add 1,290 cells, about 360 core-hours by the wall times of the E2 and E3 cells on the same systems, traces and loads.
+SCEN and TORNADO add 1,422 cells, about 410 core-hours by the same estimate.
 Machines short of memory can rerun failed cells with fewer workers.
 An AGX cell holds all 392 WEKA trees in memory and peaks near 4 GB, so AGX needs at most one worker per 4 GB of memory.
 
@@ -159,7 +159,7 @@ Credentials come from the AWS command-line interface's configuration (`AWS_SHARE
 | E3CS | the same splits under asynchronous saves, on E3C's grid | 108 |
 | E4 | flash eviction and admission when KV gets only part of the flash, with live blocks dropped or copied on erase-unit reclaim | 80 |
 | E5 | device sensitivity (read and write bandwidth, latency) and whole stacks from other sources | 60 |
-| SCEN | whole HBF parameter sets from `scenarios.csv` against 8H+SSD4 at SLO capacity: Base, Min and Optimistic, while Max and Pessimistic wait until they deliver their stated rates | 234 |
+| SCEN | whole HBF parameter sets from `scenarios.csv` against 8H+SSD4 at SLO capacity: Base, Min, Optimistic, Pessimistic (the slow corner) and Max (a stress set of range ends that records what it delivers) | 366 |
 | TORNADO | each HBF parameter at its min and its max with the others at Base, at SLO capacity | 1,056 |
 | E6 | MoE: expert placement under the measured routing profile and under Zipf with exponent 1, and expert weights held in HBF | 54 |
 | E6B | MoE weights in HBF with the 1 TB/s consensus stack | 18 |

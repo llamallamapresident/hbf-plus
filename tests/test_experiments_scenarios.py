@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 for path in (ROOT / "examples/storage/hbf", ROOT / "experiments"):
@@ -67,8 +68,14 @@ class CouplingTest(unittest.TestCase):
     def setUp(self):
         self.table = scenarios.load()
 
-    def test_every_set_that_runs_delivers_its_stated_rates(self):
-        for name in matrix_scenarios.SCEN_SETS:
+    def test_every_device_set_that_runs_delivers_its_stated_rates(self):
+        devices = [
+            name
+            for name in matrix_scenarios.SCEN_SETS
+            if name not in scenarios.STRESS_SETS
+        ]
+        self.assertEqual(devices, ["base", "min", "optimistic", "pessimistic"])
+        for name in devices:
             with self.subTest(set=name):
                 v = {p: row.values[name] for p, row in self.table.items()}
                 for direction in ("read", "write"):
@@ -84,35 +91,48 @@ class CouplingTest(unittest.TestCase):
                     self.assertAlmostEqual(
                         bounds[direction]["delivered"], stated, delta=1.0
                     )
-                    self.assertEqual(bounds[direction]["binding"], "array")
+                    self.assertEqual(scenarios.capped(bounds), [])
 
     def test_min_set_has_the_least_power_headroom(self):
-        # 8 W / (6.8 pJ/bit x 8) = 147.1 GB/s, above the stated 139.3 GB/s.
+        # 8 W / (6.8 pJ/bit x 8) = 147.1 GB/s, above the stated 112.5 GB/s.
         self.assertAlmostEqual(power_bound(10, 6.8) / GB, 147.06, places=2)
         self.assertEqual(
             scenarios.capped(scenarios.delivered(scenarios.column("min"))), []
         )
 
-    def test_held_sets_are_power_bound_as_drafted(self):
-        expected = {
-            # 102.4 W / (30 pJ/bit x 8) = 426.7 GB/s against 1,600 GB/s stated.
-            "max": {"read": power_bound(104.4, 30)},
-            # 8 W / 240 pJ = 33.3 GB/s against 139.3, and 8 W / 1,200 pJ = 6.67 GB/s against 8.
-            "pessimistic": {
-                "read": power_bound(10, 30),
-                "write": power_bound(10, 150),
-            },
-        }
-        for name in matrix_scenarios.HELD_SETS:
-            with self.subTest(set=name):
-                bounds = scenarios.delivered(scenarios.column(name))
-                for direction, rate in expected[name].items():
-                    self.assertEqual(bounds[direction]["binding"], "power")
-                    self.assertAlmostEqual(
-                        bounds[direction]["delivered"], rate, delta=1.0
-                    )
-                with self.assertRaisesRegex(scenarios.ScenarioError, "power bound"):
-                    scenarios.whole_set(name)
+    def test_pessimistic_is_the_slow_corner(self):
+        # 18 W / (20 pJ/bit x 8) = 112.5 GB/s of reads, the stated rate, so
+        # the power bound ties the array. Programs: 18 W / 1,200 pJ = 15 GB/s
+        # of headroom over the stated 8 GB/s, and the grade-2 link is wider.
+        self.assertEqual(power_bound(20, 20), 112.5 * GB)
+        bounds = scenarios.delivered(scenarios.whole_set("pessimistic"))
+        self.assertAlmostEqual(bounds["read"]["power"], 112.5 * GB, delta=1.0)
+        self.assertAlmostEqual(bounds["read"]["delivered"], 112.5 * GB, delta=1.0)
+        self.assertAlmostEqual(bounds["write"]["power"], 15 * GB, delta=1.0)
+        self.assertAlmostEqual(bounds["write"]["delivered"], 8 * GB, delta=1.0)
+        self.assertEqual(bounds["read"]["link"], 1536 * GB)
+        # Every set lies within the rows' ranges, Min's read rate included.
+        self.assertEqual(self.table["read_bandwidth"].values["min"], 112.5)
+
+    def test_max_is_a_stress_set_that_records_what_it_delivers(self):
+        # 102.4 W / (30 pJ/bit x 8) = 426.7 GB/s against 1,600 GB/s stated;
+        # programs at 56 GB/s stay under 102.4 W / 1,200 pJ = 85.3 GB/s.
+        self.assertEqual(scenarios.STRESS_SETS, ("max",))
+        self.assertIn("max", matrix_scenarios.SCEN_SETS)
+        self.assertIn("stress set", self.table["read_bandwidth"].source)
+        overrides = scenarios.whole_set("max")
+        self.assertEqual(overrides["seq_read_bandwidth_bytes_per_s"], 1600 * GB)
+        bounds = scenarios.delivered(overrides)
+        self.assertEqual(bounds["read"]["binding"], "power")
+        self.assertAlmostEqual(
+            bounds["read"]["delivered"], power_bound(104.4, 30), delta=1.0
+        )
+        self.assertEqual(bounds["write"]["binding"], "array")
+        self.assertAlmostEqual(bounds["write"]["delivered"], 56 * GB, delta=1.0)
+        # Without the stress label, the same column would raise.
+        with mock.patch.object(scenarios, "STRESS_SETS", ()):
+            with self.assertRaisesRegex(scenarios.ScenarioError, "power bound"):
+                scenarios.whole_set("max")
 
     def test_running_and_held_sets_cover_the_table(self):
         running = set(matrix_scenarios.SCEN_SETS)
@@ -240,6 +260,8 @@ class MatrixTest(unittest.TestCase):
     def test_scen_runs_each_set_and_the_ssd_baseline_once(self):
         cells = matrix_scenarios.SCEN()
         sets = len(matrix_scenarios.SCEN_SETS)
+        self.assertEqual(sets, 5)  # every column, Max and Pessimistic included
+        self.assertEqual(matrix_scenarios.HELD_SETS, ())
         # 8H+SSD4 36 cells, then per set 4H+4F 30 and 8H+4F 36.
         self.assertEqual(len(cells), 36 + sets * 66)
         self.check_cells(cells, 1 + 2 * sets)

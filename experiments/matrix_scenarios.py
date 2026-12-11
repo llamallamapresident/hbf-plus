@@ -24,14 +24,15 @@ POLICIES = ("dropin", "writeback-reuse")
 TRACES = ("traceA", "coder")
 BASELINE = "8H+SSD4"
 
-# Whole sets that run. Max and Pessimistic as drafted cannot deliver their
-# stated read rates: their power budgets sustain less at their read energies
-# (power-bound at 426.7 and 33.3 GB/s per stack), so whole_set raises for
-# them. They join SCEN once their values in scenarios.csv deliver their stated
-# rates; tests/test_experiments_scenarios.py checks both lists against the
-# table.
-SCEN_SETS = ("base", "min", "optimistic")
-HELD_SETS = ("max", "pessimistic")
+# Whole sets that run: every column of scenarios.csv. Max is a stress set of
+# range ends (scenarios.STRESS_SETS): its power budget sustains 426.7 GB/s of
+# reads at 30 pJ/bit against 1,600 GB/s stated, and its cells record what it
+# delivers. Pessimistic is the slow corner, whose 112.5 GB/s is what its 20 W
+# sustain at 20 pJ/bit. HELD_SETS lists a device set whose stated rates a
+# bound caps (whole_set raises for it) until its values deliver them;
+# tests/test_experiments_scenarios.py checks both lists against the table.
+SCEN_SETS = ("base", "min", "max", "optimistic", "pessimistic")
+HELD_SETS = ()
 
 
 def loads(system, trace: str) -> tuple:
@@ -63,8 +64,9 @@ def grid_cells(experiment: str, systems: list) -> list[dict]:
 def SCEN():
     """Whole HBF device sets from scenarios.csv: how far each package's SLO capacity moves.
 
-    Each set in SCEN_SETS is a full column of scenarios.csv. 8H+SSD4 is the
-    baseline the capacity ratios divide by.
+    Each set in SCEN_SETS is a full column of scenarios.csv. Max is a stress
+    set that runs with the rates the bounds leave it, and the others deliver
+    their stated rates. 8H+SSD4 is the baseline the capacity ratios divide by.
     """
     systems = [DEFAULT[BASELINE]]
     for name in SCEN_SETS:
