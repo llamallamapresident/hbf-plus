@@ -253,6 +253,62 @@ Package comparisons therefore change only the stack count.
 Systems are named per GPU, HBM first.
 `4H+4F` has 4 HBM stacks and 4 HBF stacks on each GPU, and `8H+SSD4` has 8 HBM stacks per GPU and 4 SSDs per node.
 
+## Device scenarios
+
+`experiments/scenarios.csv` holds the per-stack HBF parameters that the SCEN and TORNADO experiments vary, one row per parameter and one column per parameter set.
+`base` is the default stack (preset `hbfsim_mbzuai`), and a test checks that every base value equals the preset.
+`min` and `max` give each parameter's range in the sources, and `optimistic` and `pessimistic` are whole sets that favour or disfavour HBF.
+The `source` column says where each value comes from.
+Capacity (512 GiB), page size (4 KiB), dies and erase time (2 ms) stay at the preset in every set, so the table leaves them out.
+
+| Parameter | Unit | Base | Min | Max | Optimistic | Pessimistic |
+|---|---|---:|---:|---:|---:|---:|
+| `read_latency_us` | us | 4 | 1 | 30 | 3 | 20 |
+| `write_latency_us` | us | 75 | 50 | 250 | 50 | 250 |
+| `read_bandwidth` | GB/s | 262 | 139.3 | 1,600 | 1,600 | 139.3 |
+| `write_bandwidth` | GB/s | 14 | 8 | 56 | 56 | 8 |
+| `pe_cycles` | P/E cycles | 100,000 | 3,300 | 1,000,000 | 1,000,000 | 3,300 |
+| `read_energy_pj_per_bit` | pJ/bit | 8 | 6.8 | 30 | 6.8 | 30 |
+| `write_energy_pj_per_bit` | pJ/bit | 150 | 10 | 150 | 10 | 150 |
+| `power_budget_w` | W | 20 | 10 | 104.4 | 104.4 | 10 |
+| `link_bandwidth` | GB/s | 1,536 | 1,536 | 3,072 | 3,072 | 1,536 |
+
+`experiments/scenarios.py` turns a column into the per-stack overrides that `systems.hbf` takes.
+It converts GB/s to bytes per second and sets the sequential and random 4 KiB rates of a direction together.
+It checks each row's unit, that every value is a positive number, and that every set lies between the row's min and max.
+`systems.hbf` then gives the stack the planes its program rate and program time need (`_planes_for`).
+Reads do not book planes (see [Planes](#planes)), so the read rate needs no plane count.
+
+A stack delivers, in each direction, the smallest of its array rate, its link and the rate its power budget sustains (see [Devices and units](#devices-and-units)).
+The power bound is the budget minus the 2 W idle power, divided by the energy per bit times 8 bits.
+A whole set describes one device, so `whole_set` raises `ScenarioError` when a bound would cap one of its stated rates.
+As written, Max and Pessimistic do not deliver their stated read rates.
+Max's 104.4 W sustains 426.7 GB/s of reads at 30 pJ/bit, against 1,600 GB/s stated.
+Pessimistic's 10 W sustains 33.3 GB/s of reads at 30 pJ/bit and 6.7 GB/s of programs at 150 pJ/bit, against 139.3 and 8 GB/s stated.
+SCEN therefore runs Base, Min and Optimistic, and `HELD_SETS` in `experiments/matrix_scenarios.py` lists Max and Pessimistic until their values deliver their rates.
+
+The tornado sets one parameter to its min or its max and keeps the others at base.
+It skips the ends equal to base, the grade-2 link and 150 pJ/bit programs, which leaves 16 settings.
+Power budget and energy per bit change the simulation only through the power bound, so a tornado setting may lower a delivered rate.
+Four settings do, and every setting records what the stack delivers and which bound binds.
+
+| Setting | Delivered per stack | Binding bound |
+|---|---|---|
+| `read_bandwidth` at 1,600 GB/s | 281.3 GB/s of reads | power, 18 W at 8 pJ/bit |
+| `write_bandwidth` at 56 GB/s | 15.0 GB/s of programs | power, 18 W at 150 pJ/bit |
+| `read_energy_pj_per_bit` at 30 | 75.0 GB/s of reads | power, 18 W at 30 pJ/bit |
+| `power_budget_w` at 10 W | 125.0 GB/s of reads and 6.7 GB/s of programs | power, 8 W |
+
+Six settings leave every delivered rate and latency at base: both endurance settings, read and program energy at their min, the 104.4 W budget and the grade-3 link.
+Their simulations match base, and only the endurance and energy that `summarize.py` derives from them differ.
+`python experiments/scenarios.py` prints the table and what each set and setting delivers.
+
+To change a value, edit its cell and its `source` in `scenarios.csv`.
+Then run `python experiments/scenarios.py` and `tests/test_experiments_scenarios.py`, which check the units, ranges, couplings and the order Optimistic, Base, Pessimistic.
+A changed min or max moves the tornado with it.
+To add a scenario, add a column before `source` with a value for every row, and add its name to `SCEN_SETS` in `experiments/matrix_scenarios.py`.
+A new value outside a row's min and max needs that range widened, so the tornado still spans every set.
+
 ## Tensor parallelism and tier sizing
 
 TokenSim simulates a tensor-parallel (TP) group through its rank 0 (`LLMEngine._is_schedulable_worker`).
