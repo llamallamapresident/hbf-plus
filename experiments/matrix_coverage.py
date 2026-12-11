@@ -6,8 +6,9 @@ measure SLO capacity run E2's or E3C's load grid (capacity_loads).
 
 * DRAM: CXL memory expanders and host-DRAM tiers against SSDs and HBF at
   the same HBM; controls E2 (drop-in) and E3C (asynchronous saves).
-* BUDGET: the DWPD write budget, holding SSD and HBF writes to a five-year
-  life; controls E2 (drop-in) and E3 (write-back with reuse).
+* BUDGET: SLO capacity under the DWPD write budget, holding SSD and HBF
+  writes to a five-year life; controls E2 with EXTRA (drop-in), and SCEN's
+  base arms on traceA and coder (write-back with reuse).
 * E6D: dense (Qwen3-32B) feed-forward weights held in HBF; control E2.
 * E6P: weights in HBF without prefetch; controls E6 and E6D.
 * AGXW: second-hit admission and write-back with reuse on the closed-loop
@@ -34,13 +35,17 @@ FULL_HBM_CODER = (0.9, 1.0, 1.2)  # as EXTRA and E3C give full-HBM systems
 
 
 def capacity_loads(trace: str, system, policy: str) -> tuple:
-    """The load grid E2 with EXTRA (drop-in) or E3C (async) gives a system."""
+    """The load grid E2 with EXTRA (drop-in) or E3C (async) gives a system.
+
+    ``policy`` names a systems.POLICIES entry. Every policy with asynchronous
+    saves, the write-back ones included, gets E3C's grid.
+    """
     from matrix import LOADS  # matrix imports this module
 
     loads = LOADS[trace]
     if trace == "coder" and system.hbm_stacks == 8:
         loads += FULL_HBM_CODER  # full-HBM systems sustain coder above 0.8x
-    if policy == "async" and trace == "thinking":
+    if POLICIES[policy].get("save_async") and trace == "thinking":
         loads = tuple(x for x in loads if x <= 1.0)  # E3C: saturated by 1x
     return loads
 
@@ -112,31 +117,37 @@ def budget_arms():
 
 
 def BUDGET():
-    """DWPD write budget: what remains when flash writes must last five years?
+    """DWPD write budget: what SLO capacity remains when flash writes must last five years?
 
-    SLO attainment and flash hits at the MID loads of E3's systems, with
-    drop-in saves (control E2) and write-back with reuse (control E3). The
-    SLC HBF budget lies above every HBF write rate of E2 at MID (at most 17.8
-    DWPD), so it checks that a loose budget changes nothing. The SSD budget
-    and the TLC budget lie below most of them and bind.
+    E3's systems with drop-in saves over E2's grid with EXTRA, and with
+    write-back with reuse over E3C's grid (capacity_loads), so each arm gives
+    an SLO capacity under its budget. MID lies past SLO capacity in 12 of the
+    20 E2 cells, where a budget would only move a collapsed queue. E2 with
+    EXTRA is the drop-in control. Write-back with reuse has an unbudgeted
+    capacity control on traceA and coder only, in SCEN's base and 8H+SSD4
+    arms; E3 runs it at LOW and MID. The SLC HBF budget lies above every HBF
+    write rate of E2's committed cells (at most 23.6 DWPD, 8H+4F on traceB at
+    2x), so it checks that a loose budget changes nothing. The SSD budget and
+    the TLC budget lie below most of them and bind.
     """
-    from matrix import MID, TRACES
+    from matrix import TRACES
 
     cells = []
     for system, dwpd in budget_arms():
         for name in ("dropin", "writeback-reuse"):
             policy = {**POLICIES[name], "write_budget_dwpd": dwpd}
             for trace in TRACES:
-                cells.append(
-                    cell(
-                        "BUDGET",
-                        system,
-                        policy,
-                        trace=trace,
-                        load=MID[trace],
-                        label=f"{name}-life{LIFE_YEARS}y",
+                for load in capacity_loads(trace, system, name):
+                    cells.append(
+                        cell(
+                            "BUDGET",
+                            system,
+                            policy,
+                            trace=trace,
+                            load=load,
+                            label=f"{name}-life{LIFE_YEARS}y",
+                        )
                     )
-                )
     return cells
 
 

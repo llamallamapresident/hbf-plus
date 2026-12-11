@@ -166,10 +166,33 @@ class BudgetTest(unittest.TestCase):
 
     def test_cells_carry_their_systems_budget(self):
         arms = self.arms()
-        # 5 arms x 2 policies x 4 traces at MID.
-        for c in check_cells(self, "BUDGET", 40):
+        # Drop-in 33 and write-back 30 loads for the three 8-stack arms,
+        # 30 and 27 for the two 4-stack arms.
+        for c in check_cells(self, "BUDGET", 3 * (33 + 30) + 2 * (30 + 27)):
             dwpd = arms[c["system"].name][1]
             self.assertEqual(c["policy"]["write_budget_dwpd"], dwpd)
+
+    def test_cells_run_the_capacity_grids_of_e2_extra_and_e3c(self):
+        # Drop-in arms over E2's grid with EXTRA, write-back with reuse over
+        # E3C's, so the old MID cells lie inside each capacity grid.
+        grids = {}
+        for c in matrix.EXPERIMENTS["BUDGET"]():
+            key = (c["system"].name, c["policy_name"])
+            grids.setdefault(key, set()).add((c["trace"], c["load"]))
+        ssd = DEFAULT["8H+SSD4"]
+        e2 = {
+            (c["trace"], c["load"])
+            for c in matrix.E2() + matrix.EXTRA()
+            if c["system"] is ssd
+        }
+        e3c = {(c["trace"], c["load"]) for c in matrix.E3C() if c["system"] is ssd}
+        self.assertEqual(grids["8H+SSD4", "dropin-life5y"], e2)
+        self.assertEqual(grids["8H+SSD4", "writeback-reuse-life5y"], e3c)
+        tlc = grids["4H+4F-tlc", "writeback-reuse-life5y"]
+        self.assertEqual(max(load for t, load in tlc if t == "coder"), 0.8)
+        self.assertEqual(max(load for t, load in tlc if t == "thinking"), 1.0)
+        for grid in grids.values():
+            self.assertLessEqual({(t, matrix.MID[t]) for t in matrix.TRACES}, grid)
 
 
 class WeightTest(unittest.TestCase):
