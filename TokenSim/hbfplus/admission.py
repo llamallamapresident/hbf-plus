@@ -17,6 +17,9 @@ The write budget is a token bucket over written blocks, the standard way to
 hold a flash device to a drive-writes-per-day (DWPD) rating: refill at
 ``DWPD * capacity / 86,400`` bytes per second and hold ``burst_s`` seconds of
 refill. A write without a token is refused (the block is simply not cached).
+The offload tier passes the capacity the rating is stated on: the device's
+``dwpd_capacity_bytes`` when its preset records one, else the modeled capacity
+(TokenSim/mooncake/ssd.py).
 """
 
 from __future__ import annotations

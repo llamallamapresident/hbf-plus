@@ -49,7 +49,8 @@ The eviction orders are least recently used (`lru`), first in first out (`fifo`)
 | Experts read per MoE step | `--moe_expert_count` | `pairs`, `expected` | `pairs` | see [MoE expert count](#moe-expert-count) |
 
 `second_hit` writes a block on its `offload_admission_threshold`-th offer and remembers offers in a least-recently-used history of `offload_admission_history_factor` times the tier's capacity.
-The write budget refills at DWPD times the tier's capacity per day and refuses writes once the bucket is empty.
+The write budget refills at DWPD times the tier's rated capacity per day and refuses writes once the bucket is empty.
+The rated capacity is the device's `dwpd_capacity_bytes` when its preset records one (3.2 TB for each CM7-V drive, see [Devices and units](#devices-and-units)), and the modeled capacity otherwise.
 The vendored EPLB code runs on PyTorch, which the `eplb` extra installs (`pip install -e '.[eplb]'`).
 
 ## Device model
@@ -366,6 +367,7 @@ The repository tracks the 4H+4F system of the experiments (E2, drop-in policy) a
 ```
 
 `memory_capacity_blocks: 1` leaves a one-block host-memory tier, as in the paper's configurations, so KV moves between the GPU and flash.
+The DRAM experiment replaces it with `global_segment_size_gb`, rank 0's share of a node's host-DRAM pool ([experiments/README.md](../experiments/README.md#coverage-experiments)).
 The following command replays the 400-request window of the SMOKE experiment through these files with the experiments' scheduler settings.
 It needs the HBF plugin (`pip install -e examples/storage/hbf`) and `dataset/windows/smoke_w0.jsonl` from [experiments/README.md](../experiments/README.md#setup).
 
@@ -398,6 +400,7 @@ A cell's command also sets `--trace_timestamp_scale` to the inverse of its load 
 - `hbfplus_request_latencies` holds per-request end-to-end latency (`e2e_s`), time to first token (TTFT, `ttft_s`) and mean time between tokens (TBT, `tbt_s`).
   Service-level objective (SLO) checks use these lists after the run (`experiments/summarize.py`).
 - Each entry of `mooncake_offload_profiles` adds an `hbfplus` block with the tier's settings: eviction and admission policies, write budget, media queue and channels, `batch_io`, queue depth, `media_rw`, `gc_mode`, `gc_reserve`, `logical_capacity_blocks`, `segment_blocks`, `read_reclaim_threshold`, `offload_path`, `overlap_loads`, `media_erase`, `gc_unit`, `gc_reserve_blocks`, `erase_unit_groups` and `tier_planes`.
+  With a write budget, the block also records `write_budget_capacity_bytes`, the capacity in bytes that the budget's refill rate is stated on.
 - The device profile in each offload profile (`profile`) records `binding_bounds`: for reads and writes, the bound that sets the rate (`array`, `link`, `power` or `credits`) and each bound's rate in bytes per second.
 - `latency_backends[...]["hbf_weights"]` records the bytes held in HBF per worker, the time they added, `effective_read_bandwidth_bytes_per_s`, `derate`, `share_stacks`, the bytes reserved on the KV tier (`kv_tier_reserved_bytes`) and the time weight reads waited for its read lane (`lane_wait_seconds`).
 
