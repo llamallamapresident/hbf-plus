@@ -106,13 +106,18 @@ uv venv -q --python 3.12 .venv
 uv pip install -q --python .venv/bin/python -e . -e examples/storage/hbf
 uv pip install -q --python .venv/bin/python torch --index-url https://download.pytorch.org/whl/cpu
 .venv/bin/python experiments/traces/prepare_windows.py
-.venv/bin/python experiments/run.py {experiments} --shard {shard} --workers {workers}{match} > run.log 2>&1 &
-RUN=$!
-while kill -0 $RUN 2>/dev/null; do
-  aws s3 sync --only-show-errors experiments/results {prefix}/results/
-  aws s3 cp --only-show-errors run.log {prefix}/logs/shard{tag}{index}.log
-  sleep 120
-done
+# One pass of the shard on $1 workers; run.py skips cells that have a result.
+run_pass() {{
+  .venv/bin/python experiments/run.py {experiments} --shard {shard} --workers "$1"{match} >> run.log 2>&1 &
+  RUN=$!
+  while kill -0 $RUN 2>/dev/null; do
+    aws s3 sync --only-show-errors experiments/results {prefix}/results/
+    aws s3 cp --only-show-errors run.log {prefix}/logs/shard{tag}{index}.log
+    sleep 120
+  done
+}}
+run_pass {workers}
+{retry}
 aws s3 sync --only-show-errors experiments/results {prefix}/results/
 aws s3 cp run.log {prefix}/logs/shard{tag}{index}.log
 aws s3 cp /var/log/hbfplus.log {prefix}/logs/boot{tag}{index}.log
@@ -136,6 +141,12 @@ def up(args):
             tag=args.tag,
             workers=args.workers,
             match=f" --match {shlex.quote(args.match)}" if args.match else "",
+            retry=(
+                f"# A second pass reruns cells the first did not finish (memory kills).\n"
+                f"run_pass {args.retry_workers}"
+                if args.retry_workers
+                else ""
+            ),
         )
         with tempfile.NamedTemporaryFile(
             "w", suffix=".sh", delete=False, newline="\n"
@@ -285,6 +296,12 @@ def main():
     p.add_argument("--machines", type=int, default=3)
     p.add_argument("--instance-type", default="m7a.16xlarge")
     p.add_argument("--workers", type=int, default=60)
+    p.add_argument(
+        "--retry-workers",
+        type=int,
+        default=0,
+        help="after the first pass, rerun unfinished cells on this many workers",
+    )
     p.add_argument("--cap-min", type=int, default=360)
     p.add_argument(
         "--tag", default="", help="names this launch's logs and DONE markers"

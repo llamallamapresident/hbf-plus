@@ -27,7 +27,7 @@ SETUP = {
 }
 
 
-def launch_one(setup, match=""):
+def launch_one(setup, match="", retry_workers=0):
     """Run ``up`` for shard 0 of 2 and return (user data, tags)."""
     calls = []
 
@@ -43,6 +43,7 @@ def launch_one(setup, match=""):
         cap_min=60,
         tag="smoke",
         match=match,
+        retry_workers=retry_workers,
         indices=[0],
     )
     with (
@@ -62,14 +63,22 @@ class LaunchTest(unittest.TestCase):
     def test_match_reaches_run_py(self):
         user_data, _ = launch_one(SETUP, match="_vllm")
         self.assertIn(
-            "experiments/run.py MEAS MEASA --shard 0/2 --workers 60 --match _vllm >",
+            'experiments/run.py MEAS MEASA --shard 0/2 --workers "$1" --match _vllm >>',
             user_data,
         )
+        self.assertIn("\nrun_pass 60\n", user_data)
 
     def test_no_match_leaves_run_py_unfiltered(self):
         user_data, _ = launch_one(SETUP)
-        self.assertIn("--workers 60 > run.log", user_data)
+        self.assertIn('--workers "$1" >> run.log', user_data)
         self.assertNotIn("--match", user_data)
+
+    def test_retry_pass_only_when_asked(self):
+        user_data, _ = launch_one(SETUP, retry_workers=16)
+        self.assertIn("\nrun_pass 60\n", user_data)
+        self.assertIn("\nrun_pass 16\n", user_data)
+        user_data, _ = launch_one(SETUP)
+        self.assertEqual(user_data.count("\nrun_pass "), 1)
 
     def test_project_tag_comes_from_setup(self):
         _, tags = launch_one({**SETUP, "project_tag": "cs2430"})

@@ -86,3 +86,24 @@ Every prediction is reported, hit or miss.
 - The KV-cache studies use one node with tensor parallelism 8 and Qwen3-32B.
 - The measured all-reduce comes from vLLM's custom kernel on a stock B200, and the halved-HBM package has never been measured.
 - The cell times above are estimates from earlier runs on the old all-reduce topology, so wave times may differ.
+
+## Changes after the AWS smoke run (2026-12-11 17:49 EST)
+
+The text above is unchanged from the commit that preceded every result.
+These changes follow the smoke run and precede any batch result outside it.
+
+- **Smoke outcome:** the three instances ran from 16:00 to 16:39 EST on 9dc8ae5.
+  - C1: 169 of the 192 cells reproduce their committed rows in every committed column, and none differs.
+    The other 23 (22 on traceB, 1 on coder) were killed by the kernel for memory (exit -9) about 450 seconds in, with 60 full-trace cells running at once.
+    One of them, rerun alone on a laptop, reproduces its committed row and peaks at 4.9 GB of resident memory.
+  - SMOKE 6 of 6 and SMOKEX 110 of 110 are ok, the expert-placement cells included, and every cell records the pre-registered commit and the expected topology.
+  - AGXW: 85 of 90 are ok.
+    Five overloaded cells (weka-closed at concurrency 48 and 96, mean prefill time above 100 seconds) stop with "AgentX cancellation timed out with 110 unacknowledged requests": requests still in flight at the end of the profile do not acknowledge cancellation within the replay's 10-second limit.
+  - Cell times were 1.03 times the committed ones (0.98 to 1.08), so the estimates above hold.
+- **Workers:** 44 per instance instead of 60, and a second pass on 16 workers reruns any cell the first pass did not finish (`launch.py up --retry-workers 16`).
+  The launcher change is the only code change, and it touches no simulator or matrix code.
+- **One launch instead of two waves:** batches 1 to 3 run together on 4 instances, estimated at 429 to 456 minutes of simulation each, with a 600-minute cap.
+  At 44 workers two waves would take longer and need a second approval mid-evening.
+  The worst case, 4 instances to the cap at $1.74 an hour, is $70, and the smoke run cost about $3, so the $90 stop rule holds before the launch.
+- **AGXW's five cells** stay as they are in this launch and are reported as failed at overload.
+  Whether they bound a capacity is checked against the cells at lower concurrency before any rerun with a longer cancellation limit.
