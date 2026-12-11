@@ -204,9 +204,24 @@ class WeightTest(unittest.TestCase):
         self.assertTrue(all(c["model"] == "qwen3-32b" for c in cells))
 
     def test_prefetch_arms_turn_prefetch_off(self):
-        # 4 MoE arms x 6 loads, 3 dense arms x 4 traces at MID.
-        for c in check_cells(self, "E6P", 4 * 6 + 3 * 4):
+        # 4 MoE arms x 6 loads, and the 3 dense arms over E6D's grid
+        # (4H+4F 30, 2H+6F 30 and 8H+4F 33 loads).
+        for c in check_cells(self, "E6P", 4 * 6 + 30 + 30 + 33):
             self.assertFalse(c["hbf_weights"]["prefetch"])
+
+    def test_dense_prefetch_arms_twin_e6ds_all_weights_arms(self):
+        # Each dense E6P cell is an E6D w100 cell with prefetch off, and
+        # every E6D w100 cell has its twin; the MoE arms keep E6's loads.
+        def arm(c):
+            weights = {k: v for k, v in c["hbf_weights"].items() if k != "prefetch"}
+            key = (c["system"].name, c["policy_name"], c["trace"], c["load"])
+            return key + tuple(sorted(weights.items()))
+
+        dense = [c for c in coverage.E6P() if c["model"] == "qwen3-32b"]
+        e6d = [c for c in coverage.E6D() if c["label"] == "w100"]
+        self.assertEqual(sorted(map(arm, dense)), sorted(map(arm, e6d)))
+        moe = {c["load"] for c in coverage.E6P() if c["model"] == "qwen3-235b"}
+        self.assertEqual(moe, set(coverage.MOE_LOADS))
 
 
 class SweepTest(unittest.TestCase):

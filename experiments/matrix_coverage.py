@@ -182,9 +182,11 @@ def E6P():
 
     HBFWeightPlacement prefetches by default, so E6 and E6D read weights
     without a per-layer latency. These arms turn prefetch off: E6's weights
-    arms at E6's loads, and the dense all-in-HBF arms of E6D at MID.
+    arms at E6's loads, and the dense all-in-HBF arms of E6D on E6D's grid,
+    so each dense arm is the prefetch-off twin of an E6D w100 arm and gives
+    an SLO capacity.
     """
-    from matrix import MID, TRACES
+    from matrix import TRACES
 
     cells = []
     for system, fraction in (
@@ -210,16 +212,17 @@ def E6P():
     for system in (DEFAULT["4H+4F"], DEFAULT["2H+6F"], DEFAULT["8H+4F"]):
         weights = {**weights_in_hbf(system, 1.0), "prefetch": False}
         for trace in TRACES:
-            cells.append(
-                cell(
-                    "E6P",
-                    system,
-                    trace=trace,
-                    load=MID[trace],
-                    hbf_weights=weights,
-                    label="w100-noprefetch",
+            for load in capacity_loads(trace, system, "dropin"):
+                cells.append(
+                    cell(
+                        "E6P",
+                        system,
+                        trace=trace,
+                        load=load,
+                        hbf_weights=weights,
+                        label="w100-noprefetch",
+                    )
                 )
-            )
     return cells
 
 
