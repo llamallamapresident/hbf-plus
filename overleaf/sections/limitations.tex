@@ -13,8 +13,8 @@ it depends on the fixed per-step costs that the model charges
 (Section~\ref{sec:repro}). The measured kernels cannot test it end to end,
 because they come from a GPU with full HBM. Within one decode step, measured
 B200 kernels raise the cost of halving HBM from 1.15 to between 1.28 and 1.38
-times. Our results for packages that give up HBM are therefore likely
-optimistic. Our
+times. Whether this moves the capacity results for packages that give up HBM
+up or down is untested until those cells are rerun with the measured price. Our
 reproduction runs the setup \hbfsucks describes on a
 later version of its simulator rather than repeating its exact runs.
 TokenSim also simulates one rank per tensor-parallel group, which assumes that

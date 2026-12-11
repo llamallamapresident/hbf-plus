@@ -62,7 +62,8 @@ MID = {
     "traceB": 1.5,
     "coder": 0.5,
     "thinking": 1.0,
-}  # just below saturation
+}  # the endurance and policy load: meant to sit just below saturation, but past SLO
+# capacity in 12 of the 20 E2 cells (thinking at 1.0x for every system); see docs/limitations.md
 
 
 def SMOKE():
