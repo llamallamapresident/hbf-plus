@@ -135,11 +135,13 @@ The same matrix runs on AWS spot instances, one shard per instance.
 ```bash
 python experiments/aws/launch.py data                       # upload converted public traces once
 python experiments/aws/launch.py up E1 E2 E3 --machines 4   # package the code and launch 4 shards
+python experiments/aws/launch.py up MEAS --machines 1 --match _vllm --tag check   # only cells whose id contains _vllm
 python experiments/aws/launch.py status
 python experiments/aws/launch.py pull
 ```
 
 `experiments/aws/setup.json` holds the account-specific ids: bucket, key pair, security group, instance profile and machine image.
+Its `project_tag` (default `hbfplus`) is the `project` tag on every instance, for accounts whose policy allows launches only with a given tag.
 Copy `setup.example.json` to create it.
 Credentials come from the AWS command-line interface's configuration (`AWS_SHARED_CREDENTIALS_FILE` and `AWS_PROFILE`).
 

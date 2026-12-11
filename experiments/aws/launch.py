@@ -20,6 +20,7 @@ import argparse
 import io
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -105,7 +106,7 @@ uv venv -q --python 3.12 .venv
 uv pip install -q --python .venv/bin/python -e . -e examples/storage/hbf
 uv pip install -q --python .venv/bin/python torch --index-url https://download.pytorch.org/whl/cpu
 .venv/bin/python experiments/traces/prepare_windows.py
-.venv/bin/python experiments/run.py {experiments} --shard {shard} --workers {workers} > run.log 2>&1 &
+.venv/bin/python experiments/run.py {experiments} --shard {shard} --workers {workers}{match} > run.log 2>&1 &
 RUN=$!
 while kill -0 $RUN 2>/dev/null; do
   aws s3 sync --only-show-errors experiments/results {prefix}/results/
@@ -134,6 +135,7 @@ def up(args):
             index=index,
             tag=args.tag,
             workers=args.workers,
+            match=f" --match {shlex.quote(args.match)}" if args.match else "",
         )
         with tempfile.NamedTemporaryFile(
             "w", suffix=".sh", delete=False, newline="\n"
@@ -177,7 +179,7 @@ def up(args):
                         "ResourceType": "instance",
                         "Tags": [
                             {"Key": "Name", "Value": f"hbfplus-shard{args.tag}{index}"},
-                            {"Key": "project", "Value": "hbfplus"},
+                            {"Key": "project", "Value": project_tag()},
                         ],
                     }
                 ]
@@ -197,7 +199,7 @@ def status(_args):
             "ec2",
             "describe-instances",
             "--filters",
-            "Name=tag:project,Values=hbfplus",
+            f"Name=tag:project,Values={project_tag()}",
             "Name=instance-state-name,Values=pending,running,shutting-down",
             "--query",
             "Reservations[].Instances[].[InstanceId,InstanceType,State.Name,LaunchTime]",
@@ -259,6 +261,11 @@ def data(_args):
         print("uploaded", name)
 
 
+def project_tag() -> str:
+    """The project tag on every instance; an account's policy may require one."""
+    return SETUP.get("project_tag", "hbfplus")
+
+
 def load_setup() -> None:
     """Read setup.json (see setup.example.json) and set the S3 prefix."""
     global PREFIX
@@ -281,6 +288,9 @@ def main():
     p.add_argument("--cap-min", type=int, default=360)
     p.add_argument(
         "--tag", default="", help="names this launch's logs and DONE markers"
+    )
+    p.add_argument(
+        "--match", default="", help="run only cells whose id contains this text"
     )
     p.add_argument(
         "--indices",
