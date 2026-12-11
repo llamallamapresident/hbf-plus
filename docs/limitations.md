@@ -170,13 +170,13 @@ TokenSim's analytical latency model times every cell except the measured arms of
 
 ### SLO capacity
 
-A request meets the service-level objective (SLO) when its time to first token (TTFT) is at most 2 s and its mean time between tokens (TBT) is at most 0.2 s (`row_for` in `experiments/summarize.py`, lines 43-44 and 66).
+A request meets the service-level objective (SLO) when its time to first token (TTFT) is at most 2 s and its mean time between tokens (TBT) is at most 0.2 s (the limits in `experiments/summarize.py`, lines 43-44, the per-request test in `row_for` at line 119 and the attained share at line 143).
 `slo_capacity` in `experiments/analysis/common.py` (lines 196-210) returns the largest load with at least 95% of requests in the SLO, interpolated linearly between the two grid loads around the 95% crossing.
-`capacity_table` (lines 214-240) converts the load to requests per second with each trace's native rate.
+`capacity_table` (lines 218-244) converts the load to requests per second with each trace's native rate.
 `capacity_ratios` and `geometric_mean` in `experiments/analysis/package.py` (lines 26-37) divide by 8H+SSD4 per trace and average the ratios geometrically.
 
 - The load grid sets the resolution (`LOADS` in `experiments/matrix.py`, lines 46-53).
-  Its steps are 0.25x above 1.0x on traceA and traceB, 0.05x to 0.15x on coder and 0.1x to 0.25x on thinking, and `EXTRA` adds coder at 0.9x, 1.0x and 1.2x for the full-HBM systems (lines 309-325).
+  Its steps are 0.25x above 1.0x on traceA and traceB, 0.05x to 0.15x on coder and 0.1x to 0.25x on thinking, and `EXTRA` adds coder at 0.9x, 1.0x and 1.2x for the full-HBM systems (lines 332-348).
 - In the committed E2 and E2B cells, each capacity lies in a grid step 12% to 40% as wide as the load at its middle.
   Attainment falls steeply across that step, for example from 98.6% at 1.5x to 69.1% at 1.75x for 8H+SSD4 on traceA, and the interpolation assumes a straight line across the drop.
 - Systems in the same grid step differ only through the interpolation.
@@ -240,7 +240,7 @@ The prices carry their sources and dates in `cost.py` (lines 6-44).
 What the number cannot show:
 
 - The cost is per request served at SLO capacity, which equals cost per token only as a ratio between systems on the same traces.
-  `usd_per_million_tokens` (lines 71-74) exists, and no figure or table calls it.
+  `usd_per_million_tokens` (lines 73-76) exists, and no figure or table calls it.
 - It inherits the grid, the interpolation and the censoring of SLO capacity.
 - The HBF price is an assumption, so the break-even price is the result to read.
 - 8H+4F needs 12 memory sites, a package larger than the B200's 8 (`experiments/systems.py`, lines 8-11), and the model prices only the flash bits, with no package, power or cooling cost.

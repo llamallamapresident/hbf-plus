@@ -16,9 +16,9 @@ A load is sustained when 95% of requests meet the service-level objective (SLO),
   The paper reports about twice SSD12's latency even at its lowest loads.
   Its TokenSim snapshot gives 1.93 times on the same input because its whole-model roofline charges no fixed per-step cost.
   Adding our fork's 7.8 ms of all-reduces and launches per step lowers the snapshot to 1.18 times, and removing it from our fork raises ours to 1.95 times.
-  These figures, like every committed result, price the all-reduce with upstream's formula.
-  Priced from the measured B200 all-reduce (`hgx_b200_8x_xdr_measured`), the fixed cost falls to about 3.2 ms per step, and halving HBM lengthens one decode step 1.28 to 1.38 times instead of 1.15 to 1.27 times (`experiments/step_breakdown.py`).
-  The request-level results have not been rerun with the measured price yet.
+  These figures, like every committed analytical result, price the all-reduce with upstream's formula (the measured-kernel arms of MEAS and MEASA read the measured table).
+  Priced from the measured B200 all-reduce (`hgx_b200_8x_xdr_measured`), the fixed cost falls to about 3.2 ms per step at batch 1 and 4.5 ms at batch 64, and halving HBM lengthens one decode step 1.28 to 1.38 times instead of 1.15 to 1.27 times (`experiments/step_breakdown.py`).
+  The analytical request-level results have not been rerun with the measured price yet.
 - The loss comes from the HBM that HBF displaces.
   Halving HBM with the same SSDs costs 15% of SLO capacity.
   Under the paper's blocking writes, HBF added beside full HBM (`8H+4F`) gains 13%, more than the 10% that 16 SSDs gain, because it absorbs the writes faster.

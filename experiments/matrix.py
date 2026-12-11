@@ -41,8 +41,8 @@ from systems import (
 
 GIB = 1 << 30
 TRACES = ("traceA", "traceB", "coder", "thinking")
-# Saturation loads: coder saturates below its native rate, thinking near
-# 1.3x, traceA and traceB near 1.8x.
+# SLO capacity in E2 (drop-in): traceA 1.04x to 1.77x, traceB 1.30x to 1.78x,
+# coder 0.41x to 0.81x and thinking 0.21x to 0.45x of the native rate.
 LOADS = {
     "traceA": (0.5, 1.0, 1.25, 1.5, 1.75, 2.0),
     "traceB": (0.5, 1.0, 1.25, 1.5, 1.75, 2.0),
@@ -56,7 +56,8 @@ LOW = {
     "traceB": 1.0,
     "coder": 0.2,
     "thinking": 0.3,
-}  # well below saturation
+}  # meant to sit well below saturation: every E2 cell at LOW keeps at least 99%
+# of requests in SLO except 2H+6F on thinking (62.8% at 0.3x)
 MID = {
     "traceA": 1.5,
     "traceB": 1.5,

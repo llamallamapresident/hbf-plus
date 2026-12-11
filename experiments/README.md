@@ -83,7 +83,9 @@ Each cell writes `experiments/results/<experiment>/<cell id>/`.
 - `log.txt` and `status.json` record the run, and `result.json` is TokenSim's result.
 
 A cell is finished when `result.json` exists.
-A cell takes 1 to 30 minutes of one core, and the 2,114 single-node cells of the matrix take about 450 core-hours.
+A cell takes 1 to 30 minutes of one core.
+The matrix has 2,342 single-node cells, six of them SMOKE.
+The 2,336 cells in `summary.csv` took about 517 core-hours by their recorded wall times, 468 of them in the analytical cells.
 Machines short of memory can rerun failed cells with fewer workers.
 An AGX cell holds all 392 WEKA trees in memory and peaks near 4 GB, so AGX needs at most one worker per 4 GB of memory.
 
