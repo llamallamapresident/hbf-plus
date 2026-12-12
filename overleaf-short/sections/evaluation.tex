@@ -123,8 +123,9 @@ C1 fails as the paper found.
 HBF-2 halves the HBM and replaces the SSDs with HBF at the same time, and the
 two controls separate these changes (Figure~\ref{fig:capacity}). Halving the
 HBM while keeping the SSDs costs \PKGLOSS{} of SLO capacity, as a geometric
-mean over the four traces. Adding HBF beside full HBM gains \MEDIAGAIN{}, more
-than the \SSDSIXTEENGAIN{} that sixteen SSDs gain. \textsf{4H+4F}, which makes
+mean over the four traces. Adding HBF beside full HBM gains \MEDIAGAIN{}
+(\RANGETRACES{} across the traces), more than the \SSDSIXTEENGAIN{} that
+sixteen SSDs gain. \textsf{4H+4F}, which makes
 both changes, loses \HBFTWOLOSS{}. It sustains 14\% less than \textsf{8H+4F},
 so halving HBM costs 14 to 16\% with either flash tier. \textsf{2H+6F}
 sustains the least load on every trace. On five windows of traceA at native
@@ -136,19 +137,24 @@ splits of the package's 8 memory sites, \textsf{7H+1F}, \textsf{6H+2F},
 \SPLITFIVECAP{} and \SPLITTHREECAP{} times the baseline's load. With
 background writes, every split falls below it.
 
-\begin{figure}[t]
+\begin{figure*}[t]
 \centering
-\includegraphics[width=\columnwidth]{figures/f2_capacity.pdf}
-\caption{SLO capacity relative to \textsf{8H+SSD4} under drop-in writes.
-\textsf{8H+SSD4} sustains \BASECAPS{} requests per second on the four traces.}
+\includegraphics[width=\textwidth]{figures/f_ranges_capacity.pdf}
+\caption{SLO capacity relative to \textsf{8H+SSD4} with the same write
+timing. Each line runs from the lowest to the highest of the four Bailian
+traces. Open dots mark the traces, and the filled dot marks their geometric
+mean, the first number in each row. Under drop-in writes \textsf{8H+SSD4}
+sustains \BASECAPS{} requests per second. The shaded band marks changes of
+5\% or less, which our load grid cannot resolve.}
 \label{fig:capacity}
-\end{figure}
+\end{figure*}
 
 \subsection{H3. HBF Wins When Writes Block or Reads Are Frequent}
 \label{sec:writes}
 
 Under drop-in, each step waits for its flash writes, and SSDs write more slowly
-than HBF. Background writes remove this wait (Table~\ref{tab:timing}), and the
+than HBF. Background writes remove this wait (Table~\ref{tab:timing} and
+Figure~\ref{fig:capacity}), and the
 write buffer then holds steps for at most 2.3\,s in two hours. Under drop-in,
 flash returns at most 0.7 bytes read per byte written, so C2 fails as the
 paper found. With reads this rare and writes off the critical path,
@@ -241,6 +247,26 @@ keep their order. There \textsf{8H+4F} sustains \MEASGAIN{} times the
 baseline's load under drop-in, against \MEASGAINANALYTICAL{} times with the
 analytical model and the measured all-reduce. Merging traceA
 into 128- or 512-token blocks moves capacity by under 3\%.
+
+Figure~\ref{fig:drivers} sets these checks beside the workload and the write
+path. Across the traces, the gain of \textsf{8H+4F} over \textsf{8H+SSD4} runs
+from \RANGETRACES{}. The write timing, a budget that holds the SSDs to their
+five-year write rating, and the latency model each move it by \RANGEFACTORS{}
+percentage points. Five whole HBF parameter sets, and each parameter at both
+ends of its published range, move it by at most \RANGEPARAMS{} points.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/f_ranges_drivers.pdf}
+\caption{Capacity gain of \textsf{8H+4F} over \textsf{8H+SSD4} as one factor
+changes and the rest stay at the base case, drop-in writes with the analytical
+latency model. The write timing, write budget and latency model rows compare
+geometric means over the four traces, the last on the cells of the
+measured-kernel check. The parameter rows ran on traceA and coder, and their
+filled dot marks the default stack. The shaded band marks changes of 5\% or
+less.}
+\label{fig:drivers}
+\end{figure}
 
 \subsection{MoE Weights and Cost}
 \label{sec:cost}

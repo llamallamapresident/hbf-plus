@@ -309,6 +309,7 @@ The two figures that the top-level README shows also get a PNG copy, and the tab
 | `t_agent_writes` | AGX, AGXW | Closed-loop capacity and flash writes of the four save policies |
 | `t_rules_blocking` | E4, E4D | The best eviction and admission rule with background and with blocking writes |
 | `f_scenarios`, `t_scenarios`, `t_tornado` | SCEN, TORNADO | SLO capacity relative to `8H+SSD4` across the HBF parameter sets, and with one parameter at a time at each end of its range |
+| `f_ranges_capacity`, `f_ranges_drivers`, `f_ranges_cost`, `t_ranges` | E2, E2B, E3C, BUDGET, MEAS, SCEN, TORNADO and the cost grid | Each headline result with its floor, ceiling and center: capacity over the traces, what moves the `8H+4F` gain, and the break-even HBF price over the 27 price sets |
 | `t_trace_stats`, `t_trace_stats_long` | none | Workload statistics of every trace, read from the trace files |
 
 ## Public traces

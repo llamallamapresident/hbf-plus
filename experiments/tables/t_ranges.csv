@@ -1,0 +1,23 @@
+Figure,Row,Center,Floor,Floor at,Ceiling,Ceiling at,Center value,Points
+capacity,"8H+4F, drop-in",geometric mean,1.021,thinking,1.229,traceB,1.129,4
+capacity,"8H+SSD16, drop-in",geometric mean,1.018,thinking,1.192,traceB,1.115,4
+capacity,"4H+4F, drop-in",geometric mean,0.835,thinking,1.093,traceB,0.966,4
+capacity,"4H+SSD4, drop-in",geometric mean,0.793,thinking,0.896,traceB,0.839,4
+capacity,"2H+6F, drop-in",geometric mean,0.450,thinking,0.896,traceB,0.625,4
+capacity,"8H+4F, asynchronous",geometric mean,1.000,thinking,1.010,coder,1.004,4
+capacity,"8H+SSD16, asynchronous",geometric mean,1.000,thinking,1.007,coder,1.003,4
+capacity,"4H+4F, asynchronous",geometric mean,0.821,thinking,0.898,traceB,0.861,4
+capacity,"4H+SSD4, asynchronous",geometric mean,0.821,thinking,0.889,traceB,0.850,4
+capacity,"2H+6F, asynchronous",geometric mean,0.440,thinking,0.725,traceB,0.554,4
+8H+4F gain,Workload (4 traces),none,1.021,thinking,1.229,traceB,n/a,4
+8H+4F gain,Write timing,none,1.004,async,1.129,drop-in,n/a,2
+8H+4F gain,SSD write budget,none,1.011,budget,1.129,none,n/a,2
+8H+4F gain,Latency model,none,1.063,measured,1.137,formula,n/a,2
+8H+4F gain,"Parameter sets, traceA",base,1.157,pessimistic,1.163,optimistic,1.158,5
+8H+4F gain,"Parameter sets, coder",base,1.114,pessimistic,1.119,optimistic,1.116,5
+8H+4F gain,"One parameter, traceA",base,1.157,power_budget_w-min,1.159,read_latency_us-max,1.158,17
+8H+4F gain,"One parameter, coder",base,1.113,power_budget_w-min,1.116,read_energy_pj_per_bit-max,1.116,17
+break-even $/GB,"8H+4F, drop-in",base prices; none in 0 of 27,5.41,"GPU $1.73/h, SSD x0.5, HBM x0.5",40.41,"GPU $14.24/h, SSD x2, HBM x0.5",6.37,27
+break-even $/GB,"8H+4F, asynchronous",base prices; none in 0 of 27,1.00,"GPU $1.73/h, SSD x0.5, HBM x0.5",4.57,"GPU $14.24/h, SSD x2, HBM x0.5",1.86,27
+break-even $/GB,"4H+4F, drop-in",base prices; none in 15 of 27,0.23,"GPU $1.73/h, SSD x0.5, HBM x1",3.30,"GPU $1.73/h, SSD x2, HBM x2",1.06,12
+break-even $/GB,"4H+4F, asynchronous",none in 27 of 27,n/a,n/a,n/a,n/a,n/a,n/a

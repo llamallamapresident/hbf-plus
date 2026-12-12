@@ -119,7 +119,8 @@ effects (Figure~\ref{fig:capacity}). Halving the HBM while keeping the SSDs
 (\textsf{4H+SSD4}) costs \PKGLOSS{} of SLO capacity, as a geometric mean over
 the four traces. Replacing the SSDs with HBF while keeping full HBM
 (\textsf{8H+4F}) gains \MEDIAGAIN{}, more than the \SSDSIXTEENGAIN{} gained by
-quadrupling the SSDs. This gain comes from drop-in's blocking writes, which HBF
+quadrupling the SSDs. Its gain ranges from \RANGETRACES{} across the traces
+(Figure~\ref{fig:ranges}). This gain comes from drop-in's blocking writes, which HBF
 absorbs faster than SSDs (Section~\ref{sec:writes}). A write budget that holds
 the SSDs to their five-year rating also removes most of those stalls. Under that
 budget \textsf{8H+SSD4} sustains \BUDGETSSD{} more load, depending on the
@@ -175,7 +176,7 @@ slowly, so this wait is longest on the SSD systems. Asynchronous writes remove
 the wait as long as the 1\,GiB write buffer has room. The Bailian traces also
 rarely read KV back from flash, so the speed of flash reads matters little. It
 then no longer matters whether the flash tier is SSD or HBF
-(Table~\ref{tab:policycap}). With asynchronous writes, \textsf{8H+SSD4} itself
+(Figure~\ref{fig:ranges}). With asynchronous writes, \textsf{8H+SSD4} itself
 sustains \ASYNCBASEGAIN{} more load than under drop-in, and \textsf{8H+4F}
 sustains the same load as \textsf{8H+SSD4}. HBF's lead thus falls from
 \MEDIAGAIN{} to within 1\%. Sixteen SSDs gain under 1\%. The half-HBM
@@ -185,15 +186,16 @@ full HBM is therefore a gain over blocking SSD writes, and asynchronous writes
 remove it. On traceA at the low load, for example, mean latency is \ASYNCSSD{}
 on \textsf{8H+SSD4} and \ASYNCHBF{} on \textsf{8H+4F}.
 
-\begin{table}[t]
+\begin{figure*}[t]
 \centering
-\footnotesize
-\setlength{\tabcolsep}{4pt}
-\caption{SLO capacity relative to \textsf{8H+SSD4} with the same write timing,
-as a geometric mean over the four Bailian traces.}
-\label{tab:policycap}
-\input{tables/t_capacity_policies.tex}
-\end{table}
+\includegraphics[width=\textwidth]{figures/f_ranges_capacity.pdf}
+\caption{SLO capacity relative to \textsf{8H+SSD4} with the same write
+timing. Each line runs from the lowest to the highest of the four Bailian
+traces. Open dots mark the traces, and the filled dot marks their geometric
+mean, the first number in each row. The shaded band marks changes of 5\% or
+less, which our load grid cannot resolve.}
+\label{fig:ranges}
+\end{figure*}
 
 Write-back alone writes about as much as drop-in, because nearly every prompt
 block eventually leaves the GPU (Figure~\ref{fig:policies}). The two
@@ -317,6 +319,30 @@ measured kernels and \MEASGAINANALYTICAL{} times with the analytical model.
 With asynchronous writes, the three systems sustain the same load within 1\%
 under both models, as a geometric mean over the four traces.
 
+Figure~\ref{fig:drivers} sets these checks beside the workload and the write
+path. Across the four traces, the capacity gain of \textsf{8H+4F} over
+\textsf{8H+SSD4} runs from \RANGETRACES{}. The write timing, the SSD write
+budget and the latency model each move it by \RANGEFACTORS{} percentage
+points. HBF's own parameters move it by at most \RANGEPARAMS{} points, below
+what our load grid resolves. We vary them as five whole sets and one at a
+time. The sets put every parameter at the low or the high end of its
+published range, at the values that favor or hurt HBF, or at the default.
+Varied alone, each parameter goes to both ends of its range with the rest at
+the default.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/f_ranges_drivers.pdf}
+\caption{Capacity gain of \textsf{8H+4F} over \textsf{8H+SSD4} as one factor
+changes and the rest stay at the base case, drop-in writes with the analytical
+latency model. The write timing, write budget and latency model rows compare
+geometric means over the four traces. The latency model row uses the cells of
+the measured-kernel check. The parameter rows ran on traceA and coder, and
+their filled dot marks the default stack. The shaded band marks changes of
+5\% or less.}
+\label{fig:drivers}
+\end{figure}
+
 \subsection{MoE Weights in HBF}
 \label{sec:moe}
 
@@ -379,14 +405,28 @@ the SSD and HBM prices and price the GPU at ownership, at retail (\$3.70 per
 GPU-hour~\cite{semianalysistco}) and at AWS's on-demand rental rate
 (\$14.24~\cite{awspricing}). Over
 this grid the drop-in break-even ranges from \SENSDROPIN{} per GB and the
-asynchronous one from \SENSASYNC{}.
+asynchronous one from \SENSASYNC{} (Figure~\ref{fig:breakeven}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/f_ranges_cost.pdf}
+\caption{Break-even HBF price, the highest at which a system costs no more per
+token than \textsf{8H+SSD4}. Open dots mark 27 price sets, which combine three
+GPU prices with half, base and double SSD and HBM3e prices. The filled dot
+marks the base prices. A set without a break-even costs more per token than
+the baseline even with free flash. The shaded band is our sweep of HBF prices,
+and the line marks our \$1.55/GB estimate.}
+\label{fig:breakeven}
+\end{figure}
 
 These savings need a package with room for HBF beside full HBM. Today's B200
 package has none, so \textsf{8H+4F} needs a larger package
 (Section~\ref{sec:method}). In today's package HBF must
 replace HBM. Under drop-in writes, \textsf{4H+4F} breaks even only at HBF
 prices up to \SPLITFOURBREAKEVEN{} per GB and costs 1\% more per token than
-the baseline at \$1.55/GB. With asynchronous writes it never breaks even. GPU
+the baseline at \$1.55/GB. With asynchronous writes it never breaks even.
+Over the price grid, it has no break-even price in \COSTFOURNONE{} price sets
+under drop-in writes and in all of them with asynchronous writes. GPU
 time dominates cost, so at \$1.55/GB the capacity that halving the HBM loses
 outweighs the cost it saves. Smaller trades
 do pay off. Priced the same way, \textsf{7H+1F}, \textsf{6H+2F} and
