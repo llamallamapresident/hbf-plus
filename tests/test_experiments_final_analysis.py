@@ -50,6 +50,7 @@ class RatioTest(unittest.TestCase):
         self.assertEqual(
             self.coverage.percent_range([0.997, 1.024]), r"$-$0.3 to +2.4\%"
         )
+        self.assertEqual(self.coverage.percent_range([1.005, 1.228]), r"0.5 to 22.8\%")
         self.assertEqual(self.coverage.gc_mode("4H+4F-cap32G-gccopy"), "copy")
         self.assertEqual(self.coverage.gc_mode("4H+4F-cap32G"), "drop")
 

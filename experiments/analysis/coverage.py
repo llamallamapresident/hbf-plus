@@ -74,9 +74,13 @@ def ratio_row(label, arms, arm, controls, control, traces=TRACES):
 
 
 def percent_range(values) -> str:
-    """Signed changes from ratios to one decimal, as "$-$0.3 to +2.4\\%"."""
+    """Changes from ratios to one decimal, as "0.5 to 22.8\\%".
+
+    A range that crosses zero carries signs, as "$-$0.3 to +2.4\\%".
+    """
     lo, hi = min(values) - 1, max(values) - 1
-    text = lambda v: f"{100 * v:+.1f}".replace("-", "$-$")  # noqa: E731
+    form = "+.1f" if lo < 0 <= hi else ".1f"
+    text = lambda v: f"{100 * v:{form}}".replace("-", "$-$")  # noqa: E731
     return f"{text(lo)} to {text(hi)}{PCT}"
 
 
