@@ -96,7 +96,7 @@ load, the rate the trace recorded. Results reported at a single load use one of
 two settings. The low load is 1, 1, 0.2 and 0.3 times native for the four
 traces, and every system meets the SLO there except \textsf{2H+6F} on
 thinking. The middle load is 1.5, 1.5, 0.5 and 1 times native. It sits near
-saturation on traceA, traceB and coder, while on thinking it is more than twice
+saturation on traceA, traceB and coder, while on thinking it is almost twice
 the load any system sustains.
 
 To test whether our results hold beyond one provider's traffic, we also replay
@@ -123,10 +123,10 @@ earlier request already sent.}
 
 \paragraph{Simulation.} Our runs use TokenSim's analytical latency model,
 because it is the only one of TokenSim's latency models that responds to
-HBM bandwidth. Its tensor-parallel all-reduces follow TokenSim's formula for
-the HGX B200 node, which Section~\ref{sec:repro} compares with measured
-kernels. One check in Section~\ref{sec:sensitivity} uses measured kernel
-latencies instead. Each step batches at most 256 sequences and 8{,}192 tokens.
+HBM bandwidth. Its tensor-parallel all-reduces take the time of vLLM's
+custom all-reduce measured on a stock B200, in place of TokenSim's formula for
+the HGX B200 node (Section~\ref{sec:repro}). One check in
+Section~\ref{sec:sensitivity} uses measured latencies for every kernel. Each step batches at most 256 sequences and 8{,}192 tokens.
 KV is paged in 16-token blocks because the Bailian traces publish their prefix
 hashes at that size. Merging hashes into larger blocks is exact, but splitting
 them cannot reveal sharing the trace did not record. We therefore test 128-

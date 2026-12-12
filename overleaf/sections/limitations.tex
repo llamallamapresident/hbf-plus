@@ -4,17 +4,21 @@
 Every number in this report comes from a simulation of hardware that does not
 exist yet. No HBF part is on sale, and published per-stack read rates range
 from about 25\,GB/s, the rate implied by the \hbfsucks tier, to 2\,TB/s. Every
-simulation except the measured-kernel check uses TokenSim's analytical operator
-model, which applies a roofline to each operator, so absolute latencies carry
-that model's error. The measured kernels halve the baseline's capacity but keep
-the order of the systems, so comparisons between systems are more reliable
-than absolute numbers. The size of the HBF-2 penalty is the exception, because
-it depends on the fixed per-step costs that the model charges
-(Section~\ref{sec:repro}). The measured kernels cannot test it end to end,
-because they come from a GPU with full HBM. Within one decode step, measured
-B200 kernels raise the cost of halving HBM from 1.15 to between 1.28 and 1.38
-times. Whether this moves the capacity results for packages that give up HBM
-up or down is untested until those cells are rerun with the measured price. Our
+simulation except the measured-kernel check prices GEMMs and attention with
+TokenSim's analytical operator model, which applies a roofline to each
+operator, so absolute latencies carry that model's error. Every simulation
+prices the tensor-parallel all-reduce from vLLM's custom all-reduce as measured
+on a stock B200. The MoE model's expert-parallel dispatch and combine keep
+TokenSim's formula. The measured kernels cut the baseline's capacity by 50 to
+60\% but keep the order of the systems, so comparisons between systems are more
+reliable than absolute numbers. The size of the HBF-2 penalty is the
+exception, because it depends on the fixed per-step costs that the model
+charges (Section~\ref{sec:repro}). The measured GEMM and attention kernels
+cannot test it end to end, because they come from a GPU with full HBM. Within
+one decode step, the measured all-reduce raises the cost of halving HBM from
+1.15 to between 1.28 and 1.38 times. CUDA graphs, fused kernels and the
+fastest measured kernels would give 1.31 to 1.38 times, close to what our runs
+charge. Our
 reproduction runs the setup \hbfsucks describes on a
 later version of its simulator rather than repeating its exact runs.
 TokenSim also simulates one rank per tensor-parallel group, which assumes that

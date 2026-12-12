@@ -32,7 +32,7 @@ however, HBF-2's mean latency on traceA is only \PAPERTRACEA{} times SSD12's.
 The paper reports 2.4 times for Qwen3-32B averaged over its load sweep, and its
 Figure~5 shows HBF-2 at about twice SSD12's latency even at the lowest loads. In
 our runs the ratio approaches the paper's only past saturation, where it
-reaches 3.5 times on coder. On traceB, HBF-2 even sustains 3\% more load than
+reaches 4.2 times on coder. On traceB, HBF-2 even sustains 5\% more load than
 SSD12.
 
 Running the paper's own snapshot explains the gap. On a 20-minute window of
@@ -62,9 +62,10 @@ stock B200 by AIConfigurator, takes 8.1\,$\mu$s. With the measured all-reduce,
 halving HBM bandwidth lengthens the batch-1 step 1.28 times instead of 1.15.
 Adding CUDA graphs, TensorRT-LLM's fused kernels and the fastest measured B200
 kernels gives 1.31 to 1.38 times at batches of 1 to 64. Every simulation
-except the measured-kernel check keeps TokenSim's formula. The measured price
-shortens every system's steps, so whether it raises the capacity cost of
-halving HBM is untested until those cells are rerun.
+in this paper except the snapshot comparison above uses the measured
+all-reduce. The measured price shortens every system's steps. It raises
+HBF-2's latency ratio on traceA from 1.16 to \PAPERTRACEA{} times and changes
+the capacity cost of halving HBM from 15\% to \PKGLOSS{}.
 
 \begin{table}[t]
 \centering
@@ -76,14 +77,15 @@ latency ratio within the SLO, then the ratio of SLO capacities.}
 \resizebox{\columnwidth}{!}{\input{tables/t_paper_fix_wide.tex}}
 \end{table}
 
-Correcting the three mismatches of Section~\ref{sec:fixes} changes the ratio
-little (Table~\ref{tab:paperfix}). Giving each rank only its share of the tier
-leaves SSD12's rank 3.4\,GB/s of write bandwidth, so this correction slows
-SSD12 much more than HBF-2. Batching each request's I/O then speeds up SSD12
-more than HBF-2, as \hbfsucks also found for batched writes in its Finding 4,
-and the two corrections nearly cancel. The rest of the device model, including
-the real access path, changes no ratio by more than 0.03, because flash loads
-take up little of each request's time.
+Correcting the three mismatches of Section~\ref{sec:fixes} changes the latency
+ratio by at most 0.04 (Table~\ref{tab:paperfix}). Giving each rank only its
+share of the tier leaves SSD12's rank 3.4\,GB/s of write bandwidth, so this
+correction slows SSD12 much more than HBF-2. Batching each request's I/O then
+speeds up SSD12 more than HBF-2, as \hbfsucks also found for batched writes in
+its Finding 4, and the two corrections nearly cancel in latency. Together they
+raise HBF-2's capacity ratio by about 0.1 on traceA, traceB and coder. The rest
+of the device model, including the real access path, changes no ratio by more
+than 0.04, because flash loads take up little of each request's time.
 
 \begin{table}[t]
 \centering
@@ -104,9 +106,9 @@ saturation these delays compound in the queue. The paper's own snapshot behaves
 the same way on traceA, where the faster medium cuts latency by 2.6\% at 1
 request per second, 22\% at 9 and 67\% at 16. We could therefore not reproduce
 the paper's change of under 1\% for Qwen3-32B on traceA. With all corrections
-the change is at most \MEDIAFIXED{} on any trace. Flash reads therefore stay
-off the critical path, so C1 fails as the paper found, and a faster medium
-cannot remove the remaining penalty.
+the change is \MEDIAFIXED{} on traceA and at most 0.9\% on any trace. Flash
+reads therefore stay off the critical path, so C1 fails as the paper found, and
+a faster medium cannot remove the remaining penalty.
 
 \subsection{The Package, Not the Flash}
 \label{sec:package}
@@ -118,13 +120,16 @@ effects (Figure~\ref{fig:capacity}). Halving the HBM while keeping the SSDs
 the four traces. Replacing the SSDs with HBF while keeping full HBM
 (\textsf{8H+4F}) gains \MEDIAGAIN{}, more than the \SSDSIXTEENGAIN{} gained by
 quadrupling the SSDs. This gain comes from drop-in's blocking writes, which HBF
-absorbs faster than SSDs (Section~\ref{sec:writes}). \textsf{4H+4F}, which
-makes both changes, lands between the two controls at 0.92 times the
-baseline's load. \textsf{8H+4F} sustains 1.13 times, so halving the HBM costs
-\PKGLOSS{} of capacity with SSDs and 19\% with HBF.
-\textsf{2H+6F}, with only
-48\,GiB of HBM, sustains the least load on every trace. Five 20-minute windows
-of traceA at native load confirm this ordering. There \textsf{4H+4F} is
+absorbs faster than SSDs (Section~\ref{sec:writes}). A write budget that holds
+the SSDs to their five-year rating also removes most of those stalls. Under that
+budget \textsf{8H+SSD4} sustains \BUDGETSSD{} more load, depending on the
+trace, and \textsf{8H+4F} leads it by only \BUDGETMEDIAGAIN{}. \textsf{4H+4F},
+which makes both changes, lands between the two controls at 0.97 times the baseline's load.
+\textsf{8H+4F} sustains 1.13 times, so halving the HBM costs \PKGLOSS{} of
+capacity with SSDs and 14\% with HBF. \textsf{2H+6F}, with only 48\,GiB of
+HBM, sustains the least load on every trace, level with \textsf{4H+SSD4} on
+traceB. Five 20-minute windows of traceA at native load confirm this
+ordering. There \textsf{4H+4F} is
 \WINFOURFOUR{} slower than \textsf{8H+SSD4}, and \textsf{8H+4F} is
 \WINEIGHTFOUR{} faster. HBF-2 therefore loses because it gives up HBM, not
 because flash is slow.
@@ -147,17 +152,18 @@ and \SPLITTWOCAP{} times. With asynchronous writes, the same six splits
 sustain \SPLITSEVENASYNC{}, \SPLITSIXASYNC{}, \SPLITFIVEASYNC{},
 \SPLITFOURASYNC{}, \SPLITTHREEASYNC{} and \SPLITTWOASYNC{} times the load of
 \textsf{8H+SSD4} with asynchronous writes. When writes block, HBF absorbs them
-faster than the SSDs, and this outweighs the loss of up to three HBM stacks.
-Without that advantage, capacity falls with each HBM stack the package gives
-up.
+faster than the SSDs, and this outweighs the loss of one or two HBM stacks
+and about offsets a third. Without that advantage, capacity falls with each
+HBM stack the package gives up.
 
 \begin{figure}[t]
 \centering
 \IfFileExists{figures/f_splits.pdf}{\includegraphics[width=\columnwidth]{figures/f_splits.pdf}}{\fbox{\parbox[c][1.9in][c]{0.95\columnwidth}{\centering Package split sweep pending}}}
 \caption{SLO capacity relative to \textsf{8H+SSD4} with the same write timing,
 as HBF takes more of the package's 8 memory sites per GPU. Each point is a
-geometric mean over the four Bailian traces, and the horizontal line marks the
-baseline.}
+geometric mean over the four Bailian traces, or over three for \textsf{7H+1F}
+and \textsf{6H+2F}, whose coder capacity lies above the load grid. The
+horizontal line marks the baseline.}
 \label{fig:splits}
 \end{figure}
 
@@ -172,8 +178,8 @@ then no longer matters whether the flash tier is SSD or HBF
 (Table~\ref{tab:policycap}). With asynchronous writes, \textsf{8H+SSD4} itself
 sustains \ASYNCBASEGAIN{} more load than under drop-in, and \textsf{8H+4F}
 sustains the same load as \textsf{8H+SSD4}. HBF's lead thus falls from
-\MEDIAGAIN{} to within 1\%. Sixteen SSDs gain only \ASYNCSSDSIXTEEN{}. The half-HBM systems still
-lose, \textsf{4H+SSD4} by \ASYNCPKGLOSS{} and \textsf{4H+4F} by
+\MEDIAGAIN{} to within 1\%. Sixteen SSDs gain under 1\%. The half-HBM
+systems still lose, \textsf{4H+SSD4} by \ASYNCPKGLOSS{} and \textsf{4H+4F} by
 \ASYNCHBFTWOLOSS{}, because that loss comes from the HBM. HBF's capacity gain at
 full HBM is therefore a gain over blocking SSD writes, and asynchronous writes
 remove it. On traceA at the low load, for example, mean latency is \ASYNCSSD{}
@@ -192,8 +198,8 @@ as a geometric mean over the four Bailian traces.}
 Write-back alone writes about as much as drop-in, because nearly every prompt
 block eventually leaves the GPU (Figure~\ref{fig:policies}). The two
 reuse-aware policies cut flash writes by \WRITECUT{}. They raise mean latency
-by at most 2.5\% over drop-in's, and on \textsf{8H+SSD4} they lower it by up to
-19\% because they write in the background.
+by at most 3.1\% over drop-in's, and on \textsf{8H+SSD4} they lower it by up to
+20\% because they write in the background.
 
 \begin{figure}[t]
 \centering
@@ -221,7 +227,7 @@ life in years on the worst trace, both at the middle load.}
 \end{table}
 
 Endurance, the third condition (C3), is where SSDs and HBF differ
-(Table~\ref{tab:endurance}). Within the SLO the node writes 17 to 365\,TB of KV
+(Table~\ref{tab:endurance}). Within the SLO the node writes 17 to 366\,TB of KV
 per day, while the paper derives 48 to 140\,TB from eight-H100 replays. The
 TokenSim snapshot behind the paper counts each flash write twice, once when a
 block is written through and again when its one-block DRAM tier evicts it. The
@@ -245,9 +251,9 @@ leaves live blocks scattered across units. If reclaim drops these live blocks,
 every policy ends up behaving like FIFO. S3-FIFO at 32\,GiB then serves
 0.03\,M tokens from flash on traceA, compared with 0.85\,M when reclaim copies
 the live blocks instead. Copying preserves each policy's choices, but with
-HBFSim's reserve of two free blocks per plane the flash then writes up to 9.5
+HBFSim's reserve of two free blocks per plane the flash then writes up to 9.6
 times as many bytes as the host. At 128\,GiB these copies raise S3-FIFO's mean latency on
-traceA by 71\%. FIFO evicts in write order, so it never needs to copy.
+traceA by 82\%. FIFO evicts in write order, so it never needs to copy.
 
 \begin{figure*}[t]
 \centering
@@ -259,10 +265,18 @@ admission rule, with asynchronous writes and live blocks dropped on reclaim.}
 
 Admission matters more than eviction. When every block is admitted, 92 to
 100\% of the blocks evicted from flash were never read. Second-hit admission
-cuts writes by 64 to 77\%. At 128\,GiB, FIFO with second-hit admission comes
+cuts writes by 63 to 77\%. At 128\,GiB, FIFO with second-hit admission comes
 within 15\% of the most tokens any policy serves from flash, with no write
 amplification. When reclaim drops live blocks, mean latency varies by under 1\%
 across all these choices.
+
+These runs write to flash in the background. With blocking writes, the rule
+matters once reclaim copies live blocks. The slowest rule's mean latency is
+then \RULESCOPY{} the fastest's. Admitting every block under ARC, LFU, LRU or
+S3-FIFO then leaves 60 to 72\% of traceA's requests within the SLO at
+128\,GiB. FIFO stays within 2\% of its latency with background writes.
+When reclaim drops live blocks, the rules differ by \RULESDROP{} in mean
+latency with blocking writes.
 
 \subsection{Sensitivity to the Stack, Device and Latency Models}
 \label{sec:sensitivity}
@@ -270,21 +284,21 @@ across all these choices.
 Published HBF stacks differ widely, so we vary the HBFSim stack one parameter
 at a time on \textsf{4H+4F} at the middle load. Latency barely moves. Changing
 read bandwidth from 25 to 1{,}000\,GB/s per stack changes it by under 1\%, and
-changing read latency from 4 to 100\,$\mu$s changes it by at most 2.3\%. Only a
-program rate of 3.5\,GB/s has a visible effect, 7\% on traceA, because drop-in
+changing read latency from 4 to 100\,$\mu$s changes it by at most 1.7\%. Only a
+program rate of 3.5\,GB/s has a visible effect, 4\% on traceA, because drop-in
 writes block the step. Complete stacks from five other sources stay within
-1.8\% of the default. These are HBF-Sim's slow stack, the 1\,TB/s consensus
+1.3\% of the default. These are HBF-Sim's slow stack, the 1\,TB/s consensus
 stack, Sandisk's 1.6\,TB/s stack, char-HBF's stack and the stack of \hbfsucks.
 Under write-back+reuse, which writes in the background, no change exceeds
-0.4\%.
+0.5\%.
 
 The device model matters little as well. We add its pieces one at a time on
 traceA and coder at two loads. Using the real access path lowers latency by up
-to 4\% on HBF and 2\% on SSDs. Every other piece changes latency by under 1\%.
+to 3\% on both HBF and SSDs. Every other piece changes latency by under 1\%.
 Making reads wait for programs and erases on their planes changes latency by
-at most 0.5\%.
+at most 0.4\%.
 Reclaim runs often but costs little. On coder at the low load, \textsf{4H+4F}
-reclaims 904 erase units, and dropping their live blocks leaves write
+reclaims 912 erase units, and dropping their live blocks leaves write
 amplification at 1. Copying the live blocks instead writes 1.2 times the host's
 bytes on \textsf{4H+4F} and 2.0 times on \textsf{8H+4F}.
 
@@ -294,11 +308,13 @@ measured kernel latencies in place of the analytical model. NVIDIA's
 AIConfigurator~\cite{aiconfigurator} measured these kernels with vLLM on a
 B200. The measurements come from the stock B200, whose HBM bandwidth cannot be
 varied. This check therefore covers only the systems with full HBM, and we run
-both latency models on the stock GPU. The measured kernels make every step slower and halve
-the baseline's SLO capacity, but the systems keep their order. Under drop-in
+both latency models on the stock GPU. Both models price the all-reduce from the same measured
+table, so this check isolates the GEMM and attention kernels. The measured
+kernels make every step slower and cut the baseline's SLO capacity by 50 to
+60\%, but the systems keep their order. Under drop-in
 writes, \textsf{8H+4F} sustains \MEASGAIN{} times the baseline's load with the
 measured kernels and \MEASGAINANALYTICAL{} times with the analytical model.
-With asynchronous writes, the three systems sustain the same load within 2\%
+With asynchronous writes, the three systems sustain the same load within 1\%
 under both models, as a geometric mean over the four traces.
 
 \subsection{MoE Weights in HBF}
@@ -327,20 +343,20 @@ per GPU. Moving all of them moves all 17, 60\,GB per GPU. Four HBFSim stacks
 give each GPU 1.05\,TB/s, a quarter of the 4\,TB/s of \textsf{4H+4F}'s HBM,
 and the weights also share the stacks with KV loads. On \textsf{4H+4F}, moving
 the 8 least-used experts raises the time between tokens about 1.5 times and
-gains only 1\% capacity. Moving all 17 raises it 2.1 to 2.7 times and loses
-42\% of capacity. Four 1\,TB/s consensus stacks~\cite{h3,flint,splash} give
+changes capacity by under 1\%. Moving all 17 raises it 2.2 to 2.8 times and
+loses 43\% of capacity. Four 1\,TB/s consensus stacks~\cite{h3,flint,splash} give
 each GPU 4\,TB/s, the HBM's rate, and moving all experts to them raises
 capacity \MOECONSHBM{} times. Weights read in every step also wear the stacks through read
-reclaim~\cite{readreclaim}. Stacks holding all experts last 25 to 64 years at
+reclaim~\cite{readreclaim}. Stacks holding all experts last 24 to 62 years at
 our simulated read rates, but consensus stacks reading at their full 1\,TB/s
 would wear out in under three years with 648-page blocks. Expert weights
 therefore need HBF stacks as fast as HBM.
 
 Expert placement matters less than these choices. Balancing experts with EPLB
-lowers mean latency by 5\% compared with linear placement just past saturation, and
-at half the native load the placements differ by under 4\%. Under Zipf
+lowers mean latency by 4\% compared with linear placement just past saturation, and
+at half the native load the placements differ by under 5\%. Under Zipf
 popularity with exponent 1, a common synthetic choice whose top expert takes
-18\% of picks instead of 4\%, EPLB's gain is 4\%.
+18\% of picks instead of 4\%, EPLB's gain is 3\%.
 
 \subsection{Cost}
 \label{sec:cost}
@@ -349,7 +365,7 @@ We price each system to see whether its capacity gain pays for its flash
 (Table~\ref{tab:cost}). GPU time dominates the cost even at ownership prices.
 Owning a B200 for five years costs about \GPUFIVEYEARS{}, while four HBF stacks
 cost \HBFFOURSTACKS{}. Cost per token therefore tracks SLO capacity, and HBF
-lowers it only beside full HBM. Under
+lowers it most beside full HBM. Under
 drop-in writes, \textsf{8H+4F} costs less per token than the baseline at any
 HBF price up to \BREAKEVEN{} per GB, which is above every published estimate.
 SETA, for example, puts a stack at 0.1 times the price of an HBM stack for 16
@@ -368,9 +384,11 @@ asynchronous one from \SENSASYNC{}.
 These savings need a package with room for HBF beside full HBM. Today's B200
 package has none, so \textsf{8H+4F} needs a larger package
 (Section~\ref{sec:method}). In today's package HBF must
-replace HBM. Under drop-in writes, \textsf{4H+4F} never breaks even and costs
-7\% more per token than the baseline at \$1.55/GB. GPU time dominates cost, so
-the capacity that halving the HBM loses outweighs the cost it saves. Smaller trades
+replace HBM. Under drop-in writes, \textsf{4H+4F} breaks even only at HBF
+prices up to \SPLITFOURBREAKEVEN{} per GB and costs 1\% more per token than
+the baseline at \$1.55/GB. With asynchronous writes it never breaks even. GPU
+time dominates cost, so at \$1.55/GB the capacity that halving the HBM loses
+outweighs the cost it saves. Smaller trades
 do pay off. Priced the same way, \textsf{7H+1F}, \textsf{6H+2F} and
 \textsf{5H+3F} (Figure~\ref{fig:splits}) break even under drop-in writes at
 HBF prices up to \SPLITSEVENBREAKEVEN{}, \SPLITSIXBREAKEVEN{} and
@@ -401,7 +419,7 @@ Our runs page KV in 16-token blocks, but serving systems often use larger
 blocks, and \hbfsucks saw 1.38 times more flash writes with coarser blocks. We
 therefore merge traceA's hashes exactly into 128- and 512-token blocks and
 rerun the main systems (Table~\ref{tab:block}). SLO capacity moves by under
-8\%, and \textsf{8H+4F} still sustains the most load. With coarser blocks,
+3\%, and \textsf{8H+4F} still sustains the most load. With coarser blocks,
 more of each prompt falls in its last, partly filled block, which the GPU cache
 cannot reuse, so the GPU hit rate falls from 0.58 to 0.55. Flash writes change by only about 3\%, because our store never writes a
 partial block that no other request shares. Our 16-token blocks therefore do
@@ -441,12 +459,13 @@ load we ran, and a (>) one that meets it at every load we ran.}
 \paragraph{Long prompts.} On Mooncake's two traces, the write path decides the
 ranking. Under drop-in, a rank must write a 12K-token prompt through its
 3.4\,GB/s share of four SSDs before the step can continue. \textsf{4H+4F}
-therefore sustains 25\% more load than \textsf{8H+SSD4} on the conversation
+therefore sustains 23\% more load than \textsf{8H+SSD4} on the conversation
 trace, despite having half the HBM. On toolagent, four SSDs never reach 90\% at
-any load, while \textsf{4H+4F} sustains 4.4 requests per second. Adding HBF
-beside full HBM gains at least 43\% over \textsf{8H+SSD4}. Sixteen SSDs match
-it on conversation and close three quarters of the gap on toolagent.
-Asynchronous writes cut \textsf{8H+SSD4}'s latency by 12 to 19\% at both loads
+any load, while \textsf{4H+4F} sustains 3.5 requests per second. Adding HBF
+beside full HBM gains at least 48\% over \textsf{8H+SSD4}. Sixteen SSDs
+sustain at least 10\% less load than HBF on conversation and less than half
+as much on toolagent.
+Asynchronous writes cut \textsf{8H+SSD4}'s latency by 14 to 20\% at both loads
 we test, although these long prompts often fill its write buffer.
 The reuse-aware policies cut flash writes by 75 to 91\%, and \textsf{4H+4F}'s
 flash then returns about one byte read per byte written.
@@ -456,10 +475,10 @@ of their prompt blocks repeat, but each two-hour window holds only 40 to 91
 sessions. Their KV fits in the GPU cache, so the GPU serves nearly all of that
 reuse itself. Flash
 returns at most 0.4 bytes per byte written, so only its write speed matters. On
-FreeInference, \textsf{4H+4F} sustains 16\% less load than \textsf{8H+SSD4} because
-it has half the HBM. \textsf{8H+4F} sustains 13\% more because drop-in writes to
+FreeInference, \textsf{4H+4F} sustains 7\% less load than \textsf{8H+SSD4} because
+it has half the HBM. \textsf{8H+4F} sustains 23\% more because drop-in writes to
 four SSDs stall the step, which sixteen SSDs also avoid. WEKA is limited by
-long prefills, so every system sustains 0.32 to 0.37 requests per second.
+long prefills, so every system sustains 0.32 to 0.38 requests per second.
 FreeInference's own study finds that keeping KV for 15 minutes captures most of
 the reuse in agent sessions~\cite{freeinference}.
 

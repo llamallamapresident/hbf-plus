@@ -54,15 +54,16 @@ than its SSD baseline on traceA, the consumer chat trace. The paper finds it
 about twice as slow.
 Running the paper's own simulator shows that its latency model omits the fixed
 per-step cost of tensor-parallel communication, so halving HBM bandwidth
-doubles decode time. In our model these fixed costs take 7.8\,ms of a 9.2\,ms
-decode step at batch 1, so halving HBM bandwidth lengthens the step only 1.15
-times. Measured B200 kernels have smaller fixed costs, and with them the step
-lengthens 1.28 to 1.38 times.
+doubles decode time. In the TokenSim version we fork, these fixed costs take
+7.8\,ms of a 9.2\,ms decode step at batch 1, so halving HBM bandwidth lengthens
+the step only 1.15 times. Our runs price the all-reduce from a measured B200
+kernel, which has a smaller fixed cost, and with it the step lengthens 1.28 to
+1.38 times.
 Correcting three modeling problems in its setup leaves our
 ratio at \COMPAREFIXED{}.
 \item The slowdown comes from the HBM that HBF-2 gives up. Halving HBM reduces
 SLO capacity, the highest load a system serves within the SLO, by \PKGLOSS{}
-with SSDs and 19\% with HBF.
+with SSDs and 14\% with HBF.
 Under drop-in writes, where each step waits for its flash writes as in
 \hbfsucks, adding HBF beside full HBM raises capacity by \MEDIAGAIN{}. This
 gain exceeds that of growing the baseline's SSD pool from four drives to
@@ -74,8 +75,8 @@ load as HBF, because the production traces rarely read KV back from flash.
 Every package split then sustains less load than the baseline.
 \item Once flash I/O is batched, neither the speed of the flash medium nor the
 details of the device model changes latency by more than a few percent.
-Measured kernel latencies halve the capacity of the full-HBM systems but keep
-their order.
+Measured kernel latencies cut the capacity of the full-HBM systems by 50 to
+60\% but keep their order.
 \item On public traces with long prompts, SSD writes stall each step and HBF
 serves more load. Agent sessions replayed in closed loop reread long, mostly
 repeated prompts whose KV outgrows the GPU cache. There SSD loads wait about
@@ -90,8 +91,10 @@ full HBM, HBF lowers cost per token at HBF prices up to \BREAKEVEN{} per GB
 under drop-in writes. With asynchronous writes it still breaks even up to
 \BREAKEVENEQUAL{} per GB, partly because the node no longer replaces worn-out
 SSDs. In today's package HBF must replace HBM instead. Under drop-in writes, a
-package with half HBM and half HBF never breaks even and costs about 7\% more
-per token at \$1.55/GB. Halving HBM loses more capacity than it saves in cost.
+package with half HBM and half HBF breaks even only at HBF prices up to
+\SPLITFOURBREAKEVEN{} per GB and costs about 1\% more per token at \$1.55/GB.
+With asynchronous writes it never breaks even. At \$1.55/GB, halving HBM loses
+more capacity than it saves in cost.
 HBF in place of a single HBM stack still pays off, at prices up to
 \SPLITSEVENBREAKEVEN{} per GB under drop-in writes and
 \SPLITSEVENASYNCBREAKEVEN{} with asynchronous writes.

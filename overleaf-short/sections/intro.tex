@@ -51,7 +51,7 @@ findings are as follows.
 latency target, HBF-2 is \PAPERTRACEA{} times slower than SSD12 in our
 simulator. The study's snapshot gives about twice because it omits fixed
 per-step costs, so halving HBM bandwidth doubles each step.
-\item The loss comes from the package. Halving HBM costs 15 to 19\% of
+\item The loss comes from the package. Halving HBM costs 14 to 16\% of
 capacity. HBF beside full HBM gains \MEDIAGAIN{} when each step waits for its
 flash writes. With background writes, four SSDs match it, because the
 production traces rarely read KV back from flash.
@@ -62,5 +62,6 @@ sessions of four SSDs, even with background writes.
 single-level-cell (SLC) HBF then outlasts the SSDs by an order of magnitude.
 \item HBF lowers cost per token only when it keeps most of the HBM. Today's
 package has no room for HBF beside full HBM, but HBF still pays off in place
-of one HBM stack. In place of half it never does.
+of one HBM stack. In place of half, it pays off only when writes block and
+HBF costs under \SPLITFOURBREAKEVEN{} per GB.
 \end{itemize}
