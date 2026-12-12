@@ -55,6 +55,11 @@ Scenario settings take effect: on 8H+4F with drop-in saves on traceA at 1.5x, th
 
 ## Predictions
 
+> Superseded 12/12/2026: two cells of this table were misread from the check output, and the tables of `experiments/analysis/weights.py` and `scenario_sets.py` show the right values.
+> P8's largest 4H+4F loss is 16% (thinking, 16.5% before rounding), not 17% (`tables/t_dense_weights.csv`).
+> P10's largest swing is 0.4% of 8H+SSD4's capacity, in 4H+4F with write-back with reuse (read latency on traceA, write bandwidth on coder), not 0.3% with a write-path parameter and blocking writes (`tables/t_tornado.csv`).
+> P10's verdict, below the resolution, is unchanged.
+
 | # | Prediction | Measured | Verdict |
 |---|---|---|---|
 | P1 | every analytical batch 1 system's SLO capacity rises 4% to 10% | 203 groups with interior capacities: geometric mean +4.3%, median +2.0%, 10th percentile +0.2%, 90th +13.2%; 196 rise by up to 19%, 7 fall, 1 by more than 0.08 | mixed |
@@ -85,6 +90,11 @@ P9 and P10 show that across the parameter range the media change latency by a fe
   With write-back with reuse the budget changes capacity by 0.2% or less.
 - **BUDGET, TLC:** 4H+4F with TLC stacks loses 11% with drop-in saves on traceA and coder and gains 4% on traceB, and loses 2% to 4% with write-back with reuse.
   8H+4F with TLC stacks moves 1.6% or less.
+> Superseded 12/12/2026: the E4D bullet below holds only for the two systems whose garbage collection drops valid blocks (`tables/t_rules_blocking.csv`).
+> Where garbage collection copies them (the `-gccopy` systems), blocking writes make the slowest rule's mean latency 1.7 to 15 times the fastest's (1.005 to 1.83 times in E4).
+> FIFO eviction, which leaves no valid blocks to copy, stays within 2% of its E4 latency, while ARC, LFU, LRU and S3-FIFO with every block admitted fall to 60% to 72% of requests within the SLO on traceA at 128 GiB.
+> So the rule matters with blocking writes when garbage collection copies.
+
 - **E4D:** with blocking writes the best eviction and admission rule changes in 6 of 8 settings, and the ten rules lie within 1.2% to 1.5% of each other's mean latency (0.1% to 0.8% in E4), so the choice of rule does not matter at these loads.
 - **E6Z:** EPLB keeps the GPUs balanced up to Zipf 2 (imbalance 1.001).
   Linear placement reaches 1.62 and round robin 2.14, and mean time between tokens differs by 3% or less among the three.

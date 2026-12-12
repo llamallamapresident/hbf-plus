@@ -1,0 +1,9 @@
+System,Saves,Trace,Base,Min,Max,Optimistic,Pessimistic,Spread
+8H+4F,drop-in,traceA,1.158,1.157,1.160,1.163,1.157,0.5%
+8H+4F,drop-in,coder,1.116,1.114,1.119,1.119,1.114,0.5%
+8H+4F,write-back with reuse,traceA,1.002,1.003,1.003,1.003,1.003,0.1%
+8H+4F,write-back with reuse,coder,1.003,1.003,1.003,1.003,1.003,0.0%
+4H+4F,drop-in,traceA,0.986,0.985,0.987,0.988,0.985,0.3%
+4H+4F,drop-in,coder,0.967,0.965,0.967,0.968,0.964,0.3%
+4H+4F,write-back with reuse,traceA,0.784,0.786,0.788,0.787,0.785,0.5%
+4H+4F,write-back with reuse,coder,0.800,0.798,0.801,0.798,0.800,0.4%

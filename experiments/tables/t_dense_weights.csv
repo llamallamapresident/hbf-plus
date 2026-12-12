@@ -1,0 +1,10 @@
+System,Feed-forward weights,traceA,traceB,coder,thinking,Geometric mean
+4H+4F,half in HBF,0.904,0.973,0.882,0.842,0.899
+4H+4F,all in HBF,0.851,0.949,0.865,0.835,0.874
+4H+4F,"all in HBF, no prefetch",0.852,0.945,0.864,0.834,0.873
+8H+4F,half in HBF,0.923,0.970,0.991,0.872,0.938
+8H+4F,all in HBF,0.861,0.895,0.896,0.851,0.875
+8H+4F,"all in HBF, no prefetch",0.861,0.889,0.890,0.846,0.871
+2H+6F,half in HBF,0.999,0.997,1.002,1.045,1.011
+2H+6F,all in HBF,0.998,0.990,1.011,1.085,1.020
+2H+6F,"all in HBF, no prefetch",0.998,0.987,1.010,1.063,1.014

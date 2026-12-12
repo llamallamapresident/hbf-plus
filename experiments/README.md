@@ -302,6 +302,13 @@ The two figures that the top-level README shows also get a PNG copy, and the tab
 | `t_trace_policies` | X1, X2 | Write policies on the public traces |
 | `t_closed_loop`, `t_closed_loop_compact`, `t_closed_loop_long` | AGX | Closed-loop capacity in concurrent trees (the compact table is the report's), and SLO attainment, latency and throughput at every concurrency |
 | `t_measured`, `t_measured_coverage` | MEAS, MEASA | Capacity ratios over 8H+SSD4 under measured and analytical latencies, and where the measured latencies came from |
+| `t_dram` | DRAM, E2, E3C | SLO capacity of each CXL and host-DRAM arm relative to 4 SSDs at the same HBM |
+| `t_budget`, `t_budget_vs_ssd` | BUDGET, E2, SCEN | SLO capacity under a five-year write budget relative to no budget, and relative to the budgeted `8H+SSD4` |
+| `t_dense_weights`, `t_moe_prefetch` | E6D, E6P, E2, E6 | Dense feed-forward weights in HBF, and weight reads without prefetch |
+| `t_expert_skew`, `t_moe_hbf_skew` | E6, E6Z, E6R | Rank imbalance and time between tokens under heavier routing skew and more EPLB copies |
+| `t_agent_writes` | AGX, AGXW | Closed-loop capacity and flash writes of the four save policies |
+| `t_rules_blocking` | E4, E4D | The best eviction and admission rule with background and with blocking writes |
+| `f_scenarios`, `t_scenarios`, `t_tornado` | SCEN, TORNADO | SLO capacity relative to `8H+SSD4` across the HBF parameter sets, and with one parameter at a time at each end of its range |
 | `t_trace_stats`, `t_trace_stats_long` | none | Workload statistics of every trace, read from the trace files |
 
 ## Public traces

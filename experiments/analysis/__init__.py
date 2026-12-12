@@ -12,8 +12,9 @@ Modules by experiment: ``paper`` (E1, E1C, E1M), ``package`` (E2, E2B,
 WINDOWS), ``policies`` (E3, E4), ``device`` (E5, ABL, BLOCK), ``moe`` (E6,
 E6B), ``traces`` (CALX, X1, X2), ``robust`` (AGX, MEAS, MEASA),
 ``splits`` (E2S, E3CS), ``token_cost`` (cost per token and its price
-sensitivity, priced by ``cost``)
-and ``report_numbers`` (numbers.tex).
+sensitivity, priced by ``cost``), the final runs' coverage experiments in
+``coverage`` (DRAM, BUDGET, AGXW, E4D), ``weights`` (E6D, E6P, E6Z, E6R)
+and ``scenario_sets`` (SCEN, TORNADO), and ``report_numbers`` (numbers.tex).
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from pathlib import Path
 # ``common`` selects the Agg backend, so it is imported before any module that
 # imports pyplot.
 from . import common
+from .coverage import coverage_numbers
 from .device import fig_sensitivity, table_ablation, table_block, table_presets
 from .moe import fig_moe
 from .package import (
@@ -35,9 +37,11 @@ from .paper import fig_paper, media_sweep, table_paper_fix
 from .policies import fig_endurance, fig_eviction, fig_policies, table_traffic
 from .report_numbers import write_numbers
 from .robust import robust_numbers, table_closed_loop, table_measured
+from .scenario_sets import scenario_numbers
 from .splits import table_splits
 from .token_cost import fig_cost, table_cost_sensitivity
 from .traces import fig_traces, table_trace_policies, trace_stats_table
+from .weights import weight_numbers
 
 
 def main(figs: Path | str | None = None, tables: Path | str | None = None) -> None:
@@ -75,5 +79,8 @@ def main(figs: Path | str | None = None, tables: Path | str | None = None) -> No
     trace_stats_table()
     robust = robust_numbers(table_closed_loop(rows), table_measured(rows))
     robust.update(table_splits(rows))
+    robust.update(coverage_numbers(rows))
+    robust.update(weight_numbers(rows))
+    robust.update(scenario_numbers(rows))
     print(write_numbers(rows, caps, costs, fixes, async_caps, robust))
     print("figures ->", common.FIGS, "tables ->", common.TABLES)

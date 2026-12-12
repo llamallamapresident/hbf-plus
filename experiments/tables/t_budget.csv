@@ -1,0 +1,11 @@
+System,Saves,traceA,traceB,coder,thinking,Geometric mean,Denied blocks
+8H+SSD4,drop-in,1.138,1.228,1.107,1.005,1.117,106660115
+8H+SSD4,write-back with reuse,0.998,n/a,1.000,n/a,0.999,7553313
+8H+4F,drop-in,1.000,1.000,1.000,1.000,1.000,0
+8H+4F,write-back with reuse,1.000,n/a,1.000,n/a,1.000,0
+8H+4F-tlc,drop-in,0.985,1.016,0.993,1.001,0.999,117464973
+8H+4F-tlc,write-back with reuse,0.996,n/a,0.997,n/a,0.996,9466378
+4H+4F,drop-in,1.000,1.000,1.000,1.000,1.000,0
+4H+4F,write-back with reuse,1.000,n/a,1.000,n/a,1.000,0
+4H+4F-tlc,drop-in,0.888,1.044,0.887,1.006,0.954,83747447
+4H+4F-tlc,write-back with reuse,0.957,n/a,0.978,n/a,0.967,4068700
