@@ -94,7 +94,9 @@ export PATH=/root/.local/bin:/snap/bin:$PATH
 mkdir -p /opt/hbf && cd /opt/hbf
 aws s3 cp {prefix}/code.tar.gz . && tar xzf code.tar.gz
 # Cells finished by an earlier launch are skipped (run.py checks result.json).
-aws s3 sync --only-show-errors {prefix}/results/ experiments/results/
+# Only result.json comes down: a failed cell's other files would otherwise be
+# synced back up by every shard over the files of the shard that reruns it.
+aws s3 sync --only-show-errors --exclude "*" --include "*/result.json" {prefix}/results/ experiments/results/
 mkdir -p dataset/bailian
 for t in traceA traceB coder thinking; do
   curl -sSL -o dataset/bailian/qwen_${{t}}_blksz_16.jsonl "{trace_url}"

@@ -89,6 +89,17 @@ class LaunchTest(unittest.TestCase):
         _, tags = launch_one(SETUP)
         self.assertEqual(tags["project"], "hbfplus")
 
+    def test_boot_copies_only_finished_results(self):
+        # Every shard syncs its whole results folder up, so a failed cell's
+        # files copied down at boot would overwrite the shard that reruns it.
+        user_data, _ = launch_one(SETUP)
+        (down,) = [
+            line
+            for line in user_data.splitlines()
+            if line.startswith("aws s3 sync") and line.endswith("experiments/results/")
+        ]
+        self.assertIn('--exclude "*" --include "*/result.json"', down)
+
 
 if __name__ == "__main__":
     unittest.main()
