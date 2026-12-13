@@ -62,8 +62,9 @@ stock B200 by AIConfigurator, takes 8.1\,$\mu$s. With the measured all-reduce,
 halving HBM bandwidth lengthens the batch-1 step 1.28 times instead of 1.15.
 Adding CUDA graphs, TensorRT-LLM's fused kernels and the fastest measured B200
 kernels gives 1.31 to 1.38 times at batches of 1 to 64. Every simulation
-except the measured-kernel check keeps TokenSim's formula, so our results
-likely understate what halving HBM costs.
+except the measured-kernel check keeps TokenSim's formula. The measured price
+shortens every system's steps, so whether it raises the capacity cost of
+halving HBM is untested until those cells are rerun.
 
 \begin{table}[t]
 \centering

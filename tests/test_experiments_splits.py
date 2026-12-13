@@ -4,6 +4,7 @@ Every split fills the B200 package's 8 memory sites, and every HBM variant
 scales one per-stack value: 24 GiB and 1.0 TB/s per HBM3e stack.
 """
 
+import importlib.util
 import sys
 import unittest
 from pathlib import Path
@@ -48,6 +49,9 @@ class PackageSplitTest(unittest.TestCase):
 
 
 class SplitMacroTest(unittest.TestCase):
+    @unittest.skipUnless(
+        importlib.util.find_spec("matplotlib"), "matplotlib not installed"
+    )
     def test_layout_and_report_formats(self):
         from analysis import splits
 

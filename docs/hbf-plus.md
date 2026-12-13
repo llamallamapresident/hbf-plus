@@ -233,6 +233,7 @@ With a preset, every explicit option is also per device.
 Bandwidth per device is the smallest of the array rate, the package link, the power budget and, with `command_credits`, the command credits, and the run's offload profile records which bound binds (`binding_bounds`).
 The power bound applies to reads and programs separately, so each direction can use the whole power budget while the other runs.
 The experiments' average HBF power is 2 to 2.5 W per stack against its 20 W budget, so a budget shared by the two directions would not bind.
+That figure counts KV traffic only: in the E6 and E6B cells, weight reads would add 3.0 to 8.7 W per stack on HBFSim stacks and 4.1 to 17.1 W on consensus stacks ([limitations.md](limitations.md#hbf-power)).
 
 The experiments' default device is HBFSim's (MBZUAI) stack from `configs/systems/2hbm-6hbf.cfg` at commit `8ab183c` (preset `hbfsim_mbzuai`).
 It has 512 GiB, 16 dies of 16 planes, 4 KiB pages, a 4 µs read wait and a 75 µs program time, so one stack reads at 262 GB/s and programs at 14 GB/s.
