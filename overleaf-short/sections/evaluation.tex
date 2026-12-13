@@ -74,9 +74,9 @@ on a stock B200 (Section~\ref{sec:repro}).
 
 \paragraph{Runs.} TokenSim is deterministic, so each configuration runs once.
 Five non-overlapping 20-minute windows of traceA give 95\% confidence
-intervals. All 2{,}336 configurations ran on the same simulator code on four AWS
-m7a.16xlarge instances, for about 550 core-hours. Two closed-loop runs past
-overload stopped early, and neither sets a capacity.
+intervals. All 5{,}188 configurations ran on the same simulator code on AWS
+spot instances, for about 1{,}370 core-hours. Seven closed-loop runs past
+overload stopped early, and none sets a capacity.
 
 \subsection{H1. The HBF-2 Penalty Depends on the Latency Model}
 \label{sec:repro}
