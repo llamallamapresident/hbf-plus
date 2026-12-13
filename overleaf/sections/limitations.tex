@@ -6,7 +6,9 @@ exist yet. No HBF part is on sale, and published per-stack read rates range
 from about 25\,GB/s, the rate implied by the \hbfsucks tier, to 2\,TB/s. Every
 simulation except the measured-kernel check prices GEMMs and attention with
 TokenSim's analytical operator model, which applies a roofline to each
-operator, so absolute latencies carry that model's error. Every simulation
+operator, so absolute latencies carry that model's error. Against a real vLLM
+server on one L40S, its median time per output token was within 4\% and its
+time to first token 43 to 50\,ms short (Section~\ref{sec:validation}). Every simulation
 prices the tensor-parallel all-reduce from vLLM's custom all-reduce as measured
 on a stock B200. The MoE model's expert-parallel dispatch and combine keep
 TokenSim's formula. The measured kernels cut the baseline's capacity by 50 to
