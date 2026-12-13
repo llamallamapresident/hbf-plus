@@ -1,5 +1,5 @@
 System,Capacity,Flash life (years),Break-even ($/GB),Cost per token
-4H+4F,0.92,51,none,+6.5%
-8H+4F,1.13,40,6.5,-12.1%
-2H+6F,0.64,84,none,+55.2%
-8H+SSD16,1.10,6,n/a,-8.0%
+4H+4F,0.97,51,1.1,+1.4%
+8H+4F,1.13,40,6.4,-11.8%
+2H+6F,0.63,84,none,+58.7%
+8H+SSD16,1.11,6,n/a,-9.1%

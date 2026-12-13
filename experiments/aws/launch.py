@@ -20,6 +20,7 @@ import argparse
 import io
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -93,7 +94,9 @@ export PATH=/root/.local/bin:/snap/bin:$PATH
 mkdir -p /opt/hbf && cd /opt/hbf
 aws s3 cp {prefix}/code.tar.gz . && tar xzf code.tar.gz
 # Cells finished by an earlier launch are skipped (run.py checks result.json).
-aws s3 sync --only-show-errors {prefix}/results/ experiments/results/
+# Only result.json comes down: a failed cell's other files would otherwise be
+# synced back up by every shard over the files of the shard that reruns it.
+aws s3 sync --only-show-errors --exclude "*" --include "*/result.json" {prefix}/results/ experiments/results/
 mkdir -p dataset/bailian
 for t in traceA traceB coder thinking; do
   curl -sSL -o dataset/bailian/qwen_${{t}}_blksz_16.jsonl "{trace_url}"
@@ -105,13 +108,18 @@ uv venv -q --python 3.12 .venv
 uv pip install -q --python .venv/bin/python -e . -e examples/storage/hbf
 uv pip install -q --python .venv/bin/python torch --index-url https://download.pytorch.org/whl/cpu
 .venv/bin/python experiments/traces/prepare_windows.py
-.venv/bin/python experiments/run.py {experiments} --shard {shard} --workers {workers} > run.log 2>&1 &
-RUN=$!
-while kill -0 $RUN 2>/dev/null; do
-  aws s3 sync --only-show-errors experiments/results {prefix}/results/
-  aws s3 cp --only-show-errors run.log {prefix}/logs/shard{tag}{index}.log
-  sleep 120
-done
+# One pass of the shard on $1 workers; run.py skips cells that have a result.
+run_pass() {{
+  .venv/bin/python experiments/run.py {experiments} --shard {shard} --workers "$1"{match} >> run.log 2>&1 &
+  RUN=$!
+  while kill -0 $RUN 2>/dev/null; do
+    aws s3 sync --only-show-errors experiments/results {prefix}/results/
+    aws s3 cp --only-show-errors run.log {prefix}/logs/shard{tag}{index}.log
+    sleep 120
+  done
+}}
+run_pass {workers}
+{retry}
 aws s3 sync --only-show-errors experiments/results {prefix}/results/
 aws s3 cp run.log {prefix}/logs/shard{tag}{index}.log
 aws s3 cp /var/log/hbfplus.log {prefix}/logs/boot{tag}{index}.log
@@ -134,6 +142,13 @@ def up(args):
             index=index,
             tag=args.tag,
             workers=args.workers,
+            match=f" --match {shlex.quote(args.match)}" if args.match else "",
+            retry=(
+                f"# A second pass reruns cells the first did not finish (memory kills).\n"
+                f"run_pass {args.retry_workers}"
+                if args.retry_workers
+                else ""
+            ),
         )
         with tempfile.NamedTemporaryFile(
             "w", suffix=".sh", delete=False, newline="\n"
@@ -177,7 +192,7 @@ def up(args):
                         "ResourceType": "instance",
                         "Tags": [
                             {"Key": "Name", "Value": f"hbfplus-shard{args.tag}{index}"},
-                            {"Key": "project", "Value": "hbfplus"},
+                            {"Key": "project", "Value": project_tag()},
                         ],
                     }
                 ]
@@ -197,7 +212,7 @@ def status(_args):
             "ec2",
             "describe-instances",
             "--filters",
-            "Name=tag:project,Values=hbfplus",
+            f"Name=tag:project,Values={project_tag()}",
             "Name=instance-state-name,Values=pending,running,shutting-down",
             "--query",
             "Reservations[].Instances[].[InstanceId,InstanceType,State.Name,LaunchTime]",
@@ -259,6 +274,11 @@ def data(_args):
         print("uploaded", name)
 
 
+def project_tag() -> str:
+    """The project tag on every instance; an account's policy may require one."""
+    return SETUP.get("project_tag", "hbfplus")
+
+
 def load_setup() -> None:
     """Read setup.json (see setup.example.json) and set the S3 prefix."""
     global PREFIX
@@ -278,9 +298,18 @@ def main():
     p.add_argument("--machines", type=int, default=3)
     p.add_argument("--instance-type", default="m7a.16xlarge")
     p.add_argument("--workers", type=int, default=60)
+    p.add_argument(
+        "--retry-workers",
+        type=int,
+        default=0,
+        help="after the first pass, rerun unfinished cells on this many workers",
+    )
     p.add_argument("--cap-min", type=int, default=360)
     p.add_argument(
         "--tag", default="", help="names this launch's logs and DONE markers"
+    )
+    p.add_argument(
+        "--match", default="", help="run only cells whose id contains this text"
     )
     p.add_argument(
         "--indices",

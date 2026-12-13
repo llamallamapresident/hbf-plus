@@ -1,11 +1,11 @@
 Policy,Trace,8H+4F measured,8H+4F analytical,8H+SSD16 measured,8H+SSD16 analytical,8H+SSD4 measured over analytical
-drop-in,traceA,1.02,1.14,1.02,1.06,0.50
-drop-in,traceB,1.12,1.25,1.10,1.20,0.52
-drop-in,coder,1.11,1.14,1.07,1.14,0.44
-drop-in,thinking,1.00,1.00,1.00,1.00,0.45
-drop-in,geometric mean,1.06,1.13,1.05,1.09,
-async,traceA,1.00,1.08,1.00,1.08,0.48
-async,traceB,0.99,1.00,1.00,1.00,0.47
+drop-in,traceA,1.02,1.16,1.02,1.15,0.49
+drop-in,traceB,1.12,1.23,1.10,1.20,0.50
+drop-in,coder,1.11,1.12,1.07,1.12,0.43
+drop-in,thinking,1.00,1.04,1.00,1.04,0.41
+drop-in,geometric mean,1.06,1.14,1.05,1.12,
+async,traceA,1.00,1.00,1.00,1.00,0.43
+async,traceB,0.99,1.00,1.00,1.00,0.46
 async,coder,1.00,1.00,1.00,1.00,0.43
-async,thinking,1.00,1.00,1.00,1.00,0.45
-async,geometric mean,1.00,1.02,1.00,1.02,
+async,thinking,1.00,1.00,1.00,1.00,0.40
+async,geometric mean,1.00,1.00,1.00,1.00,

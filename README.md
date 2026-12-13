@@ -12,25 +12,27 @@ System names count memory stacks per GPU, starting with high-bandwidth memory (H
 `4H+4F` has 4 HBM stacks and 4 HBF stacks on each GPU, and `8H+SSD4` has 8 HBM stacks per GPU and 4 solid-state drives (SSDs) per node.
 A load is sustained when 95% of requests meet the service-level objective (SLO), and SLO capacity is the largest sustained load.
 
-- Within the SLO, the paper's own HBF-2 system, which trades half of the HBM for HBF, has 1.16 times the mean latency of its SSD baseline on traceA.
+- Within the SLO, the paper's own HBF-2 system, which trades half of the HBM for HBF, has 1.22 times the mean latency of its SSD baseline on traceA.
   The paper reports about twice SSD12's latency even at its lowest loads.
   Its TokenSim snapshot gives 1.93 times on the same input because its whole-model roofline charges no fixed per-step cost.
-  Adding our fork's 7.8 ms of all-reduces and launches per step lowers the snapshot to 1.18 times, and removing it from our fork raises ours to 1.95 times.
-  These figures, like every committed analytical result, price the all-reduce with upstream's formula (the measured-kernel arms of MEAS and MEASA read the measured table).
-  Priced from the measured B200 all-reduce (`hgx_b200_8x_xdr_measured`), the fixed cost falls to about 3.2 ms per step at batch 1 and 4.5 ms at batch 64, and halving HBM lengthens one decode step 1.28 to 1.38 times instead of 1.15 to 1.27 times (`experiments/step_breakdown.py`).
-  The analytical request-level results have not been rerun with the measured price yet.
+  Adding a fixed 7.8 ms per step, close to the 7.2 ms of all-reduces and launches that `experiments/step_breakdown.py` gives for our fork, lowers the snapshot to 1.18 times, and removing that fixed part from our fork raises ours to 1.95 times.
+  This snapshot comparison prices the all-reduce with upstream's formula.
+  Every simulation in `summary.csv` prices it from the measured B200 all-reduce (`hgx_b200_8x_xdr_measured`), which cuts the fixed cost to about 3.2 ms per step at batch 1 and 4.5 ms at batch 64.
+  With that price, halving HBM lengthens one decode step 1.28 to 1.38 times instead of 1.15 to 1.27 times (`experiments/step_breakdown.py`).
 - The loss comes from the HBM that HBF displaces.
-  Halving HBM with the same SSDs costs 15% of SLO capacity.
-  Under the paper's blocking writes, HBF added beside full HBM (`8H+4F`) gains 13%, more than the 10% that 16 SSDs gain, because it absorbs the writes faster.
+  Halving HBM with the same SSDs costs 16% of SLO capacity.
+  Under the paper's blocking writes, HBF added beside full HBM (`8H+4F`) gains 13%, more than the 11% that 16 SSDs gain, because it absorbs the writes faster.
+  Holding the SSDs' writes to their five-year rating removes most of those write stalls, and `8H+4F` then leads `8H+SSD4` by 1%.
   With asynchronous writes, bounded by a 1 GiB buffer per GPU, `8H+4F` and `8H+SSD4` sustain the same load.
 - When agent sessions are replayed in closed loop, their KV outgrows the GPU cache and flash serves many reads.
-  There `8H+4F` sustains 1.11 times the sessions of `8H+SSD4` with blocking writes and 1.08 times with asynchronous writes.
+  There `8H+4F` sustains 1.11 times the sessions of `8H+SSD4` with blocking writes and with asynchronous writes.
 - Once flash input/output (I/O) is batched, media speed and the device model move latency by a few percent at most.
-  Measured vLLM kernel latencies halve the full-HBM systems' capacity but keep their order.
+  Across the five HBF parameter sets of `experiments/scenarios.csv`, SLO capacity moves by 0.5% or less.
+  Measured vLLM kernel latencies cut the full-HBM systems' capacity by 50 to 60% but keep their order.
 - Second-hit admission and write-back with reuse cut flash writes by 54 to 98%.
   Single-level-cell (SLC) HBF then outlasts the SSD pool by an order of magnitude, while triple-level-cell (TLC) HBF lasts about a year on the median trace with every block written.
-- On Mooncake's public traces, long prompts written through to SSDs block the step, and `4H+4F` sustains 25% more load than `8H+SSD4` on the conversation trace.
-- Moving MoE experts to HBF pays off only with stacks as fast as HBM. With HBFSim stacks, moving all experts costs 42% of capacity.
+- On Mooncake's public traces, long prompts written through to SSDs block the step, and `4H+4F` sustains 23% more load than `8H+SSD4` on the conversation trace.
+- Moving MoE experts to HBF pays off only with stacks as fast as HBM. With HBFSim stacks, moving all experts costs 43% of capacity.
 
 ![SLO capacity of each package relative to 8H+SSD4 on the four Bailian traces, drop-in policy](experiments/figures/f2_capacity.png)
 
@@ -64,7 +66,7 @@ python -m pip install \
   -e '.[dev,eplb,experiments]' \
   -e examples/storage/hbf \
   --extra-index-url https://download.pytorch.org/whl/cpu
-python -m pytest tests -q           # 223 tests, 3 skip without orjson or torch
+python -m pytest tests -q           # 287 tests, 24 skip without orjson, torch or matplotlib
 ```
 
 The `eplb` extra installs PyTorch for the vendored DeepSeek EPLB placement, and the extra index supplies its CPU build.

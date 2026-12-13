@@ -1,21 +1,21 @@
 accounting,trace,E2E ratio (loads in SLO),SLO capacity ratio
-as printed,traceA,1.16,0.93
-as printed,traceB,1.02,1.03
-as printed,coder,1.23,0.86
-as printed,thinking,1.33,0.79
-rank share,traceA,1.01,1.02
-rank share,traceB,0.85,1.29
-rank share,coder,1.12,1.00
-rank share,thinking,1.30,0.80
-+ batched I/O,traceA,1.13,0.90
-+ batched I/O,traceB,0.98,1.14
-+ batched I/O,coder,1.21,0.88
-+ batched I/O,thinking,1.32,0.79
-+ access path,traceA,1.13,0.92
-+ access path,traceB,0.98,1.12
-+ access path,coder,1.21,0.89
-+ access path,thinking,1.32,0.79
-+ device model,traceA,1.13,0.92
-+ device model,traceB,0.99,1.11
-+ device model,coder,1.21,0.89
-+ device model,thinking,1.32,0.79
+as printed,traceA,1.22,0.88
+as printed,traceB,1.06,1.05
+as printed,coder,1.34,0.86
+as printed,thinking,1.47,0.83
+rank share,traceA,1.04,1.03
+rank share,traceB,0.86,1.31
+rank share,coder,1.20,0.99
+rank share,thinking,1.43,0.89
++ batched I/O,traceA,1.18,0.99
++ batched I/O,traceB,1.02,1.14
++ batched I/O,coder,1.32,0.98
++ batched I/O,thinking,1.46,0.83
++ access path,traceA,1.18,0.99
++ access path,traceB,1.02,1.11
++ access path,coder,1.32,0.96
++ access path,thinking,1.46,0.84
++ device model,traceA,1.18,0.99
++ device model,traceB,1.03,1.10
++ device model,coder,1.32,0.97
++ device model,thinking,1.46,0.84

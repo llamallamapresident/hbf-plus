@@ -6,8 +6,9 @@ decode step pays a fixed cost. HBF helps beside full HBM. There it adds
 \MEDIAGAIN{} of capacity when writes block and sustains \AGXGAINASYNC{} times
 the agent sessions with background writes. With reuse-aware writes SLC HBF
 lasts decades, and it pays for itself at prices up to \BREAKEVENEQUAL{} per GB.
-HBF falls short elsewhere. Halving HBM loses 15 to 19\% of capacity with
-either flash tier, and HBF in its place never pays off when writes block. With
+HBF falls short elsewhere. Halving HBM loses 14 to 16\% of capacity with
+either flash tier, and HBF in its place pays off only below
+\SPLITFOURBREAKEVEN{} per GB when writes block. With
 background writes, four SSDs
 match HBF on the production traces. Today's B200 package has no room for HBF
 beside full HBM, so there HBF pays off only in place of a few HBM stacks. Only the least-used half of an MoE model's experts fits

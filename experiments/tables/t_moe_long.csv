@@ -1,11 +1,11 @@
 system,HBF stack,weights,SLO capacity (req/s),KV (M tok/GPU),HBF weights (GB/GPU),reclaim life (y)
-8H+SSD4,,weights in HBM,4.59,2.90,0,n/a
-4H+SSD4,,weights in HBM,3.00,0.76,0,n/a
-4H+4F,HBFSim,weights in HBM,3.02,0.76,0,n/a
-4H+4F,HBFSim,half the experts in HBF,3.04,1.35,28,112.7
-4H+4F,HBFSim,all experts in HBF,1.74,2.01,60,50.9
-2H+6F,HBFSim,all experts in HBF,1.70,0.94,60,63.9
-8H+4F,HBFSim,all experts in HBF,2.61,4.15,60,48.9
-4H+4F,consensus,weights in HBM,3.02,0.76,0,n/a
-4H+4F,consensus,all experts in HBF,3.81,2.01,60,24.8
-2H+6F,consensus,all experts in HBF,1.76,0.94,60,55.5
+8H+SSD4,,weights in HBM,4.61,2.90,0,n/a
+4H+SSD4,,weights in HBM,3.03,0.76,0,n/a
+4H+4F,HBFSim,weights in HBM,3.06,0.76,0,n/a
+4H+4F,HBFSim,half the experts in HBF,3.06,1.35,28,110.1
+4H+4F,HBFSim,all experts in HBF,1.75,2.01,60,49.6
+2H+6F,HBFSim,all experts in HBF,1.71,0.94,60,61.9
+8H+4F,HBFSim,all experts in HBF,3.00,4.15,60,47.7
+4H+4F,consensus,weights in HBM,3.06,0.76,0,n/a
+4H+4F,consensus,all experts in HBF,3.82,2.01,60,23.6
+2H+6F,consensus,all experts in HBF,1.77,0.94,60,53.5

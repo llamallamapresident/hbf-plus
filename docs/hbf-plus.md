@@ -49,7 +49,8 @@ The eviction orders are least recently used (`lru`), first in first out (`fifo`)
 | Experts read per MoE step | `--moe_expert_count` | `pairs`, `expected` | `pairs` | see [MoE expert count](#moe-expert-count) |
 
 `second_hit` writes a block on its `offload_admission_threshold`-th offer and remembers offers in a least-recently-used history of `offload_admission_history_factor` times the tier's capacity.
-The write budget refills at DWPD times the tier's capacity per day and refuses writes once the bucket is empty.
+The write budget refills at DWPD times the tier's rated capacity per day and refuses writes once the bucket is empty.
+The rated capacity is the device's `dwpd_capacity_bytes` when its preset records one (3.2 TB for each CM7-V drive, see [Devices and units](#devices-and-units)), and the modeled capacity otherwise.
 The vendored EPLB code runs on PyTorch, which the `eplb` extra installs (`pip install -e '.[eplb]'`).
 
 ## Device model
@@ -252,6 +253,72 @@ Package comparisons therefore change only the stack count.
 Systems are named per GPU, HBM first.
 `4H+4F` has 4 HBM stacks and 4 HBF stacks on each GPU, and `8H+SSD4` has 8 HBM stacks per GPU and 4 SSDs per node.
 
+## Device scenarios
+
+`experiments/scenarios.csv` holds the per-stack HBF parameters that the SCEN and TORNADO experiments vary, one row per parameter and one column per parameter set.
+`base` is the default stack (preset `hbfsim_mbzuai`), and a test checks that every base value equals the preset.
+`min` and `max` give each parameter's range in the sources, and `optimistic` and `pessimistic` are whole sets that favour or disfavour HBF.
+`max` also runs as a whole set, a stress set of range ends that no single device states together (see below).
+The `source` column says where each value comes from.
+Capacity (512 GiB), page size (4 KiB), dies and erase time (2 ms) stay at the preset in every set, so the table leaves them out.
+
+| Parameter | Unit | Base | Min | Max (stress) | Optimistic | Pessimistic |
+|---|---|---:|---:|---:|---:|---:|
+| `read_latency_us` | us | 4 | 1 | 30 | 3 | 20 |
+| `write_latency_us` | us | 75 | 50 | 250 | 50 | 250 |
+| `read_bandwidth` | GB/s | 262 | 112.5 | 1,600 | 1,600 | 112.5 |
+| `write_bandwidth` | GB/s | 14 | 8 | 56 | 56 | 8 |
+| `pe_cycles` | P/E cycles | 100,000 | 3,300 | 1,000,000 | 1,000,000 | 3,300 |
+| `read_energy_pj_per_bit` | pJ/bit | 8 | 6.8 | 30 | 6.8 | 20 |
+| `write_energy_pj_per_bit` | pJ/bit | 150 | 10 | 150 | 10 | 150 |
+| `power_budget_w` | W | 20 | 10 | 104.4 | 104.4 | 20 |
+| `link_bandwidth` | GB/s | 1,536 | 1,536 | 3,072 | 3,072 | 1,536 |
+
+`experiments/scenarios.py` turns a column into the per-stack overrides that `systems.hbf` takes.
+It converts GB/s to bytes per second and sets the sequential and random 4 KiB rates of a direction together.
+It checks each row's unit, that every value is a positive number, and that every set lies between the row's min and max.
+`systems.hbf` then gives the stack the planes its program rate and program time need (`_planes_for`).
+Reads do not book planes (see [Planes](#planes)), so the read rate needs no plane count.
+
+A stack delivers, in each direction, the smallest of its array rate, its link and the rate its power budget sustains (see [Devices and units](#devices-and-units)).
+The power bound is the budget minus the 2 W idle power, divided by the energy per bit times 8 bits.
+A whole set describes one device, so `whole_set` raises `ScenarioError` when a bound would cap one of its stated rates.
+Base, Min, Optimistic and Pessimistic deliver every rate they state.
+Pessimistic is the parameter atlas's slow corner, a device bounded by its power budget.
+Its 20 W budget less the 2 W idle power sustains 18 W / (20 pJ/bit x 8 bits) = 112.5 GB/s of reads, which is the read rate it states.
+Its other values deliver as stated: 8 GB/s of programs sit under the 15 GB/s that 18 W sustain at 150 pJ/bit, and both rates sit under the grade-2 link.
+Min's read rate is 112.5 GB/s as well, so every set lies within its row's min and max.
+Max keeps each row's largest value, the end of the range in the literature, and these ends do not describe one device.
+`STRESS_SETS` in `experiments/scenarios.py` marks it as a stress set, which `whole_set` passes as written.
+Its 104.4 W sustain 426.7 GB/s of reads at 30 pJ/bit against the 1,600 GB/s it states, so its cells run at the rate the power bound leaves, as the tornado's capped settings do.
+Its 56 GB/s of programs stay under the 85.3 GB/s its power budget sustains at 150 pJ/bit.
+Each cell's offload profile records the delivered rates and the binding bound (`binding_bounds`).
+SCEN runs all five sets, and `HELD_SETS` in `experiments/matrix_scenarios.py` is empty.
+It lists a device set whose stated rates a bound caps, until its values deliver them.
+
+The tornado sets one parameter to its min or its max and keeps the others at base.
+It skips the ends equal to base, the grade-2 link and 150 pJ/bit programs, which leaves 16 settings.
+Power budget and energy per bit change the simulation only through the power bound, so a tornado setting may lower a delivered rate.
+Four settings do, and every setting records what the stack delivers and which bound binds.
+
+| Setting | Delivered per stack | Binding bound |
+|---|---|---|
+| `read_bandwidth` at 1,600 GB/s | 281.3 GB/s of reads | power, 18 W at 8 pJ/bit |
+| `write_bandwidth` at 56 GB/s | 15.0 GB/s of programs | power, 18 W at 150 pJ/bit |
+| `read_energy_pj_per_bit` at 30 | 75.0 GB/s of reads | power, 18 W at 30 pJ/bit |
+| `power_budget_w` at 10 W | 125.0 GB/s of reads and 6.7 GB/s of programs | power, 8 W |
+
+Six settings leave every delivered rate and latency at base: both endurance settings, read and program energy at their min, the 104.4 W budget and the grade-3 link.
+Their simulations match base, and only the endurance and energy that `summarize.py` derives from them differ.
+`python experiments/scenarios.py` prints the table and what each set and setting delivers.
+
+To change a value, edit its cell and its `source` in `scenarios.csv`.
+Then run `python experiments/scenarios.py` and `tests/test_experiments_scenarios.py`, which check the units, ranges, couplings and the order Optimistic, Base, Pessimistic.
+A changed min or max moves the tornado with it.
+To add a scenario, add a column before `source` with a value for every row, and add its name to `SCEN_SETS` in `experiments/matrix_scenarios.py`.
+A set of range ends that no device delivers together also goes in `STRESS_SETS`, and its cells then record what it delivers.
+A new value outside a row's min and max needs that range widened, so the tornado still spans every set.
+
 ## Tensor parallelism and tier sizing
 
 TokenSim simulates a tensor-parallel (TP) group through its rank 0 (`LLMEngine._is_schedulable_worker`).
@@ -366,6 +433,7 @@ The repository tracks the 4H+4F system of the experiments (E2, drop-in policy) a
 ```
 
 `memory_capacity_blocks: 1` leaves a one-block host-memory tier, as in the paper's configurations, so KV moves between the GPU and flash.
+The DRAM experiment replaces it with `global_segment_size_gb`, rank 0's share of a node's host-DRAM pool ([experiments/README.md](../experiments/README.md#coverage-experiments)).
 The following command replays the 400-request window of the SMOKE experiment through these files with the experiments' scheduler settings.
 It needs the HBF plugin (`pip install -e examples/storage/hbf`) and `dataset/windows/smoke_w0.jsonl` from [experiments/README.md](../experiments/README.md#setup).
 
@@ -398,6 +466,7 @@ A cell's command also sets `--trace_timestamp_scale` to the inverse of its load 
 - `hbfplus_request_latencies` holds per-request end-to-end latency (`e2e_s`), time to first token (TTFT, `ttft_s`) and mean time between tokens (TBT, `tbt_s`).
   Service-level objective (SLO) checks use these lists after the run (`experiments/summarize.py`).
 - Each entry of `mooncake_offload_profiles` adds an `hbfplus` block with the tier's settings: eviction and admission policies, write budget, media queue and channels, `batch_io`, queue depth, `media_rw`, `gc_mode`, `gc_reserve`, `logical_capacity_blocks`, `segment_blocks`, `read_reclaim_threshold`, `offload_path`, `overlap_loads`, `media_erase`, `gc_unit`, `gc_reserve_blocks`, `erase_unit_groups` and `tier_planes`.
+  With a write budget, the block also records `write_budget_capacity_bytes`, the capacity in bytes that the budget's refill rate is stated on.
 - The device profile in each offload profile (`profile`) records `binding_bounds`: for reads and writes, the bound that sets the rate (`array`, `link`, `power` or `credits`) and each bound's rate in bytes per second.
 - `latency_backends[...]["hbf_weights"]` records the bytes held in HBF per worker, the time they added, `effective_read_bandwidth_bytes_per_s`, `derate`, `share_stacks`, the bytes reserved on the KV tier (`kv_tier_reserved_bytes`) and the time weight reads waited for its read lane (`lane_wait_seconds`).
 

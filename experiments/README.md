@@ -13,6 +13,9 @@ Figures go to `experiments/figures/` and tables to `experiments/tables/`.
 | `matrix_public.py` | The experiments on public traces (CALX, X1, X2) |
 | `matrix_moe.py` | The MoE experiments (E6, E6B) and their routing: the measured profile of `data/moe_routing/` |
 | `matrix_robust.py` | The robustness experiments: closed-loop agent replay (AGX) and measured kernel latencies (MEAS, MEASA) |
+| `matrix_coverage.py` | The coverage experiments: built mechanisms that no earlier experiment ran |
+| `matrix_scenarios.py` | The device scenario experiments (SCEN, TORNADO) |
+| `scenarios.csv`, `scenarios.py` | The HBF stack's parameter sets and their loader, which checks units, ranges and that each whole set delivers its stated rates |
 | `cells.py` | The cell record that the `matrix` modules build |
 | `run.py` | Runs cells in parallel and keeps each cell's inputs next to its result |
 | `summarize.py` | Turns finished cells into `results/summary.csv` |
@@ -84,8 +87,9 @@ Each cell writes `experiments/results/<experiment>/<cell id>/`.
 
 A cell is finished when `result.json` exists.
 A cell takes 1 to 30 minutes of one core.
-The matrix has 2,342 single-node cells, six of them SMOKE.
-The 2,336 cells in `summary.csv` took about 517 core-hours by their recorded wall times, 468 of them in the analytical cells.
+The matrix has 5,304 single-node cells, 116 of them SMOKE and SMOKEX.
+The 5,297 finished cells in `summary.csv` took about 1,368 core-hours by their recorded wall times (`sim_wall_s`), in the final runs of 12/11/2026.
+The 1,425 finished cells of the coverage experiments (SMOKEX aside) took about 374 of them, and the 1,422 cells of SCEN and TORNADO about 443.
 Machines short of memory can rerun failed cells with fewer workers.
 An AGX cell holds all 392 WEKA trees in memory and peaks near 4 GB, so AGX needs at most one worker per 4 GB of memory.
 
@@ -130,11 +134,13 @@ The same matrix runs on AWS spot instances, one shard per instance.
 ```bash
 python experiments/aws/launch.py data                       # upload converted public traces once
 python experiments/aws/launch.py up E1 E2 E3 --machines 4   # package the code and launch 4 shards
+python experiments/aws/launch.py up MEAS --machines 1 --match _vllm --tag check   # only cells whose id contains _vllm
 python experiments/aws/launch.py status
 python experiments/aws/launch.py pull
 ```
 
 `experiments/aws/setup.json` holds the account-specific ids: bucket, key pair, security group, instance profile and machine image.
+Its `project_tag` (default `hbfplus`) is the `project` tag on every instance, for accounts whose policy allows launches only with a given tag.
 Copy `setup.example.json` to create it.
 Credentials come from the AWS command-line interface's configuration (`AWS_SHARED_CREDENTIALS_FILE` and `AWS_PROFILE`).
 
@@ -154,6 +160,8 @@ Credentials come from the AWS command-line interface's configuration (`AWS_SHARE
 | E3CS | the same splits under asynchronous saves, on E3C's grid | 108 |
 | E4 | flash eviction and admission when KV gets only part of the flash, with live blocks dropped or copied on erase-unit reclaim | 80 |
 | E5 | device sensitivity (read and write bandwidth, latency) and whole stacks from other sources | 60 |
+| SCEN | whole HBF parameter sets from `scenarios.csv` against 8H+SSD4 at SLO capacity: Base, Min, Optimistic, Pessimistic (the slow corner) and Max (a stress set of range ends that records what it delivers) | 366 |
+| TORNADO | each HBF parameter at its min and its max with the others at Base, at SLO capacity | 1,056 |
 | E6 | MoE: expert placement under the measured routing profile and under Zipf with exponent 1, and expert weights held in HBF | 54 |
 | E6B | MoE weights in HBF with the 1 TB/s consensus stack | 18 |
 | WINDOWS | the package comparison on five 20-minute traceA windows, for intervals | 50 |
@@ -166,10 +174,21 @@ Credentials come from the AWS command-line interface's configuration (`AWS_SHARE
 | AGX | WEKA agent trees replayed in closed loop over the number of concurrent trees, with drop-in and asynchronous saves | 90 |
 | MEAS | the full-HBM package comparison with measured vLLM kernel tables and with the analytical model, both on the stock B200 | 195 |
 | MEASA | MEAS with asynchronous saves | 195 |
+| SMOKEX | each arm of the coverage experiments below once on SMOKE's 400 requests, except AGXW | 110 |
+| E6D | dense (Qwen3-32B) feed-forward weights held in HBF, half or all, against E2 | 186 |
+| AGXW | AGX's closed-loop agent replay with second-hit admission and write-back with reuse | 90 |
+| DRAM | CXL memory expanders and host-DRAM tiers against SSDs and HBF at 8 and 4 HBM stacks, drop-in and asynchronous saves | 600 |
+| BUDGET | SLO capacity under the DWPD write budget that holds SSD and HBF writes to a five-year life | 303 |
+| E4D | E4 with blocking (drop-in) writes | 80 |
+| E6Z | MoE placement and experts in HBF under Zipf routing with exponents 1.2, 1.5 and 2 | 42 |
+| E6R | MoE EPLB placement with 16, 32 and 64 redundant experts | 12 |
+| E6P | weights in HBF without prefetch, for E6's MoE arms at E6's loads and E6D's dense all-weights arms on E6D's grid | 117 |
 
 EXTRA files its cells under the experiments they extend: 3 under E1, 12 under E1C, 6 under E2 and 3 under E2B.
 `summary.csv` therefore holds more rows for those four experiments than their grids have.
 `matrix.py` explains how each experiment chooses its systems and loads.
+SCEN and TORNADO run 4H+4F and 8H+4F with drop-in saves and with write-back with reuse, on traceA and coder over the load grid of E2 and EXTRA.
+[docs/hbf-plus.md](../docs/hbf-plus.md#device-scenarios) describes their parameter sets and how to edit them.
 
 Every cell holds the following conventions.
 
@@ -214,6 +233,45 @@ The measured arm therefore saturates at lower loads and has its own grid (`MEASU
 MEASA repeats MEAS with asynchronous saves.
 `run.py` keeps TokenSim's `missing_shapes_<qps>.json` as `missing_shapes.json` in each measured cell.
 
+### Coverage experiments
+
+The coverage experiments run mechanisms that the experiments above build but never run, and `matrix_coverage.py` defines them.
+Each one reuses the systems, traces and loads of its closest earlier experiment, whose cells are its control, so only the new arm runs.
+
+Every earlier cell sizes the store's host-memory tier at one block (`memory_capacity_blocks: 1` in `systems.kv_transfer_config`), as HBF Sucks? does, so KV moves between the GPU and flash.
+DRAM gives the store a real host-memory tier instead, as rank 0's share of a node pool (`global_segment_size_gb`), or a CXL tier.
+DRAM measures SLO capacity, so it runs the load grids of E2 (with EXTRA's coder loads for full-HBM systems) and E3C.
+Its systems at 8 and at 4 HBM stacks per GPU are the following.
+
+- `CXL8` has 8 expanders of the `cxl_dram` preset per node (256 GiB and 52 GB/s each), reached over the node's PCIe as the SSDs are.
+  DRAM serves reads and writes on the same channels, so its reads queue behind its writes (`media_rw: shared`).
+- `DRAM1T` and `DRAM2T` hold 1 TiB and 2 TiB of host DRAM per node and no flash, behind the host link.
+  A DGX B200 has 2 TB of host memory, and `DRAM2T` matches the capacity of `CXL8`.
+- `DRAM1T+SSD4` puts 1 TiB of host DRAM above the 4-drive SSD pool, the hierarchy of Mooncake and SGLang HiCache, and `DRAM1T+4F` puts it above 4 HBF stacks per GPU.
+
+`summary.csv` reports the tokens loaded from host DRAM as `dram_hit_tokens`, and a CXL tier's hits as `flash_hit_tokens`, the column of every offload tier.
+
+BUDGET holds flash writes to a five-year life, the period `analysis/cost.py` amortizes flash over, and measures the SLO capacity that remains.
+It runs E3's systems with drop-in saves over the load grid of E2 with EXTRA and with write-back with reuse over the grid of E3C (`capacity_loads`).
+MID lies past SLO capacity in 12 of the 20 E2 cells, so a budget there would only change how far the queue has collapsed.
+E2 with EXTRA is the drop-in control.
+Write-back with reuse has an unbudgeted control over the same grid on traceA and coder only, in the base and 8H+SSD4 arms of SCEN, because E3 runs it at LOW and MID.
+The CM7-V's rating of 3 DWPD on its 3.2 TB covers five years, so the SSD budget is 3 DWPD, which the store states on the rated capacity.
+HBF has no DWPD rating, so its budget is its program/erase (P/E) cycles over five years: 54.8 DWPD of the modeled capacity for the 100,000-cycle SLC stack and 1.81 DWPD for a 3,300-cycle TLC stack (`-tlc`, the `hbf_sucks` preset's endurance).
+Over E2's grid, the committed HBF cells write at most 23.6 DWPD (8H+4F on traceB at 2x), so the SLC budget is a check that a loose budget changes nothing.
+
+E6D moves half or all of Qwen3-32B's feed-forward weights to the HBF stacks of 4H+4F, 2H+6F and 8H+4F on E2's grid, so E2's cells are its control.
+`hbf_weights` prefetches by default, so E6 and E6D read weights without a per-layer latency, and E6P turns prefetch off.
+E6P's dense arms are the prefetch-off twins of E6D's all-weights (`w100`) arms on the same grid, so they give an SLO capacity, and its MoE arms keep E6's loads.
+
+AGXW needs the closed-loop WEKA trees of AGX, and E4D repeats E4 with drop-in saves.
+The EPLB arms of E6Z, E6R and E6P need PyTorch (the `eplb` extra).
+Under Zipf routing with exponent 1 or more, `moe_imbalance` (the busiest expert over the mean) reads 16 in every cell, because a token picks an expert at most once and the top share is capped at 1/8.
+E6Z and E6R therefore compare `moe_rank_imbalance`, the busiest GPU's routed load over the mean.
+
+SMOKEX runs each arm of the other coverage experiments once on SMOKE's window and marks the EPLB cells `eplb: true`.
+SMOKE's 400 requests fit in the GPU's KV cache, so a SMOKEX cell exercises store writes but not store reads.
+
 ## Figures and tables
 
 `analyze.py` writes each figure as a PDF to `figures/` and each table as a CSV to `tables/`.
@@ -243,6 +301,14 @@ The two figures that the top-level README shows also get a PNG copy, and the tab
 | `t_trace_policies` | X1, X2 | Write policies on the public traces |
 | `t_closed_loop`, `t_closed_loop_compact`, `t_closed_loop_long` | AGX | Closed-loop capacity in concurrent trees (the compact table is the report's), and SLO attainment, latency and throughput at every concurrency |
 | `t_measured`, `t_measured_coverage` | MEAS, MEASA | Capacity ratios over 8H+SSD4 under measured and analytical latencies, and where the measured latencies came from |
+| `t_dram` | DRAM, E2, E3C | SLO capacity of each CXL and host-DRAM arm relative to 4 SSDs at the same HBM |
+| `t_budget`, `t_budget_vs_ssd` | BUDGET, E2, SCEN | SLO capacity under a five-year write budget relative to no budget, and relative to the budgeted `8H+SSD4` |
+| `t_dense_weights`, `t_moe_prefetch` | E6D, E6P, E2, E6 | Dense feed-forward weights in HBF, and weight reads without prefetch |
+| `t_expert_skew`, `t_moe_hbf_skew` | E6, E6Z, E6R | Rank imbalance and time between tokens under heavier routing skew and more EPLB copies |
+| `t_agent_writes` | AGX, AGXW | Closed-loop capacity and flash writes of the four save policies |
+| `t_rules_blocking` | E4, E4D | The best eviction and admission rule with background and with blocking writes |
+| `f_scenarios`, `t_scenarios`, `t_tornado` | SCEN, TORNADO | SLO capacity relative to `8H+SSD4` across the HBF parameter sets, and with one parameter at a time at each end of its range |
+| `f_ranges_capacity`, `f_ranges_drivers`, `f_ranges_cost`, `t_ranges` | E2, E2B, E3C, BUDGET, MEAS, SCEN, TORNADO and the cost grid | Each headline result with its floor, ceiling and center: capacity over the traces, what moves the `8H+4F` gain, and the break-even HBF price over the 27 price sets |
 | `t_trace_stats`, `t_trace_stats_long` | none | Workload statistics of every trace, read from the trace files |
 
 ## Public traces
