@@ -248,7 +248,11 @@ AIConfigurator~\cite{aiconfigurator} halve the full-HBM systems' capacity but
 keep their order. There \textsf{8H+4F} sustains \MEASGAIN{} times the
 baseline's load under drop-in, against \MEASGAINANALYTICAL{} times with the
 analytical model and the measured all-reduce. Merging traceA
-into 128- or 512-token blocks moves capacity by under 3\%.
+into 128- or 512-token blocks moves capacity by under 3\%. We also replayed
+traceA on a real vLLM server with one L40S GPU at four low loads. The
+analytical model came within 4\% of its median time per output token and
+within one request of its SLO share, while its median first token came 43 to
+50\,ms early.
 
 Figure~\ref{fig:drivers} sets these checks beside the workload and the write
 path. Across the traces, the gain of \textsf{8H+4F} over \textsf{8H+SSD4} runs

@@ -1,0 +1,6 @@
+torch 2.11.0+cu130 cuda 13.0 gpus 1 NVIDIA L40S vllm 0.24.0
+{"load": 0.025, "requests": 43, "done": 43}
+{"load": 0.05, "requests": 84, "done": 84}
+{"load": 0.075, "requests": 124, "done": 124}
+{"load": 0.1, "requests": 154, "done": 154}
+{"load": 0.025, "requests": 43, "done": 43}
