@@ -6,8 +6,8 @@ It matches only the measured machine's physical facts: the key/value (KV) cache 
 No high-bandwidth flash (HBF) hardware exists, so this check covers the serving step and the scheduler that every hbf-plus result rests on.
 It does not test any flash or SSD tier.
 
-Status: registered, not yet run.
-The registration below was written before any measured run.
+Status: 1gpu smoke done 12/12/2026, 1gpu full registered (version 2 below) and not yet run, 4gpu not run.
+The registration below was written before any measured run, and version 2 after the 1gpu smoke and before its full run.
 
 ## Two measured runs
 
@@ -102,6 +102,30 @@ Version 2 uses the size each server logs during the smoke run and the loads chos
 
 On four GPUs the two arms saturate about 4.5 times apart, so the version 1 loads cover both.
 The smoke run probes these loads with 3-minute windows, and the full-run loads follow the measured capacity.
+
+### Version 2, 1gpu (12/12/2026 21:41 EST, after the smoke, before the full run)
+
+The 1gpu smoke ran on a g6e.xlarge spot instance (i-0d5b93ce5498bb298) from commit d1cf2a5, with vLLM 0.24.0, torch 2.11.0 and CUDA 13.0.
+The server logged a KV cache of 76,384 tokens, against version 1's estimate of 68,000.
+The lowest probe, load 0.1, did not keep up: 45 of its 48 requests met the SLO (93.8%), below the 95% rule.
+Two of the three misses were the probe's longest prompts (16,744 and 14,023 tokens), whose first tokens took 2.90 and 2.51 s.
+The third (746 tokens) took 2.05 s.
+Median time between tokens was 47.5 ms, against version 1's formula prediction of 46.6 ms at that load.
+The frozen selection therefore sets the full loads to 0.1 times 0.25, 0.5, 0.75 and 1.0 (`registration.json`), and nothing in the rule changed.
+The request sets for loads already in version 1 regenerated with the same SHA-256 digests.
+
+| Run | Load | Requests | Formula TTFT p50 (s) | Formula TPOT p50 (ms) | Formula SLO share | Tables TTFT p50 (s) | Tables TPOT p50 (ms) | Tables SLO share |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1gpu | 0.025 | 43 | 0.081 | 43.7 | 95.3% | 0.089 | 45.1 | 95.3% |
+| 1gpu | 0.05 | 84 | 0.080 | 43.6 | 97.6% | 0.093 | 45.7 | 97.6% |
+| 1gpu | 0.075 | 124 | 0.079 | 44.1 | 98.4% | 0.094 | 46.5 | 98.4% |
+| 1gpu | 0.1 | 154 | 0.086 | 46.6 | 98.1% | 0.096 | 47.9 | 97.4% |
+
+Both arms use the logged 76,384 tokens.
+The formula arm predicts that every full load keeps up, the lowest by a margin of one request.
+Two or three of each set's requests have prompts over 11,600 tokens, which a single L40S prefilled in over 2 s during the smoke.
+A load whose measured share falls below 95% for that reason is still saturated under the registered rule and gets no verdict.
+The registered prediction above still applies at load 0.025.
 
 ## Files
 

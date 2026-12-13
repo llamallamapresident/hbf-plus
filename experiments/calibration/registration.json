@@ -1,0 +1,29 @@
+{
+ "registered": "2026-12-12",
+ "rule": "slo",
+ "factors": [
+  0.25,
+  0.5,
+  0.75,
+  1.0
+ ],
+ "manifest": "traceA_w0_manifest.json",
+ "boxes": {
+  "1gpu": {
+   "capacity": null,
+   "kv_tokens": 76384,
+   "loads": [
+    0.025,
+    0.05,
+    0.075,
+    0.1
+   ],
+   "subsets": {
+    "0.025": "8e01cdc28ba8bad647ebf814886ccd692cd2800795e8ef17531dc623ac0e50b1",
+    "0.05": "5517c979fc94f1028cbc9cc04c2a5e3087b802f62f4c7ca0b7afed49f4766662",
+    "0.075": "4bad2c1903d5c29c0f999d0f35f26a6eec7b4f0ecf6b806b8006eaed2b5e4355",
+    "0.1": "3f14179ae20f2e2987ab03e3f2662f4ec3462faf786c17d2dbdc84e7e5195ff2"
+   }
+  }
+ }
+}
