@@ -17,7 +17,10 @@ tensor-parallel communication in each decode step. The slowdown comes from the
 lost HBM rather than from the flash. Halving HBM cuts SLO capacity, the highest
 load served within the SLO, by 14 to 16\%. Adding HBF beside full HBM raises
 capacity by \MEDIAGAIN{} when each serving step must wait for its flash writes,
-because HBF absorbs writes faster than SSDs. When writes run in the background
+because HBF absorbs writes faster than SSDs. That gain comes from SSD write
+stalls. Holding the SSDs to their five-year write rating cuts it to
+\BUDGETMEDIAGAIN{}, and host DRAM in place of the SSDs gains \DRAMTIERGAIN{}.
+When writes run in the background
 instead, four SSDs serve as much load as HBF on the study's traces, which
 rarely read KV back from flash. Agents
 replayed in closed loop read much more from flash, and there HBF sustains

@@ -160,7 +160,9 @@ flash returns at most 0.7 bytes read per byte written, so C2 fails as the
 paper found. With reads this rare and writes off the critical path,
 \textsf{8H+SSD4} sustains \ASYNCBASEGAIN{} more load, and \textsf{8H+4F} and
 sixteen SSDs match it within 1\%. The half-HBM systems still lose 14 to 15\%
-to their missing HBM.
+to their missing HBM. Holding \textsf{8H+SSD4}'s writes to its five-year rating
+also removes most of the drop-in stalls, and \textsf{8H+4F} then leads it by
+only \BUDGETMEDIAGAIN{}.
 
 \begin{table}[t]
 \centering
