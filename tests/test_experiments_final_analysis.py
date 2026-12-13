@@ -122,3 +122,94 @@ class NamesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def dram_row(system, trace, hits):
+    return {
+        "experiment": "DRAM",
+        "system": system,
+        "trace": trace,
+        "dram_hit_tokens": str(hits),
+    }
+
+
+@unittest.skipUnless(HAS_MATPLOTLIB, "matplotlib not installed")
+class DramTierTest(unittest.TestCase):
+    def setUp(self):
+        from analysis import coverage
+
+        self.coverage = coverage
+
+    def test_join_words(self):
+        join = self.coverage.join_words
+        self.assertEqual(join(["traceA"]), "traceA")
+        self.assertEqual(join(["traceA", "coder"]), "traceA and coder")
+        self.assertEqual(
+            join(["traceA", "traceB", "coder"]), "traceA, traceB and coder"
+        )
+
+    def test_dry_traces_have_no_hit_in_any_cell(self):
+        rows = [
+            dram_row("8H+DRAM1T", "traceA", 0),
+            dram_row("8H+DRAM1T", "traceA", 0),
+            dram_row("8H+DRAM1T", "thinking", 0),
+            dram_row("8H+DRAM1T", "thinking", 12),  # one hit makes the trace wet
+            dram_row("4H+DRAM1T", "coder", 0),  # another system
+        ]
+        self.assertEqual(self.coverage.dry_traces(rows, "8H+DRAM1T"), ["traceA"])
+
+    def test_tier_numbers(self):
+        dram = {
+            (8, "CXL8", "dropin"): [1.10, 1.10],
+            (8, "DRAM1T", "dropin"): [1.20, 1.20],
+            (8, "DRAM1T", "async"): [0.99, 0.99],
+            (8, "DRAM2T", "async"): [1.002, 1.002],
+            (4, "DRAM1T", "async"): [0.5, 0.5],  # half HBM is left out
+        }
+        rows = [dram_row("8H+DRAM1T", "coder", 0)]
+        values = self.coverage.dram_tier_numbers(rows, dram)
+        self.assertEqual(values["DRAMTIERGAIN"], r"10.0 to 20.0\%")
+        self.assertEqual(values["DRAMTIERASYNC"], r"1.0\%")
+        self.assertEqual(values["DRAMDRY"], "coder")
+
+
+def skew_arm(strategy, copies, zipf, load, imbalance, tbt_s):
+    row = {
+        "load": str(load),
+        "moe_rank_imbalance": str(imbalance),
+        "tbt_mean_s": str(tbt_s),
+    }
+    return (strategy, copies, zipf, row)
+
+
+@unittest.skipUnless(HAS_MATPLOTLIB, "matplotlib not installed")
+class SkewNumbersTest(unittest.TestCase):
+    def test_copies_skew_and_half_in_hbf(self):
+        from analysis import weights
+
+        arms = [
+            skew_arm("eplb", "8", "measured", 0.5, 1.001, 0.0363),
+            skew_arm("eplb", "64", "measured", 0.5, 1.001, 0.0426),
+            skew_arm("eplb", "16", "measured", 0.5, 1.001, 0.0372),
+            skew_arm("eplb", "16", "measured", 0.875, 1.001, 0.0711),  # other load
+            skew_arm("eplb", "8", "2", 0.5, 1.000, 0.0305),  # other routing
+            skew_arm("linear", "", "measured", 0.5, 1.341, 0.0368),
+            skew_arm("linear", "", "1", 0.5, 1.667, 0.0355),
+            skew_arm("round_robin", "", "2", 0.5, 1.941, 0.0324),
+        ]
+        tbt = lambda ms: {"tbt_mean_s": str(ms / 1000)}  # noqa: E731
+        skew = {
+            ("1", "0.5", "w0"): tbt(60.0),
+            ("1", "0.5", "w50"): tbt(90.0),
+            ("2", "0.5", "w0"): tbt(50.0),
+            ("2", "0.5", "w50"): tbt(55.0),
+            ("2", "0.875", "w50"): tbt(99.0),  # no w0 twin at this load
+        }
+        values = weights.skew_numbers(arms, skew)
+        self.assertEqual(values["EPLBEIGHT"], "36.3")
+        self.assertEqual(values["EPLBMORE"], "37.2 and 42.6")
+        self.assertEqual(values["SKEWEPLB"], "1.001")
+        self.assertEqual(values["SKEWLINEAR"], "1.34 to 1.67")
+        self.assertEqual(values["SKEWROUND"], "1.94 to 1.94")
+        self.assertEqual(values["HALFHBFLOW"], "1.50")
+        self.assertEqual(values["HALFHBFHIGH"], "1.10")

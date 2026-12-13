@@ -55,7 +55,7 @@ about twice as slow.
 Running the paper's own simulator shows that its latency model omits the fixed
 per-step cost of tensor-parallel communication, so halving HBM bandwidth
 doubles decode time. In the TokenSim version we fork, these fixed costs take
-7.8\,ms of a 9.2\,ms decode step at batch 1, so halving HBM bandwidth lengthens
+7.2\,ms of an 8.4\,ms decode step at batch 1, so halving HBM bandwidth lengthens
 the step only 1.15 times. Our runs price the all-reduce from a measured B200
 kernel, which has a smaller fixed cost, and with it the step lengthens 1.28 to
 1.38 times.

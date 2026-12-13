@@ -99,11 +99,11 @@ the full 8\,TB/s of HBM bandwidth brings it within 2\% of SSD12, so the
 slowdown comes entirely from bandwidth. The snapshot's whole-model roofline
 charges a decode step only for its memory traffic, so halving the bandwidth
 doubles the step, from 1.76 to 3.51\,ms at batch 1. With that formula our fork charges
-9.2\,ms for that step. All-reduces take 5.1\,ms, kernel launches calibrated by
-AIConfigurator~\cite{aiconfigurator} 2.4\,ms and other work 0.3\,ms. Only the
-1.4\,ms of HBM reads depend on bandwidth, so at half bandwidth the step takes
-10.6\,ms, 1.15 times as long. Adding the fixed 7.8\,ms to the
-snapshot lowers its ratio to 1.18 times, and removing it from our fork raises
+8.4\,ms for that step. All-reduces take 5.0\,ms and kernel launches calibrated by
+AIConfigurator~\cite{aiconfigurator} 2.1\,ms. Only the
+1.3\,ms of HBM reads depend on bandwidth, so at half bandwidth the step takes
+9.7\,ms, 1.15 times as long. Adding a fixed 7.8\,ms per step to the
+snapshot lowers its ratio to 1.18 times, and removing our fixed part from our fork raises
 ours to 1.95 times. TokenSim's formula may overstate this fixed cost. vLLM's
 all-reduce, measured on a stock B200, takes 8.1\,$\mu$s where the formula
 charges 39\,$\mu$s. All our other runs use the measured all-reduce. With it,

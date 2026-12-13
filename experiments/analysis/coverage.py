@@ -111,11 +111,55 @@ def table_dram(rows):
                 if set(row[2:]) != {"n/a"}:
                     out.append(row)
                     found.setdefault(arm, []).extend(values)
+                    found[(hbm, arm, policy)] = values
     out.sort(key=lambda r: (-int(r[0][0]), r[1] != "drop-in"))
     write_table(
         "t_dram", ["System", "Saves", *TRACES, "Geometric mean"], out, tex=False
     )
     return found
+
+
+DRAM_TIERS = ("CXL8", "DRAM1T", "DRAM2T")  # the arms with no flash below them
+
+
+def join_words(words) -> str:
+    """ "a", "a and b", "a, b and c"."""
+    words = list(words)
+    return (
+        ", ".join(words[:-1]) + " and " + words[-1]
+        if len(words) > 1
+        else "".join(words)
+    )
+
+
+def dry_traces(rows, system):
+    """Traces on which no DRAM cell of ``system`` records a hit in host DRAM."""
+    cells = select(rows, experiment="DRAM", system=system)
+    hits = {}
+    for r in cells:
+        hits[r["trace"]] = hits.get(r["trace"], False) or num(r["dram_hit_tokens"]) > 0
+    return [t for t in TRACES if t in hits and not hits[t]]
+
+
+def dram_tier_numbers(rows, dram):
+    """Macros for the full-HBM DRAM and CXL tiers that replace the SSDs."""
+    values = {}
+    for policy, name in (("dropin", "DRAMTIERGAIN"), ("async", "DRAMTIERASYNC")):
+        means = [
+            geometric_mean(dram[(8, arm, policy)])
+            for arm in DRAM_TIERS
+            if dram.get((8, arm, policy))
+        ]
+        if not means:
+            continue
+        if policy == "dropin":
+            values[name] = percent_range(means)
+        else:
+            values[name] = f"{100 * max(abs(v - 1) for v in means):.1f}{PCT}"
+    dry = dry_traces(rows, "8H+DRAM1T")
+    if dry:
+        values["DRAMDRY"] = join_words(dry)
+    return values
 
 
 BUDGET_SYSTEMS = ("8H+SSD4", "8H+4F", "8H+4F-tlc", "4H+4F", "4H+4F-tlc")
@@ -311,6 +355,7 @@ def coverage_numbers(rows):
     values = {}
     if dram.get("DRAM1T+SSD4"):
         values["DRAMSSD"] = percent_range(dram["DRAM1T+SSD4"])
+    values.update(dram_tier_numbers(rows, dram))
     ssd = budget.get(("8H+SSD4", "dropin"))
     if ssd:
         values["BUDGETSSD"] = percent_range(ssd)

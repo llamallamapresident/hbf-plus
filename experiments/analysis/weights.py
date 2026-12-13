@@ -183,8 +183,8 @@ def weight_numbers(rows):
     """Write the weight and placement tables and return the report's macros."""
     dense = table_dense_weights(rows)
     prefetch = table_moe_prefetch(rows)
-    table_expert_skew(rows)
-    table_moe_hbf_skew(rows)
+    arms = table_expert_skew(rows)
+    skew = table_moe_hbf_skew(rows)
     values = {}
     four = dense.get(("4H+4F", "w100"))
     if four:
@@ -194,4 +194,44 @@ def weight_numbers(rows):
         )
     if prefetch:
         values["MOEPREFETCH"] = f"{100 * max(abs(v - 1) for v in prefetch):.0f}\\%"
+    changes = [
+        abs(off / on - 1)
+        for system in DENSE_SYSTEMS
+        for off, on in zip(
+            dense.get((system, "w100-noprefetch"), []), dense.get((system, "w100"), [])
+        )
+    ]
+    if changes:
+        values["DENSEPREFETCH"] = f"{100 * max(changes):.0f}\\%"
+    values.update(skew_numbers(arms, skew))
+    return values
+
+
+def skew_numbers(arms, skew, load=0.5):
+    """Macros for EPLB's copies and skew and 4H+4F's half-in-HBF slowdown."""
+    values = {}
+    copies = {
+        int(c): tbt_ms(r)
+        for s, c, z, r in arms
+        if s == "eplb" and z == "measured" and num(r["load"]) == load
+    }
+    if 8 in copies and len(copies) > 1:
+        values["EPLBEIGHT"] = f"{copies.pop(8):.1f}"
+        more = [f"{copies[c]:.1f}" for c in sorted(copies)]
+        values["EPLBMORE"] = ", ".join(more[:-1]) + " and " + more[-1]
+    imbalance = {}
+    for s, _, _, r in arms:
+        imbalance.setdefault(s, []).append(num(r["moe_rank_imbalance"]))
+    if {"eplb", "linear", "round_robin"} <= imbalance.keys():
+        values["SKEWEPLB"] = f"{max(imbalance['eplb']):.3f}"
+        for s, name in (("linear", "SKEWLINEAR"), ("round_robin", "SKEWROUND")):
+            values[name] = f"{min(imbalance[s]):.2f} to {max(imbalance[s]):.2f}"
+    slow = {
+        float(z): tbt_ms(r) / tbt_ms(skew[(z, l, "w0")])
+        for (z, l, share), r in skew.items()
+        if share == "w50" and num(l) == load and (z, l, "w0") in skew
+    }
+    if len(slow) > 1:
+        values["HALFHBFLOW"] = f"{slow[min(slow)]:.2f}"
+        values["HALFHBFHIGH"] = f"{slow[max(slow)]:.2f}"
     return values
