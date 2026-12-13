@@ -6,7 +6,7 @@ It matches only the measured machine's physical facts: the key/value (KV) cache 
 No high-bandwidth flash (HBF) hardware exists, so this check covers the serving step and the scheduler that every hbf-plus result rests on.
 It does not test any flash or SSD tier.
 
-Status: 1gpu smoke done 12/12/2026, 1gpu full registered (version 2 below) and not yet run, 4gpu not run.
+Status: 1gpu smoke and full runs done 12/12/2026, with the result in `results/2026-12-12-1gpu.md`, and 4gpu not run.
 The registration below was written before any measured run, and version 2 after the 1gpu smoke and before its full run.
 
 ## Two measured runs
@@ -140,6 +140,7 @@ The registered prediction above still applies at load 0.025.
 | `register.py` | Judges each smoke probe, chooses the full loads and checks the request sets against `registration.json` |
 | `simulate.py` | Runs the simulator arms on the same subsets |
 | `compare.py` | Applies the registered rule and writes the comparison tables |
+| `results/` | Results notes and comparison tables of finished runs |
 
 ## Budget and stops
 
