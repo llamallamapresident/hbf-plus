@@ -74,9 +74,9 @@ on a stock B200 (Section~\ref{sec:repro}).
 
 \paragraph{Runs.} TokenSim is deterministic, so each configuration runs once.
 Five non-overlapping 20-minute windows of traceA give 95\% confidence
-intervals. All 2{,}336 configurations ran on the same simulator code on four AWS
-m7a.16xlarge instances, for about 550 core-hours. Two closed-loop runs past
-overload stopped early, and neither sets a capacity.
+intervals. All 5{,}188 configurations ran on the same simulator code on AWS
+spot instances, for about 1{,}370 core-hours. Seven closed-loop runs past
+overload stopped early, and none sets a capacity.
 
 \subsection{H1. The HBF-2 Penalty Depends on the Latency Model}
 \label{sec:repro}
@@ -160,7 +160,9 @@ flash returns at most 0.7 bytes read per byte written, so C2 fails as the
 paper found. With reads this rare and writes off the critical path,
 \textsf{8H+SSD4} sustains \ASYNCBASEGAIN{} more load, and \textsf{8H+4F} and
 sixteen SSDs match it within 1\%. The half-HBM systems still lose 14 to 15\%
-to their missing HBM.
+to their missing HBM. Holding \textsf{8H+SSD4}'s writes to its five-year rating
+also removes most of the drop-in stalls, and \textsf{8H+4F} then leads it by
+only \BUDGETMEDIAGAIN{}.
 
 \begin{table}[t]
 \centering
