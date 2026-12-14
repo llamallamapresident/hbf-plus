@@ -101,7 +101,8 @@ P9 and P10 show that across the parameter range the media change latency by a fe
 > So the rule matters with blocking writes when garbage collection copies.
 
 - **E4D:** with blocking writes the best eviction and admission rule changes in 6 of 8 settings, and the ten rules lie within 1.2% to 1.5% of each other's mean latency (0.1% to 0.8% in E4), so the choice of rule does not matter at these loads.
-> Superseded 12/13/2026: in the E6Z bullet, linear placement reaches 1.668 at Zipf 1 (1.62 is its value at Zipf 1.2), and in the E6P bullet, prefetch off changes Qwen3-235B's mean time between tokens by up to 1.4% (4H+4F with half the experts in HBF at load 0.25), above the bullet's 1% or less (`tables/t_expert_skew.csv`, `results/summary.csv`).
+> Superseded 12/13/2026: in the E6Z bullet, linear placement reaches 1.668 at Zipf 1 (1.62 is its value at Zipf 1.2), and in the E6P bullet, prefetch off changes Qwen3-235B's mean time between tokens by up to 1.4% (4H+4F with half the experts in HBF at load 0.25), above the bullet's 1% or less, and EPLB's imbalance reaches 1.0013 where the bullet gives 1.001 (`tables/t_expert_skew.csv`, `results/summary.csv`).
+> The reports state both maxima rounded up, as 1.5% and 1.002.
 
 - **E6Z:** EPLB keeps the GPUs balanced up to Zipf 2 (imbalance 1.001).
   Linear placement reaches 1.62 and round robin 2.14, and mean time between tokens differs by 3% or less among the three.
