@@ -34,8 +34,8 @@ def grid(low: float, high: float) -> tuple[float, ...]:
 # is 0.25 apart, so every 95% SLO crossing is bracketed that finely in one
 # pass, and reaches past the capacity its shorter steps should give.
 LOADS = {
-    "ragged": grid(1.0, 2.75),
-    "practice": grid(1.25, 3.25),
+    "ragged": grid(1.0, 4.0),
+    "practice": grid(1.25, 4.25),
     "sota": grid(1.5, 4.0),
 }
 # E1's traceA loads at which both paper systems sustain the main runs' SLO.

@@ -1,7 +1,9 @@
 """The fixed per-step cost: decode steps and capacity under each profile.
 
 ``table_step_cost`` sets the main runs' latency model beside the ``practice``
-and ``sota`` step-cost profiles (data/step_costs, docs/step-cost.md). For
+and ``sota`` step-cost profiles (data/step_costs, docs/step-cost.md) and the
+``ragged`` control, the main runs' model with the profiles' attention launch
+accounting. For
 each it gives Qwen3-32B's batch-1 decode step and its fixed part, and how
 much halving HBM bandwidth lengthens a step at batches 1 and 64 and 1,024 and
 4,096 cached tokens (experiments/step_breakdown.py). From the FIXED cells it
@@ -29,6 +31,7 @@ BATCHES, CONTEXTS = (1, 64), (1024, 4096)
 PROFILES = (
     ("TokenSim formula", "upstream", None),
     ("Our runs", "opt-in", None),
+    ("Ours, one launch", "opt-in", "ragged"),
     ("Practice", "opt-in", "practice"),
     ("SOTA", "opt-in", "sota"),
 )
@@ -36,6 +39,7 @@ SYSTEMS = ("4H+SSD4", "4H+4F", "8H+4F", "8H+DRAM1T")
 MACRO = {
     "TokenSim formula": "TOKENSIM",
     "Our runs": "OURS",
+    "Ours, one launch": "RAGGED",
     "Practice": "PRACTICE",
     "SOTA": "SOTA",
 }

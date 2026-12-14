@@ -66,7 +66,15 @@ The operator backend (`TokenSim/latency/operator_table/backend.py`) reads one mo
 TokenSim prices attention once for each prefill shape and once for each 128-token decode context bucket, and every one of these calls pays a kernel's fixed time.
 A ragged decode batch spread over 40 buckets therefore pays 40 attention launches per layer.
 With `ragged_attention: 1`, each phase pays one launch per layer, as one variable-length FlashInfer or FlashAttention kernel does, and every bucket still pays for its bytes.
-Both profiles set it, and the main runs do not, so at high load the main runs charge more fixed time per step than either profile.
+
+The same key changes how a prefill chunk on a cached prefix pays its launch.
+`TokenSim/latency/operator_table/queries.py` prices such a chunk as the attention latency without the prefix times the ratio of the two chunks' work, and that latency includes the launch.
+A 512-token chunk on a 30,000-token prefix has a ratio of about 116, so it paid the launch about 116 times per layer.
+With `ragged_attention: 1` the chunk pays the launch once and only the rest scales (`prefix_attention_launch_us` in `step_cost.py`).
+Under `practice` that chunk's step drops from 100 to 15 ms, and the main runs' model charges it 37 ms.
+
+Both profiles set the key, and the main runs do not, so the main runs charge more fixed time per step than either profile at high load and on long cached prefixes.
+The `ragged` profile (`data/step_costs/ragged.yaml`) sets only this key on the main runs' model, so it measures what the accounting alone changes.
 
 A run without a profile reads none of these keys and gives the same results as before.
 `tests/test_step_cost.py` checks the loader, the fallbacks and every profile value by hand, and `experiments/rerun_sample.py` reproduces committed cells exactly.
@@ -138,7 +146,7 @@ At TP4 and batch 1 the megakernel runs 6% faster than vLLM (0.99 to 1.06 times a
 ## Request-level runs
 
 `experiments/matrix_fixed.py` defines the FIXED experiment.
-It reruns the package controls (`8H+SSD4`, `4H+SSD4`, `4H+4F`, `8H+4F`) and host DRAM in place of the SSDs (`8H+DRAM1T`) under both profiles, with drop-in and asynchronous saves on traceA and traceB.
+It reruns the package controls (`8H+SSD4`, `4H+SSD4`, `4H+4F`, `8H+4F`) and host DRAM in place of the SSDs (`8H+DRAM1T`) under `practice`, `sota` and the `ragged` control, with drop-in and asynchronous saves on traceA and traceB.
 It also reruns HBF Sucks?'s HBF-2 and SSD12 on traceA over E1's load grid.
 A cell's `label` in `summary.csv` names its profile.
 
@@ -149,9 +157,8 @@ python experiments/analyze.py
 ```
 
 A cell holds about 2.5 GB of memory, so a 32 GB machine runs at most 8 workers.
-The coarse grids sit 0.5 apart.
-traceA ran first, and `REFINE` adds the midpoint of the two coarse loads around each of its 95% SLO crossings.
-traceB ran later in one AWS launch (`launch.py up FIXED`), so it takes every midpoint (`DENSE_TRACES`).
+The 758 cells ran on four AWS instances instead (`launch.py up FIXED --machines 4 --workers 44`).
+Each profile's loads sit 0.25 apart and reach past the capacity its steps should give, so one pass brackets every 95% SLO crossing.
 `summarize.py --only FIXED` replaces only FIXED's rows and keeps every other row of `summary.csv` as it is, so a checkout that holds only some cell folders can add the experiment.
 `experiments/analysis/step_cost.py` writes `t_step_cost` and the `STEP*`, `FIXED*`, `HALF*` and `*AB*` macros of `numbers.tex`.
 

@@ -45,7 +45,7 @@ The reports' table of mechanisms lists these under the offload tier.
 | Change | Option | Code | Tests | Details |
 |---|---|---|---|---|
 | All-reduce priced from vLLM's measured B200 kernel | topology `hgx_b200_8x_xdr_measured` | `TokenSim/comm/collectives.py`, `data/topologies/` | `test_measured_b200.py` | [README](../README.md) |
-| Fixed step cost of production engines and of the best published techniques | `--step_cost_profile practice` or `sota` | `TokenSim/hbfplus/step_cost.py`, `data/step_costs/` | `test_step_cost.py` | [Fixed per-step cost](step-cost.md) |
+| Fixed step cost of production engines and of the best published techniques, and the attention-launch control | `--step_cost_profile practice`, `sota` or `ragged` | `TokenSim/hbfplus/step_cost.py`, `data/step_costs/` | `test_step_cost.py` | [Fixed per-step cost](step-cost.md) |
 | Decode step broken into its parts, and the kernel optimization ladder | none, a script | `experiments/step_breakdown.py`, `kernel_ladder.py` | `test_step_breakdown.py`, `test_kernel_ladder.py` | [Fixed per-step cost](step-cost.md) |
 | MoE weights held in HBF, with prefetch and a shared read lane | cluster worker group `hbf_weights` | `TokenSim/hbfplus/weights.py`, `shared_stacks.py` | `test_hbfplus.py`, `test_hbfplus_writes.py` | [Weights in HBF](hbf-plus.md#weights-in-hbf), [limitations](limitations.md) |
 | Expert placement with EPLB, and measured or Zipf routing | `--expert_placement_strategy`, `--moe_routing_distribution` | `TokenSim/hbfplus/moe.py`, `deepseek_eplb.py`, `moe/routing.py` | `test_hbfplus.py` | [What can be swapped](hbf-plus.md#what-can-be-swapped) |

@@ -188,14 +188,12 @@ Credentials come from the AWS command-line interface's configuration (`AWS_SHARE
 | E6Z | MoE placement and experts in HBF under Zipf routing with exponents 1.2, 1.5 and 2 | 42 |
 | E6R | MoE EPLB placement with 16, 32 and 64 redundant experts | 12 |
 | E6P | weights in HBF without prefetch, for E6's MoE arms at E6's loads and E6D's dense all-weights arms on E6D's grid | 117 |
-| FIXED | the package controls, host DRAM in place of the SSDs and the paper's HBF-2 against SSD12 under the `practice` and `sota` step-cost profiles, on traceA and traceB | 282 |
+| FIXED | the package controls, host DRAM in place of the SSDs and the paper's HBF-2 against SSD12 under the `practice` and `sota` step-cost profiles and the `ragged` control, on traceA and traceB | 758 |
 
 FIXED (`matrix_fixed.py`) asks how the fixed per-step cost changes the cost of halving HBM.
 Each cell's label names its step-cost profile ([docs/step-cost.md](../docs/step-cost.md)), and the cells without a profile are those of E2, E3C, DRAM and E1.
-Its grids start 0.5 apart around the capacities that faster steps should give.
-traceA's 102 coarse cells ran first on one 32 GB laptop with 8 workers, because each cell holds about 2.5 GB.
-`REFINE` then adds the midpoint around each traceA crossing.
-traceB and those 20 midpoints ran in one AWS launch, so traceB (`DENSE_TRACES`) takes every midpoint at once.
+The `ragged` control keeps the main runs' latency model and changes only how attention launches are counted, as both profiles also do.
+Each profile's loads sit 0.25 apart and reach past the capacity its steps should give, so one pass brackets every crossing.
 
 EXTRA files its cells under the experiments they extend: 3 under E1, 12 under E1C, 6 under E2 and 3 under E2B.
 `summary.csv` therefore holds more rows for those four experiments than their grids have.
