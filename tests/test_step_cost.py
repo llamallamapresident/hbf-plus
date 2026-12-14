@@ -41,8 +41,11 @@ def profile(**analytical):
 class ProfileFileTest(unittest.TestCase):
     def test_the_shipped_profiles_load_with_their_sources(self):
         profiles = load_step_costs(ROOT / "data/step_costs")
-        self.assertEqual(set(profiles), {"practice", "sota"})
+        self.assertEqual(set(profiles), {"practice", "ragged", "sota"})
         practice, sota = profiles["practice"], profiles["sota"]
+        # The control changes the attention launch accounting and nothing else.
+        self.assertEqual(dict(profiles["ragged"].analytical), {"ragged_attention": 1})
+        self.assertIsNone(profiles["ragged"].allreduce)
         self.assertEqual(practice.analytical["rmsnorm_launch_us"], 0.0)
         self.assertEqual(practice.allreduce.table, "b200_sxm/sglang")
         self.assertEqual(sota.analytical["elementwise_launch_us"], 0.0)
@@ -240,6 +243,27 @@ class ProfileStepTest(unittest.TestCase):
         finally:
             del self.hw.step_costs["t"]
         self.assertAlmostEqual(saved, 2 * 11.6 * 64, places=6)
+
+    def test_a_prefix_hit_chunk_pays_one_attention_launch(self):
+        def chunk(ragged):
+            self.hw.step_costs["t"] = profile(
+                attention_launch_us=11.6, ragged_attention=ragged
+            )
+            backend = step_breakdown.decode_backend(self.hw, "opt-in", "full", "t")
+            # 512 new tokens on a 30,000-token cached prefix, and alone.
+            return (
+                backend._attention_prefill(1, 512, 30_000),
+                backend._attention_prefill(1, 512, 512),
+            )
+
+        try:
+            (scaled, alone), (once, alone_ragged) = chunk(0), chunk(1)
+        finally:
+            del self.hw.step_costs["t"]
+        self.assertEqual(alone, alone_ragged)
+        ratio = scaled / alone  # TokenSim scales the launch with the work
+        self.assertGreater(ratio, 100)
+        self.assertAlmostEqual(once, 11.6 + (alone - 11.6) * ratio, places=6)
 
     def test_ragged_attention_is_a_flag(self):
         with self.assertRaises(ConfigurationError):

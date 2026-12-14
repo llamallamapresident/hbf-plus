@@ -26,7 +26,9 @@ A profile has two parts:
   ``ragged_attention`` (0 or 1) runs each phase's attention as one kernel,
   so the operator backend (``latency/operator_table/backend.py``) charges one
   launch per phase where TokenSim charges one per prefill shape and per
-  decode context bucket.
+  decode context bucket. It also keeps a prefix-hit chunk's launch out of the
+  work ratio that ``latency/operator_table/queries.py`` scales its attention
+  by, so a chunk pays one launch whatever the length of its cached prefix.
 * ``allreduce``: all-reduce pricing that replaces the topology's, with the
   fields of a topology's ``allreduce`` block (``table``, ``link``,
   ``algorithm``, ``launch_us``).
@@ -128,12 +130,25 @@ def ragged_attention_saving_us(
     variable-length kernels do, so every shape after the first in a phase
     drops its launch. Without the key the saving is 0.
     """
+    launch = prefix_attention_launch_us(analytical)
+    return launch * (max(0, prefill_shapes - 1) + max(0, decode_shapes - 1))
+
+
+def prefix_attention_launch_us(analytical: Mapping[str, float]) -> float:
+    """The launch a prefix-hit prefill chunk's attention pays once.
+
+    TokenSim prices a chunk that attends to a cached prefix as the analytical
+    latency at ``kv_len == q_len`` times the ratio of their work, so the
+    launch grows with the prefix: a 512-token chunk on a 30,000-token prefix
+    pays it about 116 times per layer. One ragged kernel launches once, so
+    with ``ragged_attention`` set only the rest of the latency scales. Without
+    the key it is 0, which keeps TokenSim's scaling.
+    """
     if not analytical.get("ragged_attention"):
         return 0.0
-    launch = float(
+    return float(
         analytical.get("attention_launch_us", analytical.get("kernel_launch_us", 4.0))
     )
-    return launch * (max(0, prefill_shapes - 1) + max(0, decode_shapes - 1))
 
 
 @dataclass(frozen=True)

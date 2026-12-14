@@ -30,23 +30,18 @@ class FixedMatrixTest(unittest.TestCase):
             self.assertEqual(cell["extra_args"], ["--step_cost_profile", cell["label"]])
             self.assertTrue(cell["id"].endswith(cell["label"]))
 
-    def test_refined_loads_join_the_grid(self):
-        key = ("sota", "8H+SSD4", "dropin", "traceA")
-        with patch.dict(matrix_fixed.REFINE, {key: (2.75,)}):
+    def test_every_series_runs_its_profiles_grid(self):
+        self.assertEqual(matrix_fixed.grid(1.25, 2.0), (1.25, 1.5, 1.75, 2.0))
+        for profile in matrix_fixed.PROFILES:
             loads = sorted(
                 c["load"]
                 for c in matrix_fixed.FIXED()
                 if c["system"].name == "8H+SSD4"
-                and c["label"] == "sota"
+                and c["label"] == profile
                 and c["policy_name"] == "dropin"
-                and c["trace"] == "traceA"
+                and c["trace"] == "traceB"
             )
-        self.assertEqual(loads, sorted({*matrix_fixed.LOADS["sota"], 2.75}))
-
-    def test_dense_traces_take_every_midpoint(self):
-        loads = matrix_fixed.series_loads("practice", "8H+4F", "async", "traceB")
-        self.assertEqual(loads, [1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75])
-        self.assertNotIn("traceA", matrix_fixed.DENSE_TRACES)
+            self.assertEqual(loads, list(matrix_fixed.LOADS[profile]))
 
 
 class SummarizeOnlyTest(unittest.TestCase):
