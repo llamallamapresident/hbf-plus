@@ -40,6 +40,8 @@ class SimulationConfig:
     long_prefill_token_threshold: int = 0
     prefill_schedule_interval: int = 1
     adaptive_long_prefill_threshold: bool = False
+    # hbf-plus: fixed per-step cost profile (TokenSim/hbfplus/step_cost.py)
+    step_cost_profile: str | None = None
 
     def __post_init__(self):
         if self.router_mapping is not None:
@@ -109,6 +111,13 @@ class SimulationConfig:
         ):
             raise ConfigurationError(
                 "measured operator modules require table-based latency"
+            )
+        if self.step_cost_profile is not None and not (
+            self.latency_backend_type == "analytical"
+            or self.latency_fallback == "analytical_only"
+        ):
+            raise ConfigurationError(
+                "step_cost_profile requires the analytical latency backend"
             )
         object.__setattr__(
             self, "moe_execution", MoEExecutionConfig.from_value(self.moe_execution)

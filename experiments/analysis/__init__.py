@@ -15,7 +15,9 @@ E6B), ``traces`` (CALX, X1, X2), ``robust`` (AGX, MEAS, MEASA),
 sensitivity, priced by ``cost``), the final runs' coverage experiments in
 ``coverage`` (DRAM, BUDGET, AGXW, E4D), ``weights`` (E6D, E6P, E6Z, E6R)
 and ``scenario_sets`` (SCEN, TORNADO), ``ranges`` (each headline result's
-floor, ceiling and center), and ``report_numbers`` (numbers.tex).
+floor, ceiling and center), ``dram_cost`` (host DRAM against HBF per token),
+``step_cost`` (FIXED: the step-cost profiles), and ``report_numbers``
+(numbers.tex).
 """
 
 from __future__ import annotations
@@ -41,6 +43,8 @@ from .report_numbers import write_numbers
 from .robust import robust_numbers, table_closed_loop, table_measured
 from .scenario_sets import scenario_numbers
 from .splits import table_splits
+from .dram_cost import table_dram_cost
+from .step_cost import table_step_cost
 from .token_cost import fig_cost, table_cost_sensitivity
 from .traces import fig_traces, table_trace_policies, trace_stats_table
 from .weights import weight_numbers
@@ -85,6 +89,8 @@ def main(figs: Path | str | None = None, tables: Path | str | None = None) -> No
     robust.update(coverage_numbers(rows))
     robust.update(weight_numbers(rows))
     robust.update(scenario_numbers(rows))
+    robust.update(table_dram_cost(rows, caps, async_caps))
+    robust.update(table_step_cost(rows))
     robust.update(ranges)
     print(write_numbers(rows, caps, costs, fixes, async_caps, robust))
     print("figures ->", common.FIGS, "tables ->", common.TABLES)

@@ -19,11 +19,19 @@ A load is sustained when 95% of requests meet the service-level objective (SLO),
   This snapshot comparison prices the all-reduce with upstream's formula.
   Every simulation in `summary.csv` prices it from the measured B200 all-reduce (`hgx_b200_8x_xdr_measured`), which cuts the fixed cost to about 3.2 ms per step at batch 1 and 4.5 ms at batch 64.
   With that price, halving HBM lengthens one decode step 1.28 to 1.38 times instead of 1.15 to 1.27 times (`experiments/step_breakdown.py`).
+- The fixed step cost sets the HBF-2 penalty, so two step-cost profiles bracket it ([docs/step-cost.md](docs/step-cost.md)).
+  With the kernels of today's fastest engine on a B200 (`practice`), halving HBM lengthens a batch-1 decode step 1.32 times.
+  With a megakernel and a barrier-free all-reduce from recent research (`sota`), it lengthens the step 1.51 times.
+  Measured engines take 1.3 to 1.5 times `practice`'s step on four GPUs, so `practice` likely overstates today's penalty, and no system has yet shown `sota` across GPUs.
 - The loss comes from the HBM that HBF displaces.
   Halving HBM with the same SSDs costs 16% of SLO capacity.
   Under the paper's blocking writes, HBF added beside full HBM (`8H+4F`) gains 13%, more than the 11% that 16 SSDs gain, because it absorbs the writes faster.
   Holding the SSDs' writes to their five-year rating removes most of those write stalls, and `8H+4F` then leads `8H+SSD4` by 1%.
   With asynchronous writes, bounded by a 1 GiB buffer per GPU, `8H+4F` and `8H+SSD4` sustain the same load.
+- Host DRAM in place of the SSDs (`8H+DRAM1T`) matches `8H+4F` under either write timing.
+  Taken from the 2 TB a DGX B200 already holds, it cuts cost per token by 16% under blocking writes, against 12% for `8H+4F` at $1.55/GB.
+  Bought at December 2026's $40.89/GB, it cuts cost per token by 9% and breaks even up to $102/GB.
+  HBF's advantage is size and price per GB, which matter only once reused KV outgrows host memory.
 - When agent sessions are replayed in closed loop, their KV outgrows the GPU cache and flash serves many reads.
   There `8H+4F` sustains 1.11 times the sessions of `8H+SSD4` with blocking writes and with asynchronous writes.
 - Once flash input/output (I/O) is batched, media speed and the device model move latency by a few percent at most.
@@ -47,6 +55,9 @@ A load is sustained when 95% of requests meet the service-level objective (SLO),
 |---|---|
 | [`docs/hbf-plus.md`](docs/hbf-plus.md) | Every option hbf-plus adds, its values, default and source, the device model and a runnable example |
 | [`docs/limitations.md`](docs/limitations.md) | How a step waits for weights read from HBF, with a worked example, and what each reported metric can and cannot show |
+| [`docs/step-cost.md`](docs/step-cost.md) | The fixed per-step cost: the `practice` and `sota` profiles, where each value comes from, and checks against measured engines |
+| [`docs/report-map.md`](docs/report-map.md) | Each change the reports name, with its option, code, tests and experiments |
+| [`data/step_costs/`](data/step_costs/) | The step-cost profiles and their sources |
 | [`TokenSim/hbfplus/`](TokenSim/hbfplus/) | Eviction, admission, expert placement and weights-in-HBF modules, and the list of hooks in other TokenSim files |
 | [`TokenSim/mooncake/ssd.py`](TokenSim/mooncake/ssd.py) | The flash tier: queues, reads behind programs, erase-unit reclaim, read reclaim |
 | [`TokenSim/kv_transfer/connectors/block_store/`](TokenSim/kv_transfer/connectors/block_store/) | The KV write path: write-back, asynchronous saves and overlapped loads (`core.py`), access-path latency (`paths.py`) and transfer plans (`plans.py`) |

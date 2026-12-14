@@ -14,10 +14,9 @@ store. The authors of \hbfsucks added HBF to TokenSim on a branch named
 that produced the paper's results. Our fork, \texttt{hbf-plus}, adds the
 mechanisms in Table~\ref{tab:mechanisms}. Each one is ported from public code
 or a published design, and each is an option whose default keeps TokenSim's
-behavior. The rest of this section describes the additions in four groups,
-covering the flash devices, the timing of flash I/O, the cache policies and the
-placement of model weights. The section then describes three corrections to
-TokenSim-HBF and how we validated the fork.
+behavior. The additions fall into four groups, covering the flash devices, the
+timing of flash I/O, the cache policies and the placement of model weights. We
+also correct three mismatches in TokenSim-HBF and validate the fork.
 
 \begin{table*}[t]
 \centering
@@ -47,9 +46,11 @@ Read reclaim & \textbf{off}, rewrite after $10^6$ reads & Choi et al.~\cite{read
 Command credits & \textbf{off}, per channel & OCP, HBF-EventLab \\
 Bandwidth & \textbf{array rate}, min(array, link, power, credits) & \hbfsucks, OCP~\cite{hbfsucks,ocphbf} \\
 Devices & \textbf{manual}, 9 presets & the sources of Table~\ref{tab:hbfparams}, SSD and CXL datasheets \\
+\multicolumn{3}{l}{\textit{Latency model}} \\
+Fixed step cost & \textbf{TokenSim}, practice, SOTA & vLLM, SGLang, TensorRT-LLM, megakernels, barrier-free all-reduce~\cite{vllmfusion,hazymegakernel,everyus} \\
 \multicolumn{3}{l}{\textit{MoE}} \\
 Weights in HBF & \textbf{off}, a share of FFN or experts, alone or in the KV stacks & \hthree, FLINT~\cite{h3,flint} \\
-Experts read per step & \textbf{one per token pair}, expected number touched & \\
+Experts read per step & \textbf{one per token-expert pair}, expected number touched & \\
 Expert placement & \textbf{linear}, round robin, EPLB & DeepSeek EPLB~\cite{eplb} \\
 Routing & \textbf{uniform}, hot, Zipf, measured profile & Qwen3 router traces~\cite{routingtraces} \\
 \bottomrule
@@ -61,26 +62,26 @@ Routing & \textbf{uniform}, hot, Zipf, measured profile & Qwen3 router traces~\c
 
 TokenSim describes an offload tier by its capacity, its read and write
 bandwidth and a fixed latency per I/O. We add presets that fill in these values
-from published HBF designs and from SSD and CXL memory datasheets. A tier's
-capacity and bandwidth scale with its number of devices. Reads and writes each
-run at the lowest of the flash array's rate, the package link's rate and the
-rate that the stack's power budget allows.
+from published HBF designs and from datasheets of SSDs and Compute Express Link
+(CXL) memory. A tier's capacity and bandwidth scale with its number of devices.
+Reads and writes each run at the lowest of the flash array's rate, the package
+link's rate and the rate that the stack's power budget allows.
 
-Our default stack follows HBFSim from MBZUAI~\cite{hbfsimmbzuai}, which derives
-it from a concrete die design. The stack has 16 dies of 16 planes each with
-4\,KiB pages, for 512\,GiB in total, and it connects over an Open Compute
-Project (OCP) grade-2 link of 1.536\,TB/s. It reads at 262\,GB/s and programs
-at 14\,GB/s, with 4\,$\mu$s reads, 75\,$\mu$s programs and 2\,ms erases, and
-each read adds 0.25\,$\mu$s to decode its error-correcting code. We give it the
+Our default stack follows HBFSim from MBZUAI~\cite{hbfsimmbzuai}. The stack has
+16 dies of 16 planes each with 4\,KiB pages, for 512\,GiB in total, and it
+connects over an Open Compute Project (OCP) grade-2 link of 1.536\,TB/s. It
+reads at 262\,GB/s and programs at 14\,GB/s, with 4\,$\mu$s reads,
+75\,$\mu$s programs and 2\,ms erases. Each read adds 0.25\,$\mu$s to decode
+its error-correcting code. We give it the
 20\,W power budget of the HBF cost study~\cite{hbfcost}. Five other presets
 test whether our results depend on this choice
 (Section~\ref{sec:sensitivity}). Three are the slow stack of HBF-Sim from
-ECNU~\cite{hbfsimecnu}, a 1\,TB/s stack that several designs agree on, which we
-call the consensus stack~\cite{h3,flint,splash}, and Sandisk's 1.6\,TB/s stack
-as Choi et al.\ use it~\cite{readreclaim}. The other two are the stack of the
-char-HBF study~\cite{charhbf} and the stack that \hbfsucks uses. No HBF part has
-a published endurance rating, so we
-assume 100{,}000 P/E cycles for single-level cells (SLC), as HBFSim and most
+ECNU~\cite{hbfsimecnu}, Sandisk's 1.6\,TB/s stack as Choi et al.\ use
+it~\cite{readreclaim}, and a 1\,TB/s stack that several designs agree
+on~\cite{h3,flint,splash}. We call this last one the consensus stack. The other
+two are the stack of the char-HBF study~\cite{charhbf} and the stack that
+\hbfsucks uses. No HBF part has a published endurance rating, so we assume
+100{,}000 P/E cycles for single-level cells (SLC), as HBFSim and most
 HBF papers do~\cite{hbfsimmbzuai,charhbf,flint,readreclaim}. We also report
 triple-level cells (TLC) at 3{,}000 cycles.
 
@@ -99,8 +100,8 @@ the ablation that adds them one at a time.
 sends every flash transfer over the network path of a store on another node
 (Section~\ref{sec:fixes}). HBF on the package needs only its package link,
 whose rate already bounds the device's bandwidth, so an HBF transfer pays only
-the link's latency. Node SSDs sit behind the host's PCIe link, and moving bytes
-over that link overlaps with the drives' own time.
+the link's latency. The node's SSDs sit behind the host's PCIe link, and moving
+bytes over that link overlaps with the drives' own time.
 \item \emph{Overlapped I/O, from UCSC's HBFSim~\cite{hbfsimucsc}.} A step
 issues all of its loads together instead of one after another. Each medium
 then pays one fixed latency per burst of queued commands, while the bytes of
@@ -115,10 +116,11 @@ drive can suspend a program to serve a read.
 erases whole blocks, and the OCP specification leaves reclaiming space to the
 host. HBFSim spreads each write's pages over consecutive planes. Our tier
 therefore groups the flash blocks that hold the same KV blocks into one erase
-unit, which fills and empties as a whole. Like HBFSim, it keeps two free blocks per
-plane in reserve. When it runs short, it erases the unit with the fewest live
-blocks and either drops those blocks or copies them elsewhere. Copying lets us
-measure write amplification, the bytes flash writes per byte the host writes.
+unit, which fills and empties as a whole. Like HBFSim, it keeps two free blocks
+per plane in reserve. When free blocks run short, it erases the unit with the
+fewest live blocks and either drops those blocks or copies them elsewhere.
+Copying lets us measure write amplification, the bytes flash writes per byte
+the host writes.
 \item \emph{Erase before program, from HBFSim.} HBFSim erases a block just
 before its first page is programmed. We book the same 2\,ms erase on the
 plane, so later programs and reads of that plane wait for it.
@@ -139,8 +141,8 @@ can evict blocks by LRU, FIFO, LFU, MRU or FILO, ported from SGLang, or by ARC
 or S3-FIFO, ported from vLLM and libCacheSim. It can admit every block, or only
 blocks that are used a second time, as SGLang HiCache does. KV can be written
 to flash at the end of prefill, when the GPU evicts it, or when the GPU evicts
-it after it was reused. Writes can block the step, as in TokenSim, or run in
-the background, as in Mooncake. A background write still holds its bytes in
+it after a reuse. Writes can block the step, as in TokenSim, or run
+asynchronously, as in Mooncake. An asynchronous write still holds its bytes in
 memory until flash has programmed them. Following vLLM's offloading
 connector~\cite{vllmoffload}, a step waits when these bytes would exceed a
 buffer of 1\,GiB per GPU, the size of Mooncake's default client buffer. A write
@@ -152,7 +154,7 @@ describes the combinations we test.
 
 The simulator can also move part of the model weights to HBF to free HBM for
 KV. It can move a share of the feed-forward network (FFN) weights or, for MoE
-models, the least used experts. Each layer of a step then takes
+models, the least-used experts. Each layer of a step then takes
 $\max(b/B_{\mathrm{HBF}}, c) - \max(b/B_{\mathrm{HBM}}, c)$ longer. Here $b$
 is the bytes of weights the step reads, $B_{\mathrm{HBF}}$ and
 $B_{\mathrm{HBM}}$ are the two memories' bandwidths and $c$ is the step's
@@ -169,32 +171,32 @@ $E_{\mathrm{local}}$ is the number of experts on the rank and pairs is the
 number of token-expert pairs. With top-8 routing over 128 experts on 8 ranks, 16
 tokens then read all 16 local experts, although only about 10.3 are touched on
 average under uniform routing. An option charges instead for the expected
-number of touched experts, $\sum_e 1-(1-q_e)^T$ over a rank's experts, where
-$q_e$ is the chance that a token picks expert $e$ and $T$ is the number of
-tokens. Under our measured routing a rank touches 8.2 of its 16 experts at 16
-tokens, which matches the 8.1 of the router traces the routing comes from.
+number of touched experts, $\sum_e 1-(1-q_e)^T$ over a rank's experts. Here
+$q_e$ is the chance that a token picks expert $e$, and $T$ is the number of
+tokens. Under our measured routing, a rank touches 8.2 of its 16 experts at 16
+tokens, matching the 8.1 in the source router traces.
 Upstream introduced the overcount after \hbfsucks, so it could affect only our
-MoE runs, and all of them use the option.
+MoE runs. All of them use the option.
 
 \subsection{Corrections to TokenSim-HBF}
 \label{sec:fixes}
 
 We checked TokenSim-HBF's code against the hardware it models and found three
-mismatches. We confirmed each one in the public code, both in the snapshot
-behind \hbfsucks (commit \texttt{0b8d751}) and in the later release we fork,
-and in the configuration files the paper released. We correct all three in our
+mismatches. We confirmed each one in the public code of both the snapshot
+behind \hbfsucks (commit \texttt{0b8d751}) and the later release we fork, and
+in the paper's released configuration files. We correct all three in our
 runs, and Section~\ref{sec:repro} measures how much each correction changes the
 comparison.
 
 \paragraph{One rank gets the whole node's tier.} TokenSim simulates a
 tensor-parallel group through its first rank only, and the store holds that
 rank's one-eighth share of each KV block. The released HBF-2 configuration
-nevertheless gives this rank the whole node's tier, 24\,TiB at 1.2\,TB/s, when
-its share is 3\,TiB. The rank therefore sees eight times its share of flash
-capacity and bandwidth. The released SSD configurations give it the node's SSD
-capacity but only about one rank's share of SSD bandwidth. We give each rank
-its share of every tier's capacity and bandwidth, and we scale write volumes
-back up to the node.
+nevertheless gives this rank the whole node's tier, 24\,TiB at 1.2\,TB/s,
+although its share is 3\,TiB. The rank therefore sees eight times its share of
+flash capacity and bandwidth. The released SSD configurations give it the
+node's SSD capacity but only about one rank's share of SSD bandwidth. We give
+each rank its share of every tier's capacity and bandwidth, and we scale write
+volumes back up to the node.
 
 \paragraph{Every block pays its own latency.} The store prices each 16-token
 block as a separate I/O and adds the blocks' times in sequence. Writing a
@@ -207,15 +209,15 @@ into one I/O.
 
 \paragraph{HBF is priced as a network transfer.} At the commit we fork,
 TokenSim prices every transfer between a GPU and the store as an RDMA copy
-across nodes followed by a PCIe hop to the host, and then adds the flash's own
+across nodes followed by a PCIe hop to the host. It then adds the flash's own
 time. The paper's snapshot priced HBF loads and all writes as RDMA copies
 across nodes without the PCIe hop, and it priced SSD loads as slower NVMe over
 Fabrics (NVMe-oF) copies. Both versions treat HBF as remote, even though the
 paper's own system table moves HBF-2's KV over the local path between HBM and
-HBF. With a B200's PCIe~6 link and an 800\,Gb/s network card, a gigabyte that
-four HBFSim stacks read in 1\,ms costs about 26\,ms more on the path we fork
-and about 19\,ms more on the snapshot's. Our access-path option sends each tier
-over its real link.
+HBF. Four HBFSim stacks read a gigabyte in 1\,ms. With a B200's PCIe~6 link
+and an 800\,Gb/s network card, that read costs about 26\,ms more on the path we
+fork and about 19\,ms more on the snapshot's. Our access-path option sends each
+tier over its real link.
 
 \subsection{Validation}
 \label{sec:validation}
@@ -225,23 +227,24 @@ fields of a dense-model run that evicts KV to HBF and reads it back. It also
 matches on all 108 fields of an MoE run with expert parallelism.
 \NTESTSHBF{} tests with known answers cover the cache policies and the device
 model, and the 55 upstream tests still pass. We also replay the same request
-streams through libCacheSim~0.3.5. Our LRU, FIFO and LFU match its miss ratios
-exactly. Our ARC, which combines the original design~\cite{arc} with vLLM's
-version~\cite{vllmarc}, is within 1.0 point. Our S3-FIFO~\cite{s3fifo} is
-within 0.35 points on average, and the whole gap comes from a 2024 revision of
-S3-FIFO in libCacheSim. Against the original SOSP'23 version, ours is within
-0.02 points.
+streams through our policies and libCacheSim~0.3.5. Our LRU, FIFO and LFU
+match its miss ratios exactly. Our ARC, which combines the original
+design~\cite{arc} with vLLM's version~\cite{vllmarc}, is within 1.0 point.
+Our S3-FIFO~\cite{s3fifo} is within 0.35 points on average, and the whole gap
+comes from a 2024 revision of S3-FIFO in libCacheSim. Against the original
+SOSP'23 version, ours is within 0.02 points.
 
 We also checked the simulator against a real server. We replayed traceA on
 vLLM~0.24.0 serving Qwen3-14B in BF16 on one NVIDIA L40S, with our batching
 settings, at four loads up to 0.26 requests per second. The loads and a 15\%
 pass bar were fixed before the run, and the simulator used the KV-cache size
 the server reported. At every load, the analytical latency model gives a median
-time per output token within 4\% of the server's and a share of requests
-meeting the SLO within one request. Its median time to first token is 35 to
-37\% low, 43 to 50\,ms, close to the 25 to 53\,ms per request that vLLM's own
-timers place outside queueing and prefill. That offset is at most 2.5\% of the
-2\,s TTFT bound and applies to every system alike. A planted 25\% error in
+time per output token within 4\% of the server's. Its share of requests meeting
+the SLO is within one request of the server's. Its median time to first token
+(TTFT) is 35 to 37\%, or 43 to 50\,ms, below the server's. That gap is close to
+the 25 to 53\,ms per request that vLLM's own timers place outside queueing and
+prefill. It is at most 2.5\% of the 2\,s TTFT bound and applies to every
+system alike. A planted 25\% error in
 time per output token fails the same comparison at every load. The check covers
 one GPU at low load, so it does not test the all-reduce between GPUs, the
 scheduler near saturation, B200 rates or any flash tier.

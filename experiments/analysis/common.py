@@ -108,6 +108,8 @@ REPORT_TABLES = {
     "t_block",
     "t_traces",
     "t_trace_stats",
+    "t_dram_cost",
+    "t_step_cost",
 }
 
 
@@ -134,6 +136,8 @@ SYSTEM_NAMES = {
     "6H+2F",
     "5H+3F",
     "3H+5F",
+    "8H+DRAM1T",
+    "8H+DRAM2T",
 }
 
 

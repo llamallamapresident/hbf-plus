@@ -1,0 +1,66 @@
+schema_version: 1
+profile_id: practice
+description: >-
+  The fixed step cost of the fastest production engine on a stock B200 today:
+  vLLM, SGLang or TensorRT-LLM with CUDA graphs and the fusions they enable by
+  default. Kernel times come from kernels measured on a B200; docs/step-cost.md
+  derives each value.
+sources:
+  b200-measured-kernel-fit:
+    grade: B
+    reference: experiments/ladder_tables.py (efficiency_fit) over data/operator_data/b200_sxm/{vllm,sglang,trtllm}
+    notes: >-
+      Least-squares fit of time = fixed + bytes / (7.7 TB/s x efficiency) over
+      the fastest engine's rows of at least 8 MB, as `python
+      experiments/step_breakdown.py --ladder` prints it. GEMM 0.8361 with 3.61
+      us fixed over 6,210 rows; generation attention 0.9709 with 11.60 us fixed
+      over 85 rows. Kernels were timed by AIConfigurator under CUDA graphs.
+  b200-kernel-floor:
+    grade: B
+    reference: experiments/ladder_tables.py (kernel_floor)
+    notes: >-
+      The shortest kernel measured on the B200, 1.7077 us (TensorRT-LLM GEMM
+      m=8, n=32, k=32), charged to each elementwise kernel that remains.
+  vllm-fusion-defaults:
+    grade: B
+    reference: https://docs.vllm.ai/en/latest/design/fusions/
+    notes: >-
+      fuse_allreduce_rms is on by default at optimization level O2 on Hopper
+      and Blackwell with TP > 1. It merges the all-reduce, the residual add and
+      the RMSNorm into one FlashInfer / TensorRT-LLM kernel, so the separate
+      rmsnorm and residual_add kernels disappear and their bytes stay. QK-norm
+      with RoPE is off by default and SiLU-and-mul stays a separate kernel, so
+      rope and swiglu keep one kernel each.
+  sglang-custom-allreduce-b200:
+    grade: B
+    reference: data/operator_data/b200_sxm/sglang (collective_perf.parquet)
+    notes: >-
+      SGLang's custom all-reduce on a stock 8-GPU B200 node, timed under CUDA
+      graphs by AIConfigurator: 5.31 us at 8 KiB and 5.62 us at 16 KiB against
+      vLLM's 8.07 and 8.22 us. It is the fastest of the three engines' tables
+      from 256 B to 16 KiB, and within 10% of the fastest from 256 B to 2 MiB.
+  flashinfer-ragged-attention:
+    grade: B
+    reference: https://arxiv.org/abs/2501.01005
+    notes: >-
+      FlashInfer and FlashAttention run one variable-length attention kernel
+      per layer for a whole ragged batch, and FlashInfer merges its two stages
+      into one persistent kernel that CUDA graphs capture. TokenSim prices each
+      prefill shape and each 128-token decode context bucket as its own kernel,
+      so ragged_attention charges one launch per phase per layer instead.
+analytical:
+  source_id: b200-measured-kernel-fit
+  kernel_launch_us: 3.61
+  gemm_launch_us: 3.61
+  memory_efficiency: 0.8361
+  attention_launch_us: 11.60
+  attention_memory_efficiency: 0.9709
+  elementwise_launch_us: 1.7077
+  rmsnorm_launch_us: 0.0
+  residual_add_launch_us: 0.0
+  ragged_attention: 1
+allreduce:
+  table: b200_sxm/sglang
+  link: nvlink5_hgx
+  algorithm: custom_allreduce
+  launch_us: 0.5

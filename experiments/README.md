@@ -15,6 +15,7 @@ Figures go to `experiments/figures/` and tables to `experiments/tables/`.
 | `matrix_robust.py` | The robustness experiments: closed-loop agent replay (AGX) and measured kernel latencies (MEAS, MEASA) |
 | `matrix_coverage.py` | The coverage experiments: built mechanisms that no earlier experiment ran |
 | `matrix_scenarios.py` | The device scenario experiments (SCEN, TORNADO) |
+| `matrix_fixed.py` | The step-cost experiment (FIXED): the package comparison under the `practice` and `sota` profiles |
 | `scenarios.csv`, `scenarios.py` | The HBF stack's parameter sets and their loader, which checks units, ranges and that each whole set delivers its stated rates |
 | `cells.py` | The cell record that the `matrix` modules build |
 | `run.py` | Runs cells in parallel and keeps each cell's inputs next to its result |
@@ -22,7 +23,7 @@ Figures go to `experiments/figures/` and tables to `experiments/tables/`.
 | `migrate_ssd_endurance.py` | Recomputes the SSD endurance columns of a `summary.csv` written before the SSD write budget used the drive's rated capacity, without the raw cells |
 | `rerun_sample.py` | Reruns a sample of finished cells and compares them with `results/summary.csv` |
 | `analyze.py`, `analysis/` | Figures, tables and the cost model from `summary.csv` (one `analysis` module per group of experiments) |
-| `step_breakdown.py` | The parts of one Qwen3-32B decode step (HBM reads, launches, all-reduces) on the full- and half-HBM packages under three all-reduce settings; `--ladder` prints the kernel optimization ladder |
+| `step_breakdown.py` | The parts of one Qwen3-32B decode step (HBM reads, launches, all-reduces) on the full- and half-HBM packages under three all-reduce settings; `--ladder` prints the kernel optimization ladder, and `--profiles` the step under each step-cost profile ([docs/step-cost.md](../docs/step-cost.md)) |
 | `kernel_ladder.py`, `ladder_tables.py` | The kernel optimization ladder: the decode step with one production optimization added per rung, from the analytical model to the fastest measured B200 kernels and the HBM speed of light |
 | `aws/launch.py` | Runs shards of the matrix on AWS spot instances |
 | `traces/` | Bailian windows (`prepare_windows.py`) and converters for the public traces |
@@ -69,8 +70,12 @@ python experiments/run.py E2 --workers 12               # run locally; finished 
 python experiments/run.py E2 --match coder_wfull_x0.5   # only cells whose id contains the text
 python experiments/run.py E2 --shard 0/2                # cells 0, 2, 4 and so on, for one of two machines
 python experiments/summarize.py
+python experiments/summarize.py --only FIXED            # replace one experiment's rows, keep the rest
 python experiments/analyze.py
 ```
+
+`summarize.py` rebuilds `summary.csv` from every cell folder present, so it needs all of them.
+A checkout that holds only some cell folders adds an experiment with `--only`, which keeps every other row as it is.
 
 Each cell writes `experiments/results/<experiment>/<cell id>/`.
 
@@ -183,6 +188,14 @@ Credentials come from the AWS command-line interface's configuration (`AWS_SHARE
 | E6Z | MoE placement and experts in HBF under Zipf routing with exponents 1.2, 1.5 and 2 | 42 |
 | E6R | MoE EPLB placement with 16, 32 and 64 redundant experts | 12 |
 | E6P | weights in HBF without prefetch, for E6's MoE arms at E6's loads and E6D's dense all-weights arms on E6D's grid | 117 |
+| FIXED | the package controls, host DRAM in place of the SSDs and the paper's HBF-2 against SSD12 under the `practice` and `sota` step-cost profiles, on traceA and traceB | 282 |
+
+FIXED (`matrix_fixed.py`) asks how the fixed per-step cost changes the cost of halving HBM.
+Each cell's label names its step-cost profile ([docs/step-cost.md](../docs/step-cost.md)), and the cells without a profile are those of E2, E3C, DRAM and E1.
+Its grids start 0.5 apart around the capacities that faster steps should give.
+traceA's 102 coarse cells ran first on one 32 GB laptop with 8 workers, because each cell holds about 2.5 GB.
+`REFINE` then adds the midpoint around each traceA crossing.
+traceB and those 20 midpoints ran in one AWS launch, so traceB (`DENSE_TRACES`) takes every midpoint at once.
 
 EXTRA files its cells under the experiments they extend: 3 under E1, 12 under E1C, 6 under E2 and 3 under E2B.
 `summary.csv` therefore holds more rows for those four experiments than their grids have.

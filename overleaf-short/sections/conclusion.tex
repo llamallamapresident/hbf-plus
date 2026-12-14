@@ -1,19 +1,13 @@
 \section{Conclusion}
 
-We agree with \hbfsucks that under drop-in writes KV caching meets none of its
-three conditions. The HBF-2 penalty is smaller than it reported, because each
-decode step pays a fixed cost. HBF helps beside full HBM. There it adds
-\MEDIAGAIN{} of capacity when writes block and sustains \AGXGAINASYNC{} times
-the agent sessions with background writes. With reuse-aware writes SLC HBF
-lasts decades, and it pays for itself at prices up to \BREAKEVENEQUAL{} per GB.
-HBF falls short elsewhere. Halving HBM loses 14 to 16\% of capacity with
-either flash tier, and HBF in its place pays off only below
-\SPLITFOURBREAKEVEN{} per GB when writes block. With
-background writes, four SSDs
-match HBF on the production traces. Today's B200 package has no room for HBF
-beside full HBM, so there HBF pays off only in place of a few HBM stacks. Only the least-used half of an MoE model's experts fits
-in HBFSim stacks without loss. These results hold
-across device models, stacks, latency models and traces. HBF might not
-suck, as long as it sits beside HBM. \texttt{hbf-plus} keeps each mechanism as
-an option that cites its source, so these conclusions can be rechecked as HBF
-parameters become known.
+The HBF-2 penalty that \hbfsucks reported is smaller in a simulator that
+charges each decode step its fixed cost. Halving HBM lengthens a step
+\HALFONEPRACTICE{} times with today's fastest engine and \HALFONESOTA{} times
+with the best published kernels, so faster kernels make HBM matter more. HBF
+helps beside full HBM, where it adds \MEDIAGAIN{} of capacity over four SSDs
+when writes block and sustains \AGXGAINASYNC{} times their agent sessions with
+background writes. Host DRAM matches HBF on our traces and, if already in the
+server, costs less. With reuse-aware writes, SLC HBF lasts decades. HBF might
+not suck, as long as it sits beside HBM. \texttt{hbf-plus} keeps each
+mechanism as an option that cites its source, so these conclusions can be
+rechecked as HBF parts appear.

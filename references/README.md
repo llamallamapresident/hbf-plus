@@ -62,9 +62,20 @@ Considered but not used: Azure GHCP coding-agent traces and TraceLab (no prefix 
 | Cache policy | ARC (FAST 2003), S3-FIFO (SOSP 2023) | Eviction ports | `fast03-arc-megiddo.pdf`, `sosp23-s3fifo.pdf` |
 | Cost | When Is HBF Cost-Effective? (arXiv 2611.11036) | Break-even analysis | `arxiv-2611.11036.pdf` |
 | Other device | Dissecting CXL Memory (arXiv 2409.14317) | `cxl_dram` preset | `arxiv-2409.14317.pdf` |
+| Step cost, practice | vLLM fusion passes (documentation, November 2026); NVIDIA, Blackwell at 1,000 TPS per user (blog, May 2025) | Fusions on by default: all-reduce with RMSNorm, QK-norm with RoPE off | `doc-vllm-fusions.html`, `blog-nvidia-llama4-1000tps.html` |
+| Step cost, practice | KernelSight-LM (arXiv 2606.28565) | AIConfigurator's 3 µs per kernel predicts GB200 vLLM decode within 5% | `arxiv-2606.28565.pdf` |
+| Step cost, practice | TaxBreak (arXiv 2603.12465), Memory-Bound but Not Bandwidth-Limited (arXiv 2605.30571), FlashInfer (arXiv 2501.01005) | What CUDA graphs remove; decode attention efficiency | `arxiv-*.pdf` |
+| Step cost, megakernels | MPK (arXiv 2512.22219), Event Tensor (arXiv 2604.13327), ForgeMegakernel (arXiv 2609.12379), Hazy Research megakernels (blogs, May and September 2025) | `sota` kernel fixed time; Qwen3-32B on B200 at TP1 and TP4 as a check | `arxiv-*.pdf`, `blog-hazy-*.html` |
+| Step cost, megakernels | Ada-MK (arXiv 2605.11581), MonoMoE (arXiv 2609.04244), AutoMegaKernel (arXiv 2606.09682), One Megakernel is Not Enough (arXiv 2610.35336) | Where megakernels gain and where they do not | `arxiv-*.pdf` |
+| Step cost, collectives | Every µs Matters (arXiv 2607.16100), SiFAR (arXiv 2607.08973), flash-comm (arXiv 2611.06634) | `sota` all-reduce saving and floor | `arxiv-*.pdf` |
+| Step cost, collectives | Demystifying NCCL (arXiv 2507.04786); NVIDIA, NCCL 2.27 and one-shot all-reduce with RMSNorm (blogs, July 2025) | NCCL protocols and low-latency kernels | `arxiv-2507.04786.pdf`, `blog-nvidia-*.html` |
+| Step cost, overlap | TokenWeave (arXiv 2505.11329), Flux (arXiv 2406.06858), TileLink (arXiv 2503.20313), NanoFlow (arXiv 2408.12757), SubGPU Pipelining (arXiv 2611.14904) | Overlap needs many tokens per step, so `sota` keeps every all-reduce exposed | `arxiv-*.pdf` |
+| Step cost, overlap | Ladder Residual (arXiv 2501.06589) | Hides most of the all-reduce, but needs retraining | `arxiv-2501.06589.pdf` |
+| Step cost, context | Hybrid JIT-CUDA Graph (arXiv 2604.23467), Parallelization Strategies for Dense LLM Deployment (arXiv 2603.05692) | Read, not used | `arxiv-*.pdf` |
 
 Prices in the cost model (`experiments/analysis/cost.py`) cite the AWS Pricing API (p6-b200.48xlarge), Capital & Compute's HBM price tracker and StorageReview's VDURA SSD price report.
 No HBF price is published, so the central HBF price of $1.55 per GB is this project's own estimate: the HBM3e price divided by 8, after the one-eighth cost ratio in Sandisk's HBF announcement.
+Server DRAM costs $40.89 per GB, Capital & Compute's median retail price of new DDR5 registered ECC modules on December 11, 2026, and the NVIDIA DGX B200 datasheet gives the node's 2 TB of host memory.
 
 ## Related reading
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from TokenSim.cli.hbfplus_arguments import add_moe_arguments
+from TokenSim.cli.hbfplus_arguments import add_moe_arguments, add_step_cost_arguments
 from TokenSim.config.parallel_config import EXPERT_PARALLEL_SCOPES
 from TokenSim.config.paths import default_data_root
 from TokenSim.latency import FALLBACK_POLICIES
@@ -246,6 +246,7 @@ def build_parser():
     )
     # hbf-plus: placement, routing and expert-count options
     add_moe_arguments(parser)
+    add_step_cost_arguments(parser)
     parser.add_argument(
         "--moe_hot_experts",
         type=str,

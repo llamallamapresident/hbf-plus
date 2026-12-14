@@ -1,0 +1,65 @@
+schema_version: 1
+profile_id: sota
+description: >-
+  The fixed step cost if the best published research techniques were combined
+  on a B200: a megakernel that runs the whole forward pass as one persistent
+  kernel, and an all-reduce without barriers. No system has shown both together
+  at TP8, so this is an optimistic bound. docs/step-cost.md derives each value.
+sources:
+  hazy-megakernel-b200:
+    grade: C
+    reference: https://hazyresearch.stanford.edu/blog/2025-05-27-no-bubbles
+    notes: >-
+      Llama-3.2-1B at batch 1 on a B200 runs about 1,495 forward passes per
+      second against SGLang's 975 (figure 1), so the time above the
+      weight-streaming floor falls by about half. The megakernel fuses RMSNorm,
+      RoPE, SiLU and the residual add into its matrix-vector instructions.
+  forge-megakernel:
+    grade: C
+    reference: https://arxiv.org/abs/2609.12379
+    notes: >-
+      On an H100, decode megakernels raise bandwidth utilization from SGLang's
+      36.5 to 78.9% (CUDA graphs) to 50.5 to 85.9%, which cuts the time above
+      the floor by 29 to 61% per configuration (Figure 3).
+  every-us-matters:
+    grade: C
+    reference: https://arxiv.org/abs/2607.16100
+    notes: >-
+      Barrier-free one-shot all-reduces on NCCL symmetric memory take 2.2 to
+      2.9 us at 8 to 16 KB on 8 GB200 GPUs in two NVL72 trays, the fastest 2.2
+      to 2.3 us (Figure 11), against about 5.6 us for vLLM's custom all-reduce
+      on 4. Its speed-of-light bound is 1.404 us.
+  sifar:
+    grade: C
+    reference: https://arxiv.org/abs/2607.08973
+    notes: >-
+      At TP8 with 8 KB, barriers take 3.15 of the 5.11 us of the best
+      production all-reduce, and the synchronization-free design takes 2.44 us
+      (H200).
+  no-overlap-at-small-batch:
+    grade: C
+    reference: https://arxiv.org/abs/2505.11329
+    notes: >-
+      TokenWeave turns overlap off below 1K tokens because splitting a small
+      batch costs more than it hides, and MonoMoE (arXiv 2609.04244) finds the
+      tensor-parallel all-reduce leaves no overlap window at small batches.
+      MPK's in-kernel overlap (arXiv 2512.22219) shortens a Qwen3-1.7B step at
+      TP4 on H100 about 1.1 times, which this profile leaves out, so every
+      all-reduce stays exposed.
+analytical:
+  source_id: hazy-megakernel-b200
+  kernel_launch_us: 1.805
+  gemm_launch_us: 1.805
+  memory_efficiency: 0.8361
+  attention_launch_us: 5.80
+  attention_memory_efficiency: 0.9709
+  elementwise_launch_us: 0.0
+  allreduce_saving_us: 3.0
+  allreduce_floor_us: 1.404
+  allreduce_exposed_fraction: 1.0
+  ragged_attention: 1
+allreduce:
+  table: b200_sxm/sglang
+  link: nvlink5_hgx
+  algorithm: custom_allreduce
+  launch_us: 0.5

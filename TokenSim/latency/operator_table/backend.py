@@ -12,6 +12,7 @@ from TokenSim.config.parallel_config import ParallelConfig, ParallelRankInfo
 from TokenSim.utils import BoundedCache
 from TokenSim.errors import ConfigurationError
 from TokenSim.hardware.device import DeviceSpec
+from TokenSim.hbfplus.step_cost import ragged_attention_saving_us
 from TokenSim.latency.base import (
     LatencyBackend,
     is_decode_step,
@@ -297,6 +298,12 @@ class OperatorTableLatencyBackend(StepComposition, OperatorQueries, LatencyBacke
                 self._attention_decode(count, context, query_width)
                 for (context, query_width), count in decode_buckets.items()
             )
+            # hbf-plus: a step-cost profile may run each phase's attention as
+            # one ragged kernel, so only one shape per phase pays the launch
+            # (TokenSim/hbfplus/step_cost.py).
+            attention_us -= ragged_attention_saving_us(
+                self.device.analytical, len(context_groups), len(decode_buckets)
+            )
         return self._compose(
             tokens=tokens,
             requests=max(1, sampling),
@@ -332,6 +339,11 @@ class OperatorTableLatencyBackend(StepComposition, OperatorQueries, LatencyBacke
                 else "routed compute table and explicit EP communication"
             ),
         }
+        # hbf-plus: name the step-cost profile a run used, if any
+        # (TokenSim/hbfplus/step_cost.py); runs without one keep their fields.
+        source = self.device.analytical_source_id
+        if "+step_cost:" in source:
+            description["step_cost_profile"] = source.rsplit("+step_cost:", 1)[1]
         if self.native_attention_projections:
             description["attention_projections"] = [
                 {

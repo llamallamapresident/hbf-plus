@@ -6,34 +6,34 @@ exist yet. No HBF part is on sale, and published per-stack read rates range
 from about 25\,GB/s, the rate implied by the \hbfsucks tier, to 2\,TB/s. Every
 simulation except the measured-kernel check prices GEMMs and attention with
 TokenSim's analytical operator model, which applies a roofline to each
-operator, so absolute latencies carry that model's error. Against a real vLLM
-server on one L40S, its median time per output token was within 4\% and its
-time to first token 43 to 50\,ms short (Section~\ref{sec:validation}). Every simulation
-prices the tensor-parallel all-reduce from vLLM's custom all-reduce as measured
-on a stock B200. The MoE model's expert-parallel dispatch and combine keep
-TokenSim's formula. The measured kernels cut the baseline's capacity by 50 to
-60\% but keep the order of the systems, so comparisons between systems are more
-reliable than absolute numbers. The size of the HBF-2 penalty is the
-exception, because it depends on the fixed per-step costs that the model
-charges (Section~\ref{sec:repro}). The measured GEMM and attention kernels
-cannot test it end to end, because they come from a GPU with full HBM. Within
-one decode step, the measured all-reduce raises the cost of halving HBM from
-1.15 to between 1.28 and 1.38 times. CUDA graphs, fused kernels and the
-fastest measured kernels would give 1.31 to 1.38 times, close to what our runs
-charge. Our
-reproduction runs the setup \hbfsucks describes on a
-later version of its simulator rather than repeating its exact runs.
-TokenSim also simulates one rank per tensor-parallel group, which assumes that
-all ranks behave alike.
+operator. Absolute latencies therefore carry that model's error. Against a real
+vLLM server on one L40S, the model's median time per output token was within
+4\% and its time to first token 43 to 50\,ms short
+(Section~\ref{sec:validation}). Our runs price the tensor-parallel all-reduce
+from vLLM's custom all-reduce as measured on a stock B200. The MoE model's
+expert-parallel dispatch and combine keep TokenSim's formula. The measured
+kernels cut the baseline's capacity by 50 to 60\% but keep the order of the
+systems, so comparisons between systems are more reliable than absolute
+numbers. The size of the HBF-2 penalty is the exception, because it depends on
+the fixed per-step costs that the model charges (Section~\ref{sec:fixedcost}).
+The measured GEMM and attention kernels cannot test it end to end, because they
+come from a GPU with full HBM. The practice profile likely charges less fixed
+cost than real engines pay across GPUs, so it probably overstates today's
+half-HBM penalty. The SOTA profile combines techniques that no system has yet
+shown together across GPUs, and it transfers all-reduce savings measured on
+GB200 and H200 to the B200. Our reproduction runs the setup \hbfsucks
+describes on a later version of its simulator rather than repeating its exact
+runs. TokenSim also simulates one rank per tensor-parallel group, which assumes
+that all ranks behave alike.
 
 Our device model is simpler than the simulators it borrows from. Reads do not
 occupy planes, so a program never waits for a read, while HBFSim makes a
 program wait until a read has sensed its page. HBFSim also starts each write on
-a different plane, so its erase blocks mix data from different KV blocks, and
-its reclaim may find more live data to copy than ours. We charge read reclaim at an expected rate instead
-of counting reads per block, and we omit thermal transients and refresh. The
-power bound is a steady-state cap that reads and programs may each use in
-full.
+a different plane, so its erase blocks mix data from different KV blocks. Its
+reclaim may therefore find more live data to copy than ours. We charge read
+reclaim at an expected rate instead of counting reads per block, and we omit
+thermal transients and refresh. The power bound is a steady-state cap that
+reads and programs may each use in full.
 
 Our cache policies also simplify their sources. Our store is flat like
 Mooncake's, so a policy can evict the first block of a prefix and leave the

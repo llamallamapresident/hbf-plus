@@ -261,9 +261,8 @@ class SpeculativeEstimator:
                     )
                 )
             elif b.tp > 1 and b.communicator:
-                values["comm"] += (
-                    b.communicator.estimate_tp_collective(rows * h * 2) * 1e6
-                )
+                # hbf-plus: through the step-cost profile's all-reduce, if any.
+                values["comm"] += b.tp_allreduce_seconds(rows * h * 2, 1) * 1e6
             if b.ep_enabled and not self.initial_moe and b.communicator:
                 values["comm"] += (
                     b.communicator.estimate_ep_all2all(

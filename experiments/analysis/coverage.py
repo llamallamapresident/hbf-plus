@@ -90,6 +90,15 @@ DRAM_CONTROL = {"dropin": "E2", "async": "E3C"}
 
 def table_dram(rows):
     """Each DRAM arm's SLO capacity over 4 SSDs at its HBM; returns ratios by arm."""
+    out, found = dram_ratios(rows)
+    write_table(
+        "t_dram", ["System", "Saves", *TRACES, "Geometric mean"], out, tex=False
+    )
+    return found
+
+
+def dram_ratios(rows):
+    """Table rows and per-trace ratios by arm, (hbm, arm, policy) and arm."""
     found = {}
     out = []
     for policy, experiment in DRAM_CONTROL.items():
@@ -113,10 +122,7 @@ def table_dram(rows):
                     found.setdefault(arm, []).extend(values)
                     found[(hbm, arm, policy)] = values
     out.sort(key=lambda r: (-int(r[0][0]), r[1] != "drop-in"))
-    write_table(
-        "t_dram", ["System", "Saves", *TRACES, "Geometric mean"], out, tex=False
-    )
-    return found
+    return out, found
 
 
 DRAM_TIERS = ("CXL8", "DRAM1T", "DRAM2T")  # the arms with no flash below them

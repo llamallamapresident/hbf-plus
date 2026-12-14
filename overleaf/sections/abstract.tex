@@ -1,42 +1,48 @@
 \begin{abstract}
 \hbfsucks reported that High-Bandwidth Flash (HBF) makes large language model
-serving 2 to 5.5 times slower when it replaces the SSDs that back a KV-cache
-store. We repeat that study in an extended version of TokenSim, the simulator
-it used. We add the two remedies that study proposes, writing only reused
-KV blocks to flash and capping the bytes written each day. We also add a flash
-device model drawn from four HBF simulators. In HBF-2, the roadmap design that \hbfsucks
-tests, half of the GPU's high-bandwidth memory (HBM) stacks are replaced by flash.
-This design changes the HBM and the flash tier at once, so its slowdown could
-come from the simulator, the package or the flash, and we test each cause on
+serving 2 to 5.5 times slower when it replaces the SSDs that back a key-value
+(KV) cache store. We repeat that study in an extended version of TokenSim, the
+simulator it used. We add the two remedies that study proposes, writing only
+reused KV blocks to flash and capping the bytes written each day. We also add a
+flash device model drawn from four HBF simulators. HBF-2, a roadmap design that
+\hbfsucks tests, replaces half of the GPU's high-bandwidth memory (HBM) stacks
+with flash. It changes the HBM and the flash tier at once, so its slowdown
+could come from the simulator, the package or the flash. We test each cause on
 its own. At
 loads that both systems serve within the service-level objective (SLO), we find
 this design only \PAPERTRACEA{} times slower than its SSD baseline on the
 study's consumer chat trace. \hbfsucks finds it about twice as slow because its
 simulator's latency model ignores the fixed cost of
-tensor-parallel communication in each decode step. The slowdown comes from the
+tensor-parallel communication in each decode step. That fixed cost sets the
+penalty. With the kernels of today's fastest engine, halving HBM lengthens a
+decode step \HALFONEPRACTICE{} times, and with the best published kernels
+combined \HALFONESOTA{} times. The slowdown comes from the
 lost HBM rather than from the flash. Halving HBM cuts SLO capacity, the highest
-load served within the SLO, by 14 to 16\%. Adding HBF beside full HBM raises
+load served within the SLO, by 14 to 16\% in our runs and by
+\PKGLOSSABSOTA{} with the best published kernels. Adding HBF beside full HBM raises
 capacity by \MEDIAGAIN{} when each serving step must wait for its flash writes,
-because HBF absorbs writes faster than SSDs. That gain comes from SSD write
-stalls. Holding the SSDs to their five-year write rating cuts it to
-\BUDGETMEDIAGAIN{}, and host DRAM in place of the SSDs gains \DRAMTIERGAIN{}.
+because HBF absorbs writes faster than SSDs. Holding the SSDs to their
+five-year write rating removes most of their write stalls and cuts that gain to
+\BUDGETMEDIAGAIN{}. Host DRAM in place of the SSDs gains \DRAMTIERGAIN{} and
+costs less per token if the server already has it.
 When writes run in the background
 instead, four SSDs serve as much load as HBF on the study's traces, which
-rarely read KV back from flash. Agents
+rarely read KV back from flash. Agent sessions
 replayed in closed loop read much more from flash, and there HBF sustains
-\AGXGAINASYNC{} times as many sessions as the SSDs. We then ask whether HBF
+\AGXGAINASYNC{} times as many sessions as the SSDs. We also ask whether HBF
 beside HBM would last, pay for itself and hold model weights. Writing only reused blocks cuts flash
 writes by \WRITECUT{}, and single-level-cell (SLC) HBF outlasts the SSDs by an
-order of magnitude. GPU time dominates cost, so at \$1.55/GB HBF lowers cost per
-token only when it keeps most of the HBM. Beside full HBM it breaks even at HBF prices up
+order of magnitude. GPU time dominates cost, so at \$1.55/GB, HBF lowers cost
+per token only in packages that keep most of their HBM. Beside full HBM, it
+breaks even at HBF prices up
 to \BREAKEVEN{} per GB when steps wait for writes and \BREAKEVENEQUAL{} when
 they do not. In today's package, HBF in place of one HBM stack still pays off.
-In place of half the HBM it breaks even only up to \SPLITFOURBREAKEVEN{} per
-GB, and only when steps wait for writes. The simulator can also move model weights to HBF, and for a
-mixture-of-experts (MoE) model this pays off only when the stacks read as fast
-as HBM. Moving all experts raises capacity \MOECONSHBM{} times on such stacks
-and cuts it by 43\% on stacks about a quarter as fast. HBF works well as a
-KV-cache tier beside full HBM, which needs a larger package than today's
-B200. It still loses on most traces when it replaces
-half of the HBM.
+In place of half the HBM, it breaks even only up to \SPLITFOURBREAKEVEN{} per
+GB, and only when steps wait for writes. The simulator can also move model
+weights to HBF. For a mixture-of-experts (MoE) model, the move pays off only
+when the stacks read as fast as HBM. Moving all experts raises capacity
+\MOECONSHBM{} times on such stacks and cuts it by 43\% on stacks about a
+quarter as fast. HBF works well as a KV-cache tier beside full HBM, a layout
+that needs a larger package than today's B200. It still loses on most traces
+when it replaces half of the HBM.
 \end{abstract}

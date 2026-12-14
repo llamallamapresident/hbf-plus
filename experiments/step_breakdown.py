@@ -85,44 +85,63 @@ PARTS = {
 HBM_PARTS = ("weights", "kv", "activations")
 
 
-def node_placement(topology) -> TopologyPlacement:
+def node_placement(topology, tp: int = TP) -> TopologyPlacement:
     """TP rank r on device r of the node."""
     return TopologyPlacement(
-        topology=topology, device_index_by_worker={r: r for r in range(TP)}
+        topology=topology, device_index_by_worker={r: r for r in range(tp)}
     )
 
 
-def collectives(hw: HardwareContext, setting: str, device_id: str):
-    """The collective model and topology one TP8 worker uses under a setting."""
+def collectives(
+    hw: HardwareContext, setting: str, device_id: str, profile=None, tp: int = TP
+):
+    """The collective model and topology one TP worker uses under a setting.
+
+    ``profile`` (a step-cost profile id) replaces the topology's all-reduce
+    pricing and the device's launch costs, as ``--step_cost_profile`` does.
+    """
     if setting not in TOPOLOGIES:
         raise ValueError(f"unknown setting {setting!r}; expected one of {SETTINGS}")
-    topology = hw.topology(TOPOLOGIES[setting])
+    placement = node_placement(hw.topology(TOPOLOGIES[setting]), tp)
+    device = hw.device(device_id)
+    if profile is not None:
+        placement = hw.step_cost(profile).apply_placement(placement)
+        device = hw.step_cost(profile).apply_device(device)
     package, fallback = None, "analytical_only"
     if setting == "measured":
         # table_only: a size the table cannot answer stops the script.
         package = hw.operator_package(MEASURED_DEVICE, "vllm")
         fallback = "table_only"
     model = collective_model_for(
-        hw.device(device_id),
-        node_placement(topology),
+        device,
+        placement,
         hw.links,
         package,
         fallback=fallback,
-        allreduce_package=allreduce_package_for(hw, topology),
+        allreduce_package=allreduce_package_for(hw, placement.topology),
     )
-    return model, topology
+    return model, placement.topology
 
 
-def decode_backend(hw: HardwareContext, setting: str, package: str):
-    """The analytical latency backend of TP rank 0 with one all-reduce setting."""
+def decode_backend(
+    hw: HardwareContext, setting: str, package: str, profile=None, tp: int = TP
+):
+    """The analytical latency backend of TP rank 0 with one all-reduce setting.
+
+    ``profile`` applies a step-cost profile (data/step_costs) on top of the
+    setting's topology, and ``tp`` sets the tensor-parallel degree.
+    """
     device_id = PACKAGES[package]
+    device = hw.device(device_id)
+    if profile is not None:
+        device = hw.step_cost(profile).apply_device(device)
     model = hw.models.resolve(str(ROOT / "data/models" / MODEL))
-    parallel = ParallelConfig(tensor_parallel_size=TP)
-    collective, topology = collectives(hw, setting, device_id)
-    placement = node_placement(topology)
+    parallel = ParallelConfig(tensor_parallel_size=tp)
+    collective, topology = collectives(hw, setting, device_id, profile, tp)
+    placement = node_placement(topology, tp)
     workers = [
         SimpleNamespace(id=rank, dp_rank=0, tp_rank=rank, pp_rank=0)
-        for rank in range(TP)
+        for rank in range(tp)
     ]
     communicator = ParallelCommunicator(
         placement=placement,
@@ -135,7 +154,7 @@ def decode_backend(hw: HardwareContext, setting: str, package: str):
     )
     return build_latency_backend(
         "analytical",
-        device=hw.device(device_id),
+        device=device,
         model=model,
         parallel_config=parallel,
         communicator=communicator,
@@ -231,8 +250,9 @@ def step_parts(backend, batch: int, context: int) -> dict[str, float]:
     model = backend.model
     message = batch * model.hidden_size * backend.activation_bytes
     calls = backend.layers_local + backend.dense_layers_local
-    each = backend.communicator.estimate_tp_collective(message, count=1) * 1e6
-    parts["allreduce"] = calls * each
+    # As the step composition charges them, with any step-cost adjustment.
+    parts["allreduce"] = backend.tp_allreduce_seconds(int(message), calls) * 1e6
+    each = parts["allreduce"] / calls
     parts["overhead"] = backend.device.step_overhead_us.value
     total = sum(parts.values())
     charged = backend.estimate_step_latency(decode_requests(batch, context)) * 1e6
@@ -288,6 +308,45 @@ def format_block(batch: int, context: int, results: dict) -> list[str]:
     return lines
 
 
+PROFILE_ROWS = (
+    ("TokenSim formula", "upstream", None),
+    ("our runs", "opt-in", None),
+    ("practice", "opt-in", "practice"),
+    ("sota", "opt-in", "sota"),
+)
+
+
+def profile_parts(hw: HardwareContext, batch: int, context: int, tp: int = TP):
+    """Step parts on both packages for each row of PROFILE_ROWS."""
+    return {
+        label: {
+            package: step_parts(
+                decode_backend(hw, setting, package, profile, tp), batch, context
+            )
+            for package in PACKAGES
+        }
+        for label, setting, profile in PROFILE_ROWS
+    }
+
+
+def format_profiles(batch: int, context: int, results: dict, tp: int = TP) -> list:
+    lines = [
+        f"Batch {batch}, {context:,} cached tokens per sequence, TP{tp}. "
+        "Times in ms on the full-HBM package unless marked.",
+        f"{'':18}{'full':>8}{'half':>8}{'half/full':>10}{'fixed':>8}"
+        f"{'launches':>10}{'all-red.':>10}{'compute':>9}",
+    ]
+    for label, packages in results.items():
+        full, half = packages["full"], packages["half"]
+        lines.append(
+            f"{label:18}{full['total'] / 1e3:>8.3f}{half['total'] / 1e3:>8.3f}"
+            f"{half['total'] / full['total']:>10.4f}{full['fixed'] / 1e3:>8.3f}"
+            f"{full['launches'] / 1e3:>10.3f}{full['allreduce'] / 1e3:>10.3f}"
+            f"{(full['compute'] + full['overhead']) / 1e3:>9.3f}"
+        )
+    return lines
+
+
 def print_ladder(hw: HardwareContext, batches, contexts) -> None:
     """The kernel optimization ladder for every batch and context."""
     sys.path.insert(0, str(ROOT / "experiments"))
@@ -316,10 +375,26 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="print the kernel optimization ladder (kernel_ladder.py) instead",
     )
+    parser.add_argument(
+        "--profiles",
+        action="store_true",
+        help="print the step under each step-cost profile (data/step_costs) instead",
+    )
+    parser.add_argument(
+        "--tp", type=int, default=TP, help="tensor-parallel degree for --profiles"
+    )
     args = parser.parse_args(argv)
     hw = HardwareContext.load(ROOT / "data")
     if args.ladder:
         print_ladder(hw, args.batches, args.contexts)
+        return
+    if args.profiles:
+        print("Qwen3-32B decode step under each step-cost profile, analytical compute.")
+        for context in args.contexts:
+            for batch in args.batches:
+                print()
+                parts = profile_parts(hw, batch, context, args.tp)
+                print("\n".join(format_profiles(batch, context, parts, args.tp)))
         return
     print("Qwen3-32B decode step, TP8 on one 8-GPU B200 node, analytical compute.")
     print(f"full = {PACKAGES['full']} (8 TB/s), half = {PACKAGES['half']} (4 TB/s).")
