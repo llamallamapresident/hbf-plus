@@ -220,7 +220,7 @@ class SkewNumbersTest(unittest.TestCase):
 @unittest.skipUnless(HAS_MATPLOTLIB, "matplotlib not installed")
 class RoundUpTest(unittest.TestCase):
     def test_rounds_up_and_keeps_exact_values(self):
-        from analysis.common import round_up
+        from analysis.common import at_most, round_up
 
         self.assertEqual(round_up(1.424, 1), 1.5)
         self.assertEqual(round_up(2.0429, 1), 2.1)
@@ -228,3 +228,5 @@ class RoundUpTest(unittest.TestCase):
         self.assertEqual(round_up(2.0, 1), 2.0)
         self.assertEqual(round_up(1.001, 3), 1.001)
         self.assertEqual(round_up(0.1 + 0.2, 1), 0.3)
+        self.assertEqual(at_most(2.0, 1), "2.0")
+        self.assertEqual(at_most(1.0013, 3), "1.002")

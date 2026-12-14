@@ -37,8 +37,8 @@ from .common import (
     MUTED,
     STYLE,
     TRACES,
+    at_most,
     capacity_table,
-    round_up,
     save,
     write_table,
 )
@@ -459,7 +459,7 @@ def range_numbers(factors, costs):
         values["RANGEFACTORS"] = f"{min(others):.1f} to {max(others):.1f}"
     params = [swing(found) for _, found, labeled in factors if not labeled]
     if params:
-        values["RANGEPARAMS"] = f"{round_up(max(params), 1):.1f}"
+        values["RANGEPARAMS"] = at_most(max(params), 1)
     for system, policy, _, none, sets in costs:
         if (system, policy) == ("4H+4F", "dropin"):
             values["COSTFOURNONE"] = f"{none} of {sets}"

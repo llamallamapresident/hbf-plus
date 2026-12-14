@@ -14,7 +14,7 @@
 
 from __future__ import annotations
 
-from .common import TRACES, capacity_table, num, round_up, select, write_table
+from .common import TRACES, at_most, capacity_table, num, select, write_table
 from .coverage import ratio_row
 
 DENSE_SYSTEMS = ("4H+4F", "8H+4F", "2H+6F")
@@ -193,8 +193,9 @@ def weight_numbers(rows):
             f"{100 * min(losses):.0f} to {100 * max(losses):.0f}\\%"
         )
     if prefetch:
-        worst = 100 * max(abs(v - 1) for v in prefetch)
-        values["MOEPREFETCH"] = f"{round_up(worst, 1):.1f}\\%"
+        values["MOEPREFETCH"] = (
+            at_most(100 * max(abs(v - 1) for v in prefetch), 1) + "\\%"
+        )
     changes = [
         abs(off / on - 1)
         for system in DENSE_SYSTEMS
@@ -203,7 +204,7 @@ def weight_numbers(rows):
         )
     ]
     if changes:
-        values["DENSEPREFETCH"] = f"{round_up(100 * max(changes), 1):.1f}\\%"
+        values["DENSEPREFETCH"] = at_most(100 * max(changes), 1) + "\\%"
     values.update(skew_numbers(arms, skew))
     return values
 
@@ -224,7 +225,7 @@ def skew_numbers(arms, skew, load=0.5):
     for s, _, _, r in arms:
         imbalance.setdefault(s, []).append(num(r["moe_rank_imbalance"]))
     if {"eplb", "linear", "round_robin"} <= imbalance.keys():
-        values["SKEWEPLB"] = f"{round_up(max(imbalance['eplb']), 3):.3f}"
+        values["SKEWEPLB"] = at_most(max(imbalance["eplb"]), 3)
         for s, name in (("linear", "SKEWLINEAR"), ("round_robin", "SKEWROUND")):
             values[name] = f"{min(imbalance[s]):.2f} to {max(imbalance[s]):.2f}"
     slow = {

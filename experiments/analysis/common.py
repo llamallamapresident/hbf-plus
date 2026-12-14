@@ -97,6 +97,12 @@ def round_up(x: float, digits: int = 0) -> float:
     return math.ceil(x * scale - 1e-9) / scale
 
 
+def at_most(x: float, digits: int = 0) -> str:
+    """``x`` rounded up and written with ``digits`` decimals, for a number the
+    report states after "at most"."""
+    return f"{round_up(x, digits):.{digits}f}"
+
+
 def load_rows():
     with SUMMARY.open() as f:
         return list(csv.DictReader(f))

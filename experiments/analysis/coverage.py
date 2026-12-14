@@ -30,8 +30,8 @@ import math
 from .common import (
     TRACES,
     capacity_table,
+    at_most,
     num,
-    round_up,
     select,
     slo_capacity,
     write_table,
@@ -169,8 +169,7 @@ def dram_tier_numbers(rows, dram):
         if policy == "dropin":
             values[name] = percent_range(means)
         else:
-            worst = 100 * max(abs(v - 1) for v in means)
-            values[name] = f"{round_up(worst, 1):.1f}{PCT}"
+            values[name] = at_most(100 * max(abs(v - 1) for v in means), 1) + PCT
     dry = dry_traces(rows, "8H+DRAM1T")
     if dry:
         values["DRAMDRY"] = join_words(dry)

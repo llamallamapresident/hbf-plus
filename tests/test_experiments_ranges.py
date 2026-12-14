@@ -6,6 +6,7 @@ import math
 import sys
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -210,9 +211,7 @@ class FigureTest(unittest.TestCase):
         self.assertEqual(table[0]["Row"], "8H+4F, drop-in")
         # Every table row is drawn: at least one value mark per row, so a
         # figure that lost its data marks fails even though its PDF is not empty.
-        per_figure = {}
-        for r in table:
-            per_figure[r["Figure"]] = per_figure.get(r["Figure"], 0) + 1
+        per_figure = Counter(r["Figure"] for r in table)
         figure_of = {
             "f_ranges_capacity": "capacity",
             "f_ranges_drivers": "8H+4F gain",

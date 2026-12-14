@@ -28,7 +28,6 @@ class WriteTableTest(unittest.TestCase):
             with mock.patch.object(common, "TABLES", Path(tmp)):
                 common.write_table("t_demo", ["trace", "ratio"], [["traceA", 1.5]])
             data = (Path(tmp) / "t_demo.csv").read_bytes()
-        self.assertNotIn(b"\r", data)
         self.assertEqual(data, b"trace,ratio\ntraceA,1.5\n")
 
 
