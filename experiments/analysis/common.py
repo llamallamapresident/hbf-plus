@@ -155,7 +155,7 @@ def write_table(
     """
     TABLES.mkdir(parents=True, exist_ok=True)
     with (TABLES / f"{name}.csv").open("w", newline="") as f:
-        writer = csv.writer(f)
+        writer = csv.writer(f, lineterminator="\n")
         writer.writerow(header)
         writer.writerows(rows)
     if not tex or name not in REPORT_TABLES:
