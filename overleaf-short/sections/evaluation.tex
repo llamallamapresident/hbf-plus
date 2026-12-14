@@ -62,14 +62,13 @@ SLO, or 90\% on the other traces. Its SLO capacity is the largest load it
 sustains, interpolated between simulated loads. A flash tier's life is its
 capacity times its P/E cycles, divided by the bytes written per day. KIOXIA
 rates the CM7-V for 3 drive writes per day over five years. Latencies come
-from TokenSim's analytical operator model, its only latency model that
-responds to HBM bandwidth.
+from TokenSim's analytical model, the only one that responds to HBM bandwidth.
 
 \paragraph{Runs.} TokenSim is deterministic, so each configuration runs once.
 Five non-overlapping 20-minute windows of traceA give 95\% confidence
 intervals. The 5{,}188 main configurations and the 758 runs of
-Section~\ref{sec:repro}'s step-cost profiles and control ran on AWS spot instances for
-about 1{,}490 core-hours.
+Section~\ref{sec:repro}'s profiles and control took about 1{,}490 core-hours on
+AWS spot instances.
 
 \subsection{H1. The HBF-2 Penalty Depends on the Fixed Step Cost}
 \label{sec:repro}
@@ -200,8 +199,8 @@ drop-in stalls, and \textsf{8H+4F} then leads it by only \BUDGETMEDIAGAIN{}.
 Host DRAM behaves the same way. Replacing the four SSDs with 1 or 2\,TiB of
 host DRAM, or with eight CXL memory expanders, gains \DRAMTIERGAIN{} under
 drop-in, as much as HBF. With background writes the mean gain is at most
-\DRAMTIERASYNC{}. On \DRAMDRY{}, no read hits the 1\,TiB tier, so its gain comes
-only from not waiting for SSD writes.
+\DRAMTIERASYNC{}. On \DRAMDRY{}, no read hits the 1\,TiB tier, so it gains only by
+not waiting for SSD writes.
 
 \begin{table}[t]
 \centering

@@ -26,7 +26,7 @@ must wait on flash reads (C1), flash must be read more than it is written
 HBF-2 changed the HBM and the flash at once. Its slowdown has three possible
 causes. The simulator may omit fixed per-step costs, such as tensor-parallel
 all-reduces and kernel launches. HBF-2's package halves the HBM. The flash
-itself may add little over SSDs if requests rarely wait on it.
+may add little over SSDs if requests rarely wait on it.
 
 We build \texttt{hbf-plus}, a fork of TokenSim-HBF, the version of TokenSim
 behind \hbfsucks. It adds a flash device model from four HBF simulators,
