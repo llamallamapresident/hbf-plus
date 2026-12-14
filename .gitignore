@@ -32,4 +32,3 @@ __pycache__/
 /overleaf*/*.fls
 /overleaf*/*.out
 /overleaf*/*.synctex.gz
-/overleaf*/main.pdf
