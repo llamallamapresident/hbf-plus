@@ -90,6 +90,13 @@ def num(x):
         return math.nan
 
 
+def round_up(x: float, digits: int = 0) -> float:
+    """``x`` rounded up to ``digits`` decimals, for a maximum the report states
+    after "at most". A tolerance keeps exact values such as 2.0 from becoming 2.1."""
+    scale = 10**digits
+    return math.ceil(x * scale - 1e-9) / scale
+
+
 def load_rows():
     with SUMMARY.open() as f:
         return list(csv.DictReader(f))

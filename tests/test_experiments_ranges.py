@@ -166,9 +166,19 @@ class FigureTest(unittest.TestCase):
         points = price_points("8H+4F", "dropin", lambda g, s, h: g)
         points.update(price_points("4H+4F", "async", lambda g, s, h: -1.0))
         costs = ranges.cost_rows(points)
-        figs, tables = common.FIGS, common.TABLES
+        figs, tables, real_save = common.FIGS, common.TABLES, ranges.save
+        marks = {}
+
+        def counting_save(fig, name):
+            # Scatter marks only: the reference line at 1.0 is a line too.
+            marks[name] = sum(
+                len(c.get_offsets()) for ax in fig.axes for c in ax.collections
+            )
+            real_save(fig, name)
+
         with tempfile.TemporaryDirectory() as tmp:
             common.FIGS = common.TABLES = Path(tmp)
+            ranges.save = counting_save
             try:
                 ranges.fig_ranges_capacity(spans)
                 ranges.fig_ranges_drivers(factors)
@@ -180,6 +190,7 @@ class FigureTest(unittest.TestCase):
                     table = list(csv.DictReader(f))
             finally:
                 common.FIGS, common.TABLES = figs, tables
+                ranges.save = real_save
         # A row name can recur across figures, so the figure is part of the key.
         rows = {(r["Figure"], r["Row"]): r for r in table}
         capacity = rows[("capacity", "8H+4F, drop-in")]
@@ -197,6 +208,18 @@ class FigureTest(unittest.TestCase):
         )
         # Drop-in rows come first, in the figure's order.
         self.assertEqual(table[0]["Row"], "8H+4F, drop-in")
+        # Every table row is drawn: at least one value mark per row, so a
+        # figure that lost its data marks fails even though its PDF is not empty.
+        per_figure = {}
+        for r in table:
+            per_figure[r["Figure"]] = per_figure.get(r["Figure"], 0) + 1
+        figure_of = {
+            "f_ranges_capacity": "capacity",
+            "f_ranges_drivers": "8H+4F gain",
+            "f_ranges_cost": "break-even $/GB",
+        }
+        for name, figure in figure_of.items():
+            self.assertGreaterEqual(marks[name], per_figure[figure], name)
 
 
 if __name__ == "__main__":

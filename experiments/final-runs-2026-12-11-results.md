@@ -45,6 +45,11 @@ This note reports every control and every prediction, hits and misses.
 | C4, determinism | 396 of 396 equal | holds |
 | C5, across experiments | 63 of 63 equal | holds |
 
+> Superseded 12/13/2026: the counters below do not show that every block in DRAM is also in HBM, so the explanation that follows is a hypothesis that no run has tested.
+> They show that 8H+DRAM1T records no DRAM hit on traceA, traceB and coder, while thinking records hits in 7 of its 15 cells, so a DRAM share smaller than HBM's KV does not by itself rule hits out.
+> The store's prefix scan stops at the first missing or unready block, and DRAM keeps its own access order and readiness rules, so capacity alone does not decide which blocks each tier holds, and no run traced residency.
+> What the counters do support is narrower: on those three traces 8H+DRAM1T gains without DRAM serving any read.
+
 The C3 failure has a capacity explanation.
 8H+DRAM1T gives each GPU a 128 GiB share of host DRAM, and each GPU's own KV cache holds 5.91 million tokens at 32 KiB, 180 GiB (our arithmetic).
 The store saves every block and evicts the oldest, and so does HBM, so with a smaller DRAM every block in DRAM is also in HBM and no load can hit it.
@@ -96,6 +101,8 @@ P9 and P10 show that across the parameter range the media change latency by a fe
 > So the rule matters with blocking writes when garbage collection copies.
 
 - **E4D:** with blocking writes the best eviction and admission rule changes in 6 of 8 settings, and the ten rules lie within 1.2% to 1.5% of each other's mean latency (0.1% to 0.8% in E4), so the choice of rule does not matter at these loads.
+> Superseded 12/13/2026: in the E6Z bullet, linear placement reaches 1.668 at Zipf 1 (1.62 is its value at Zipf 1.2), and in the E6P bullet, prefetch off changes Qwen3-235B's mean time between tokens by up to 1.4% (4H+4F with half the experts in HBF at load 0.25), above the bullet's 1% or less (`tables/t_expert_skew.csv`, `results/summary.csv`).
+
 - **E6Z:** EPLB keeps the GPUs balanced up to Zipf 2 (imbalance 1.001).
   Linear placement reaches 1.62 and round robin 2.14, and mean time between tokens differs by 3% or less among the three.
   Experts in HBF on 4H+4F at load 0.5 raise mean time between tokens from 64 ms to 99 ms (half) and 141 ms (all) at Zipf 1, and from 51 ms to 58 ms and 104 ms at Zipf 2.

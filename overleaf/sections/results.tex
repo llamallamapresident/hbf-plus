@@ -54,7 +54,8 @@ bandwidth, so at half bandwidth the step takes 9.7\,ms, 1.15 times as long.
 Adding a fixed 7.8\,ms per step to the snapshot, close to the 7.2\,ms our step
 spends outside HBM reads, lowers its traceA ratio from 1.93 to 1.18 times.
 Removing that fixed part from our simulator raises our ratio from 1.15 to 1.95
-times. The size of the HBF-2 penalty therefore depends on the time each decode
+times. These snapshot runs were made outside our repository, and their inputs
+and outputs are not archived with it. The size of the HBF-2 penalty therefore depends on the time each decode
 step spends outside HBM transfers, which a pure roofline leaves out.
 
 TokenSim's all-reduce formula may overstate that fixed cost. It charges
@@ -327,11 +328,12 @@ less, which our load grid cannot resolve.}
 Host memory in place of flash tells the same story. Replacing the four SSDs of
 \textsf{8H+SSD4} with 1 or 2\,TiB of host DRAM, or with eight CXL memory
 expanders, gains \DRAMTIERGAIN{} under drop-in, as much as HBF. With
-asynchronous writes it gains at most \DRAMTIERASYNC{}. On \DRAMDRY{},
-\textsf{8H+DRAM1T} serves no reads from DRAM at all. Each GPU's 128\,GiB share
-of the DRAM is smaller than the 180\,GiB of KV in its own HBM, so every block
-in DRAM is also in HBM. \textsf{8H+DRAM1T}'s gain on those traces comes
-entirely from not waiting for SSD writes. Putting 1\,TiB of DRAM in front of
+asynchronous writes it gains at most \DRAMTIERASYNC{}. Both figures are
+geometric means over the four traces. On \DRAMDRY{}, \textsf{8H+DRAM1T} serves
+no reads from DRAM at all, so its gain on those traces comes from not waiting
+for SSD writes. Each GPU's 128\,GiB share of the DRAM is smaller than the
+180\,GiB of KV in its own HBM. That fits DRAM adding little that HBM does not
+already cache, but we did not trace which blocks each tier held. Putting 1\,TiB of DRAM in front of
 the four SSDs changes capacity by only \DRAMSSD{}, so a DRAM cache does not
 remove the SSD write stalls.
 
@@ -533,8 +535,8 @@ native load, moving the 8 least-used experts raises the time between tokens
 \HALFHBFLOW{} times under Zipf exponent 1 and \HALFHBFHIGH{} times under
 exponent 2. The more skewed the routing, the less often the least-used experts
 are picked. The simulator prefetches each layer's weights from HBF before the
-layer runs. Without prefetch, every layer waits one HBF read latency in every
-step, which lengthens the MoE model's time between tokens by at most
+layer runs. Without prefetch, each layer whose weights sit in HBF waits one HBF read
+latency in every step, which lengthens the MoE model's time between tokens by at most
 \MOEPREFETCH{}. The dense model behaves the same way. Moving all of
 Qwen3-32B's feed-forward weights to HBF costs \textsf{4H+4F} \DENSEWEIGHTLOSS{}
 of its capacity, depending on the trace, and turning prefetch off changes
