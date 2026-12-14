@@ -16,11 +16,12 @@ simulator's latency model ignores the fixed cost of
 tensor-parallel communication in each decode step. That fixed cost sets the
 penalty. With the kernels of today's fastest engine, halving HBM lengthens a
 decode step \HALFONEPRACTICE{} times, and with the best published kernels
-combined \HALFONESOTA{} times. Even then, the design runs only
-\PAPERRATIOSOTA{} times slower than its baseline. The slowdown comes from the
-lost HBM rather than from the flash. Halving HBM cuts SLO capacity, the highest
-load served within the SLO, by 14 to 16\% in our runs and by
-\PKGLOSSABSOTA{} with the best published kernels. Adding HBF beside full HBM raises
+combined \HALFONESOTA{} times. The design's latency then reaches
+\PAPERRATIOSOTA{} times its baseline's, still below twofold. The slowdown comes
+from the lost HBM rather than from the flash. Halving HBM cuts SLO capacity, the
+highest load served within the SLO, by 14 to 16\% in our runs. On two traces it
+costs \PKGLOSSABPRACTICE{} to \PKGLOSSABRAGGED{} once attention launches are
+counted as engines run them. Adding HBF beside full HBM raises
 capacity by \MEDIAGAIN{} when each serving step must wait for its flash writes,
 because HBF absorbs writes faster than SSDs. Holding the SSDs to their
 five-year write rating removes most of their write stalls and cuts that gain to

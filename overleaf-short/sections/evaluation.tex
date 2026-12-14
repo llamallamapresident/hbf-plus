@@ -68,9 +68,8 @@ responds to HBM bandwidth.
 \paragraph{Runs.} TokenSim is deterministic, so each configuration runs once.
 Five non-overlapping 20-minute windows of traceA give 95\% confidence
 intervals. The 5{,}188 main configurations and the 758 runs of
-Section~\ref{sec:repro}'s step-cost profiles ran on AWS spot instances for
-about 1{,}490 core-hours. Seven closed-loop runs past overload stopped early, and
-none sets a capacity.
+Section~\ref{sec:repro}'s step-cost profiles and control ran on AWS spot instances for
+about 1{,}490 core-hours.
 
 \subsection{H1. The HBF-2 Penalty Depends on the Fixed Step Cost}
 \label{sec:repro}
@@ -102,8 +101,7 @@ step columns give a batch-1 step on full HBM, its fixed part and the
 half-HBM step over the full one. Capacity is the change relative to
 \textsf{8H+SSD4} with the same model under drop-in writes, a geometric mean
 over traceA and traceB. HBF-2 gives its mean latency over SSD12's on traceA.
-One launch is our runs' model with the profiles' count of attention
-launches.}
+One launch is our runs with the profiles' launch count.}
 \label{tab:fixed}
 \begin{tabular}{l r r r r r r r}
 \toprule
@@ -125,32 +123,32 @@ profiles built from published measurements (Table~\ref{tab:fixed}). Our runs
 keep TokenSim's 3\,$\mu$s per kernel, calibrated by
 AIConfigurator~\cite{aiconfigurator}. They price each all-reduce at the
 8.1\,$\mu$s that vLLM's kernel takes on a stock B200, where TokenSim's formula
-charges 39\,$\mu$s. \emph{Practice} models the fastest production engine on a
-B200 today. Its kernel times come from vLLM, SGLang and TensorRT-LLM kernels
-measured under CUDA graphs. It fuses each RMSNorm into the preceding
+charges 39\,$\mu$s. \emph{Practice} models today's fastest production engine on a
+B200, with vLLM, SGLang and TensorRT-LLM kernels timed under CUDA graphs. It
+fuses each RMSNorm into the preceding
 all-reduce, as vLLM does by default on Blackwell~\cite{vllmfusion}, and uses
 SGLang's 5.4\,$\mu$s all-reduce. \emph{SOTA} (state of the art) combines the
 best published kernels. A megakernel runs the whole forward pass as one
 persistent kernel, fuses away the small kernels and halves the fixed time of
 the rest~\cite{hazymegakernel,mpk,forgemegakernel}. An all-reduce without
-barriers takes 2.4\,$\mu$s~\cite{everyus,sifar}. Overlapping communication
-with computation hides little at decode batch
-sizes~\cite{tokenweave,monomoe}, so both profiles keep every all-reduce on the
-critical path. Both launch one attention kernel per layer and phase, as
-FlashInfer does~\cite{flashinfer}. TokenSim launches one per 128-token context
-bucket and scales a prefix-hit chunk's launch with its prefix. A control,
-\emph{one launch}, applies only the profiles' count to our runs.
+barriers takes 2.4\,$\mu$s~\cite{everyus,sifar}. Overlap hides little at
+decode batch sizes~\cite{tokenweave,monomoe}, so both profiles keep every all-reduce on the
+critical path. Both launch one attention kernel per layer for prefill and one
+for decode, as FlashInfer does~\cite{flashinfer}. TokenSim launches one per
+128-token context bucket and scales a prefill chunk's launch with the length of
+its cached prefix. A control, \emph{one launch}, gives our runs only this
+launch count.
 
-Practice leaves \FIXEDPRACTICE{}\,ms of fixed cost in a batch-1 step and SOTA
-\FIXEDSOTA{}\,ms, so halving HBM lengthens the step \HALFONEPRACTICE{} and
-\HALFONESOTA{} times. HBF-2's mean latency rises to \PAPERRATIOPRACTICE{} and
-\PAPERRATIOSOTA{} times SSD12's, against \PAPERRATIORAGGED{} under the control,
-still below the paper's factor of two. Capacity responds less, because large
-batches near capacity spread the fixed cost. On traceA and traceB, halving HBM
-costs \PKGLOSSABPRACTICE{} and \PKGLOSSABSOTA{} of SLO capacity, against
-\PKGLOSSABRAGGED{} under the control and \PKGLOSSABOURS{} in our runs. Real engines pay at least practice's fixed cost. On four B200s at batch 1,
-SGLang and vLLM take 6.5 and 7.3\,ms per token~\cite{eventtensor}, where
-practice charges 4.9\,ms.
+Halving HBM lengthens a batch-1 step \HALFONEPRACTICE{} times under practice
+and \HALFONESOTA{} under SOTA. HBF-2's mean latency rises to \PAPERRATIOPRACTICE{} and
+\PAPERRATIOSOTA{} times SSD12's, against \PAPERRATIORAGGED{} under the control.
+All stay below the paper's factor of two. Large batches near capacity spread
+the fixed cost, so capacity moves less. On traceA and traceB, halving HBM costs
+\PKGLOSSABPRACTICE{} and \PKGLOSSABSOTA{} of SLO capacity, against
+\PKGLOSSABRAGGED{} under the control and \PKGLOSSABOURS{} in our runs. The
+launch count alone causes this rise. Real engines pay more fixed cost than
+practice. On four B200s at batch 1, SGLang and vLLM take 6.5 and 7.3\,ms per
+token~\cite{eventtensor}, against practice's 4.9\,ms.
 
 The three corrections of Section~\ref{sec:fixes} nearly cancel, and the traceA
 ratio ends at \COMPAREFIXED{}. Once I/O is batched, a 3.75 times faster flash
@@ -325,7 +323,6 @@ Server DRAM now costs \DRAMPRICE{} per GB~\cite{dramprice}, more than HBM,
 but a DGX B200 already holds 2\,TB of it~\cite{dgxb200}. Using 1\,TiB of that
 memory in place of the SSDs cuts cost per token by \DRAMHELDPCT{} under
 drop-in, against \MEDIACOSTPCT{} for \textsf{8H+4F}. Bought at today's price,
-the same tier cuts it by \DRAMBOUGHTPCT{} and breaks even up to
-\DRAMBREAKEVEN{} per GB. With background writes, it pays off only below
-\DRAMBREAKEVENASYNC{} per GB. HBF's advantage over DRAM, 16\,TiB per node at
+it cuts cost by \DRAMBOUGHTPCT{} and breaks even up to \DRAMBREAKEVEN{} per
+GB, or \DRAMBREAKEVENASYNC{} with background writes. HBF's advantage over DRAM, 16\,TiB per node at
 a projected \$1.55/GB, matters only once reused KV outgrows host memory.

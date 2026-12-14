@@ -11,9 +11,10 @@ TokenSim's behavior. Within the latency target, the study's half-HBM design is
 only \PAPERTRACEA{} times slower than its SSD baseline. The reported twofold
 slowdown comes from a latency model without fixed per-step costs. With today's
 fastest engine, halving HBM lengthens a decode step \HALFONEPRACTICE{} times.
-With the best published kernels combined, it lengthens the step
-\HALFONESOTA{} times, yet the design is only \PAPERRATIOSOTA{} times slower and
-loses \PKGLOSSABSOTA{} of capacity. Flash plays no
+With the best published kernels combined, the step lengthens
+\HALFONESOTA{} times and the design's latency \PAPERRATIOSOTA{} times, still
+below twofold. Halving HBM costs \PKGLOSSABOURS{} to
+\PKGLOSSABRAGGED{} of capacity across our latency models, and flash plays no
 part in this loss. In a package larger than today's, HBF beside full HBM
 raises capacity by \MEDIAGAIN{} over SSDs when writes block each step. Host
 DRAM in place of the SSDs gains as much and, if already in the server, costs

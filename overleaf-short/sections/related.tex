@@ -16,8 +16,8 @@ model derives HBF's break-even price analytically~\cite{hbfcost}.
 persistent kernel and remove most launch gaps~\cite{hazymegakernel,mpk,eventtensor}.
 Barrier-free collectives bring a small all-reduce close to the hardware's
 latency~\cite{everyus,sifar}. Overlap hides communication only with
-many tokens per step~\cite{tokenweave}, unless the model is retrained so that
-each layer reads an older residual~\cite{ladderresidual}.
+many tokens per step~\cite{tokenweave} or a retrained
+model~\cite{ladderresidual}.
 
 \paragraph{KV offload and flash caching.} We port the policies and write paths
 of Mooncake, LMCache, SGLang HiCache and vLLM's offloading

@@ -22,12 +22,13 @@ cost than real engines pay across GPUs, so it probably overstates today's
 half-HBM penalty. The SOTA profile combines techniques that no system has yet
 shown together across GPUs, and it transfers all-reduce savings measured on
 GB200 and H200 to the B200. Our runs also keep TokenSim's attention launches.
-It charges one for each 128-token context bucket and scales a prefix-hit
+TokenSim charges one for each 128-token context bucket and scales a prefix-hit
 chunk's launch with its prefix. A control that charges one launch per phase
-raises \textsf{8H+SSD4}'s
-capacity \CAPVSOURSRAGGED{} times. It moves the loss from halving HBM from
-\PKGLOSSABOURS{} to \PKGLOSSABRAGGED{} and \textsf{8H+4F}'s drop-in gain from
-\MEDIAABOURS{} to \MEDIAABRAGGED{}, so our runs understate both. Our reproduction runs the setup \hbfsucks
+raises \textsf{8H+SSD4}'s capacity \CAPVSOURSRAGGED{} times on traceA and
+traceB. Halving HBM then costs \PKGLOSSABRAGGED{}, against \PKGLOSSABOURS{} in
+our runs, and \textsf{8H+4F} gains \MEDIAABRAGGED{} under drop-in writes,
+against \MEDIAABOURS{}. Our runs therefore understate both the HBM loss and
+HBF's gain beside full HBM. Our reproduction runs the setup \hbfsucks
 describes on a later version of its simulator rather than repeating its exact
 runs. TokenSim also simulates one rank per tensor-parallel group, which assumes
 that all ranks behave alike.

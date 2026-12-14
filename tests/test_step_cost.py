@@ -14,6 +14,7 @@ import unittest
 from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "experiments") not in sys.path:
@@ -264,6 +265,51 @@ class ProfileStepTest(unittest.TestCase):
         ratio = scaled / alone  # TokenSim scales the launch with the work
         self.assertGreater(ratio, 100)
         self.assertAlmostEqual(once, 11.6 + (alone - 11.6) * ratio, places=6)
+
+    def test_without_the_flag_prefix_hits_scale_as_in_tokensim(self):
+        plain = step_breakdown.decode_backend(self.hw, "opt-in", "full")
+        self.hw.step_costs["t"] = profile(ragged_attention=0)
+        try:
+            flagged = step_breakdown.decode_backend(self.hw, "opt-in", "full", "t")
+        finally:
+            del self.hw.step_costs["t"]
+        for q_len, kv_len in ((512, 30_000), (64, 1_000), (2_048, 2_049)):
+            self.assertEqual(  # bitwise, not approximately
+                plain._attention_prefill(1, q_len, kv_len),
+                flagged._attention_prefill(1, q_len, kv_len),
+            )
+
+    def test_a_mixed_step_pays_one_attention_launch_per_phase(self):
+        def prefill(tokens):
+            return SimpleNamespace(
+                step_tokens=tokens,
+                num_computed_tokens=0,
+                generation_idx=0,
+                needs_recompute=False,
+                context_len=tokens,
+                is_context_build=True,
+                query_tokens=tokens,
+                decode_graph_eligible=False,
+            )
+
+        def step(ragged):
+            self.hw.step_costs["t"] = profile(
+                attention_launch_us=11.6, ragged_attention=ragged
+            )
+            backend = step_breakdown.decode_backend(self.hw, "opt-in", "full", "t")
+            # Two prefill shapes without a cached prefix, three decode buckets.
+            requests = [prefill(256), prefill(512)]
+            for context in (100, 1000, 3000):
+                (request,) = step_breakdown.decode_requests(1, context)
+                requests.append(request)
+            return backend.estimate_step_latency(requests) * 1e6
+
+        try:
+            saved = step(0) - step(1)
+        finally:
+            del self.hw.step_costs["t"]
+        # (2 - 1) prefill launches and (3 - 1) decode launches per layer.
+        self.assertAlmostEqual(saved, 3 * 11.6 * 64, places=6)
 
     def test_ragged_attention_is_a_flag(self):
         with self.assertRaises(ConfigurationError):

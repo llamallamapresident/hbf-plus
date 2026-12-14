@@ -23,11 +23,12 @@ A load is sustained when 95% of requests meet the service-level objective (SLO),
   With the kernels of today's fastest engine on a B200 (`practice`), halving HBM lengthens a batch-1 decode step 1.32 times.
   With a megakernel and a barrier-free all-reduce from recent research (`sota`), it lengthens the step 1.51 times.
   Measured engines take 1.3 to 1.5 times `practice`'s step on four GPUs, so `practice` likely overstates today's penalty, and no system has yet shown `sota` across GPUs.
-  In the FIXED runs, HBF-2's mean latency on traceA becomes 1.32 and 1.50 times SSD12's, against 1.22 in the main runs, still below the paper's twice.
-  Halving HBM costs 16% and 17% of capacity on traceA and traceB, against 13% in the main runs, because large batches near capacity spread the fixed cost.
+  In the FIXED runs, HBF-2's mean latency on traceA becomes 1.32 and 1.50 times SSD12's, against 1.22 in the main runs, still below the paper's twofold slowdown.
+  Under `practice` and `sota`, halving HBM costs 16% and 17% of capacity over traceA and traceB, against 13% in the main runs.
+  The attention launch count below causes this rise.
 - TokenSim charges an attention launch for each 128-token decode context bucket and scales a prefix-hit chunk's launch with its prefix, where engines launch one ragged kernel per layer.
   Both profiles count one launch, and the `ragged` control applies only that count to the main runs' model.
-  It raises `8H+SSD4`'s capacity 1.62 times and moves the loss from halving HBM to 18%, so the main runs' absolute capacities are conservative.
+  It raises `8H+SSD4`'s capacity 1.62 times over traceA and traceB, and halving HBM then costs 18%, so the main runs' absolute capacities are conservative.
 - The loss comes from the HBM that HBF displaces.
   Halving HBM with the same SSDs costs 16% of SLO capacity.
   Under the paper's blocking writes, HBF added beside full HBM (`8H+4F`) gains 13%, more than the 11% that 16 SSDs gain, because it absorbs the writes faster.

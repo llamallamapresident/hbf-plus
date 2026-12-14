@@ -175,11 +175,13 @@ The last column is `8H+SSD4`'s own drop-in capacity over the main runs'.
 | `practice` | -16% | +7% | +34% | +27% | 1.32 | 1.59 |
 | `sota` | -17% | +6% | +34% | +26% | 1.50 | 1.71 |
 
-* The fixed step cost moves the low-load latency ratio from 1.24 under `ragged` to 1.32 and 1.50, and all three stay below the paper's twice.
+* The fixed step cost moves the low-load latency ratio from 1.24 under `ragged` to 1.32 and 1.50, and all three stay below the paper's twofold slowdown.
 * The fixed step cost barely moves capacity, because large batches near capacity spread it over many tokens.
   The loss from halving HBM is 16 to 18% under `ragged`, `practice` and `sota`.
 * The attention launch count moves capacity.
-  The main runs charge more launches, so `ragged` sustains about 1.6 times their load, and the drop-in gains of `8H+4F` and host DRAM grow.
+  The main runs charge more launches, so `ragged` sustains about 1.6 times their load.
+  It explains the whole rise in the loss from halving HBM, and the smaller fixed costs of `practice` and `sota` trim that loss by 1 to 2 points.
+  The drop-in gains of `8H+4F` and host DRAM grow with it.
 * With asynchronous writes, `8H+4F` stays within 2% of `8H+SSD4` under every model, and host DRAM falls 4 to 5% behind it under `ragged`, `practice` and `sota`.
 
 ## What the profiles leave out

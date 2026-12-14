@@ -42,10 +42,10 @@ configurations on eight traces.
 latency target, HBF-2 is \PAPERTRACEA{} times slower than SSD12 in our
 simulator and about twice as slow in the paper's snapshot. With today's fastest
 engine, halving HBM lengthens a decode step \HALFONEPRACTICE{} times, and with
-the best published kernels combined \HALFONESOTA{} times. Even then, HBF-2
-is only \PAPERRATIOSOTA{} times slower.
+the best published kernels combined \HALFONESOTA{} times, where HBF-2's
+latency reaches \PAPERRATIOSOTA{} times SSD12's.
 \item HBF-2's loss comes from the package. Halving HBM costs 14 to 16\% of
-capacity in our runs and \PKGLOSSABSOTA{} with the best published kernels.
+capacity in our runs.
 HBF beside full HBM gains \MEDIAGAIN{} when each step waits for its flash
 writes. With background writes, four SSDs match it, because the production
 traces rarely read KV back from flash.
