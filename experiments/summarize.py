@@ -330,7 +330,7 @@ def main(argv=None):
     # old summary, whose rows --only cannot rebuild.
     partial = out.with_name(out.name + ".partial")
     with partial.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=columns)
+        writer = csv.DictWriter(f, fieldnames=columns, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
     os.replace(partial, out)

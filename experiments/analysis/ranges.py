@@ -32,7 +32,16 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
 from . import cost
-from .common import INK, MUTED, STYLE, TRACES, capacity_table, save, write_table
+from .common import (
+    INK,
+    MUTED,
+    STYLE,
+    TRACES,
+    at_most,
+    capacity_table,
+    save,
+    write_table,
+)
 from .coverage import budget_capacities
 from .package import geometric_mean
 from .robust import measured_capacity
@@ -450,7 +459,7 @@ def range_numbers(factors, costs):
         values["RANGEFACTORS"] = f"{min(others):.1f} to {max(others):.1f}"
     params = [swing(found) for _, found, labeled in factors if not labeled]
     if params:
-        values["RANGEPARAMS"] = f"{max(params):.1f}"
+        values["RANGEPARAMS"] = at_most(max(params), 1)
     for system, policy, _, none, sets in costs:
         if (system, policy) == ("4H+4F", "dropin"):
             values["COSTFOURNONE"] = f"{none} of {sets}"

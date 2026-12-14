@@ -55,7 +55,9 @@ Adding a fixed 7.8\,ms per step to the snapshot, close to the 7.2\,ms our step
 spends outside HBM reads, lowers its traceA ratio from 1.93 to 1.18 times.
 Removing that fixed part from our simulator raises our ratio from 1.15 to 1.95
 times. The size of the HBF-2 penalty therefore depends on the time each decode
-step spends outside HBM transfers, which a pure roofline leaves out.
+step spends outside HBM transfers, which a pure roofline leaves out. These
+snapshot runs were made outside our repository, and their inputs and outputs
+are not archived with it.
 
 TokenSim's all-reduce formula may overstate that fixed cost. It charges
 39\,$\mu$s for each all-reduce at batch 1, while vLLM's custom all-reduce,
@@ -108,7 +110,7 @@ saturation these delays compound in the queue. The paper's own snapshot behaves
 the same way on traceA, where the faster medium cuts latency by 2.6\% at 1
 request per second, 22\% at 9 and 67\% at 16. We therefore could not reproduce
 the paper's change of under 1\% for Qwen3-32B on traceA. With all corrections
-the change is \MEDIAFIXED{} on traceA and at most 0.9\% on any trace. Flash
+the change is \MEDIAFIXED{} on traceA and under 1\% on any trace. Flash
 reads thus stay off the critical path, so C1 fails as the paper found. A
 faster medium cannot remove the remaining penalty.
 
@@ -327,18 +329,19 @@ less, which our load grid cannot resolve.}
 Host memory in place of flash tells the same story. Replacing the four SSDs of
 \textsf{8H+SSD4} with 1 or 2\,TiB of host DRAM, or with eight CXL memory
 expanders, gains \DRAMTIERGAIN{} under drop-in, as much as HBF. With
-asynchronous writes it gains at most \DRAMTIERASYNC{}. On \DRAMDRY{},
-\textsf{8H+DRAM1T} serves no reads from DRAM at all. Each GPU's 128\,GiB share
-of the DRAM is smaller than the 180\,GiB of KV in its own HBM, so every block
-in DRAM is also in HBM. \textsf{8H+DRAM1T}'s gain on those traces comes
-entirely from not waiting for SSD writes. Putting 1\,TiB of DRAM in front of
+asynchronous writes it gains at most \DRAMTIERASYNC{}. Both figures are
+geometric means over the four traces. On \DRAMDRY{}, \textsf{8H+DRAM1T} serves
+no reads from DRAM at all, so its gain on those traces comes from not waiting
+for SSD writes. Each GPU's 128\,GiB share of the DRAM is smaller than the
+180\,GiB of KV in its own HBM. That fits DRAM adding little that HBM does not
+already cache, but we did not trace which blocks each tier held. Putting 1\,TiB of DRAM in front of
 the four SSDs changes capacity by only \DRAMSSD{}, so a DRAM cache does not
 remove the SSD write stalls.
 
 Write-back alone writes about as much as drop-in, because nearly every prompt
 block eventually leaves the GPU (Figure~\ref{fig:policies}). The two
-reuse-aware policies cut flash writes by \WRITECUT{}. They raise mean latency
-by at most 3.1\% over drop-in's, and on \textsf{8H+SSD4} they lower it by up to
+reuse-aware policies cut flash writes by \WRITECUT{}. At the low load they raise
+mean latency by at most 3.1\% over drop-in's, and on \textsf{8H+SSD4} they lower it by up to
 20\% because they write in the background.
 
 \begin{figure}[t]
@@ -533,8 +536,8 @@ native load, moving the 8 least-used experts raises the time between tokens
 \HALFHBFLOW{} times under Zipf exponent 1 and \HALFHBFHIGH{} times under
 exponent 2. The more skewed the routing, the less often the least-used experts
 are picked. The simulator prefetches each layer's weights from HBF before the
-layer runs. Without prefetch, every layer waits one HBF read latency in every
-step, which lengthens the MoE model's time between tokens by at most
+layer runs. Without prefetch, each layer whose weights sit in HBF waits one HBF read
+latency in every step, which lengthens the MoE model's time between tokens by at most
 \MOEPREFETCH{}. The dense model behaves the same way. Moving all of
 Qwen3-32B's feed-forward weights to HBF costs \textsf{4H+4F} \DENSEWEIGHTLOSS{}
 of its capacity, depending on the trace, and turning prefetch off changes

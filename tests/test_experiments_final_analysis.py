@@ -193,6 +193,7 @@ class SkewNumbersTest(unittest.TestCase):
             skew_arm("eplb", "16", "measured", 0.5, 1.001, 0.0372),
             skew_arm("eplb", "16", "measured", 0.875, 1.001, 0.0711),  # other load
             skew_arm("eplb", "8", "2", 0.5, 1.000, 0.0305),  # other routing
+            skew_arm("eplb", "8", "1.5", 0.5, 1.0013, 0.0328),  # rounds up
             skew_arm("linear", "", "measured", 0.5, 1.341, 0.0368),
             skew_arm("linear", "", "1", 0.5, 1.667, 0.0355),
             skew_arm("round_robin", "", "2", 0.5, 1.941, 0.0324),
@@ -208,8 +209,24 @@ class SkewNumbersTest(unittest.TestCase):
         values = weights.skew_numbers(arms, skew)
         self.assertEqual(values["EPLBEIGHT"], "36.3")
         self.assertEqual(values["EPLBMORE"], "37.2 and 42.6")
-        self.assertEqual(values["SKEWEPLB"], "1.001")
+        # A maximum stated after "at most" rounds up: 1.0013 gives 1.002.
+        self.assertEqual(values["SKEWEPLB"], "1.002")
         self.assertEqual(values["SKEWLINEAR"], "1.34 to 1.67")
         self.assertEqual(values["SKEWROUND"], "1.94 to 1.94")
         self.assertEqual(values["HALFHBFLOW"], "1.50")
         self.assertEqual(values["HALFHBFHIGH"], "1.10")
+
+
+@unittest.skipUnless(HAS_MATPLOTLIB, "matplotlib not installed")
+class RoundUpTest(unittest.TestCase):
+    def test_rounds_up_and_keeps_exact_values(self):
+        from analysis.common import at_most, round_up
+
+        self.assertEqual(round_up(1.424, 1), 1.5)
+        self.assertEqual(round_up(2.0429, 1), 2.1)
+        self.assertEqual(round_up(1.0013, 3), 1.002)
+        self.assertEqual(round_up(2.0, 1), 2.0)
+        self.assertEqual(round_up(1.001, 3), 1.001)
+        self.assertEqual(round_up(0.1 + 0.2, 1), 0.3)
+        self.assertEqual(at_most(2.0, 1), "2.0")
+        self.assertEqual(at_most(1.0013, 3), "1.002")

@@ -90,7 +90,7 @@ step. TokenSim's latency model adds a fixed cost for all-reduces and kernel
 launches, 7.2\,ms of an 8.4\,ms step at batch 1. Halving the bandwidth thus
 lengthens the step only 1.15 times. Adding a fixed 7.8\,ms per step to the
 snapshot lowers its ratio to 1.18 times, and removing the fixed part from our
-fork raises ours to 1.95 times.
+fork raises ours to 1.95 times. These snapshot runs are not archived.
 
 \begin{table}[t]
 \centering
@@ -199,9 +199,8 @@ drop-in stalls, and \textsf{8H+4F} then leads it by only \BUDGETMEDIAGAIN{}.
 
 Host DRAM behaves the same way. Replacing the four SSDs with 1 or 2\,TiB of
 host DRAM, or with eight CXL memory expanders, gains \DRAMTIERGAIN{} under
-drop-in, as much as HBF. With background writes the gain is at most
-\DRAMTIERASYNC{}. On \DRAMDRY{}, no read hits the 1\,TiB tier, because each
-GPU's 128\,GiB share is smaller than the KV its own HBM holds. Its gain comes
+drop-in, as much as HBF. With background writes the mean gain is at most
+\DRAMTIERASYNC{}. On \DRAMDRY{}, no read hits the 1\,TiB tier, so its gain comes
 only from not waiting for SSD writes.
 
 \begin{table}[t]
@@ -243,13 +242,13 @@ load than \textsf{8H+SSD4} despite half the HBM, because drop-in writes each
 
 Write-back alone writes about as much as drop-in, because nearly every prompt
 block leaves the GPU. The reuse-aware policies cut flash writes by
-\WRITECUT{} and raise mean latency by at most 3.1\%. Within the SLO, drop-in
+\WRITECUT{} and at the low load raise mean latency by at most 3.1\%. Within the SLO, drop-in
 writes 17 to 366\,TB of KV per node per day (Table~\ref{tab:endurance}). At the
 middle load, four SSDs then last 1.3 years on the median trace, and SLC HBF
 lasts over a decade. TLC HBF lasts about a year on the median trace and under
 half a year on the worst. The reuse-aware policies extend every medium's life
 fourfold. The snapshot behind \hbfsucks counts each flash write twice, so
-the paper's 48 to 140\,TB per day may be doubled.
+the paper's 48 to 140\,TB per day may be twice the true volume.
 
 \begin{table}[t]
 \centering
@@ -281,7 +280,8 @@ latency model move it by \RANGEFACTORS{} points. Kernel latencies measured
 with vLLM on a stock B200 halve the full-HBM systems' capacity but keep their
 order, and 128- or 512-token blocks move capacity by under 3\%. Against a real
 vLLM server on one L40S GPU, the analytical model came within 4\% of the median
-time per output token.
+time per output token. Its median time to first token was 35 to 37\% low, and one GPU
+leaves the all-reduce untested.
 
 \subsection{MoE Weights and Cost}
 \label{sec:cost}

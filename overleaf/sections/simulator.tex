@@ -242,9 +242,9 @@ the server reported. At every load, the analytical latency model gives a median
 time per output token within 4\% of the server's. Its share of requests meeting
 the SLO is within one request of the server's. Its median time to first token
 (TTFT) is 35 to 37\%, or 43 to 50\,ms, below the server's. That gap is close to
-the 25 to 53\,ms per request that vLLM's own timers place outside queueing and
-prefill. It is at most 2.5\% of the 2\,s TTFT bound and applies to every
-system alike. A planted 25\% error in
+the 22 to 53\,ms of mean TTFT that vLLM's own timers place outside queueing and
+prefill. It is about 2.5\% of the 2\,s TTFT bound, and we have not measured
+how much it moves any capacity. A planted 25\% error in
 time per output token fails the same comparison at every load. The check covers
 one GPU at low load, so it does not test the all-reduce between GPUs, the
 scheduler near saturation, B200 rates or any flash tier.
