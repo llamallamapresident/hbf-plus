@@ -67,9 +67,9 @@ responds to HBM bandwidth.
 
 \paragraph{Runs.} TokenSim is deterministic, so each configuration runs once.
 Five non-overlapping 20-minute windows of traceA give 95\% confidence
-intervals. The 5{,}188 main configurations ran on AWS spot instances for about
-1{,}370 core-hours, and the 192 runs of Section~\ref{sec:repro}'s step-cost
-profiles on one laptop. Seven closed-loop runs past overload stopped early, and
+intervals. The 5{,}188 main configurations and the 758 runs of
+Section~\ref{sec:repro}'s step-cost profiles ran on AWS spot instances for
+about 1{,}490 core-hours. Seven closed-loop runs past overload stopped early, and
 none sets a capacity.
 
 \subsection{H1. The HBF-2 Penalty Depends on the Fixed Step Cost}
@@ -96,12 +96,14 @@ fork raises ours to 1.95 times.
 \begin{table}[t]
 \centering
 \footnotesize
-\setlength{\tabcolsep}{2.2pt}
+\setlength{\tabcolsep}{1.5pt}
 \caption{The decode step and SLO capacity under each fixed-cost model. The
 step columns give a batch-1 step on full HBM, its fixed part and the
 half-HBM step over the full one. Capacity is the change relative to
 \textsf{8H+SSD4} with the same model under drop-in writes, a geometric mean
-over traceA and traceB. HBF-2 gives its mean latency over SSD12's on traceA.}
+over traceA and traceB. HBF-2 gives its mean latency over SSD12's on traceA.
+One launch is our runs' model with the profiles' count of attention
+launches.}
 \label{tab:fixed}
 \begin{tabular}{l r r r r r r r}
 \toprule
@@ -111,6 +113,7 @@ Model & All & Fixed & Half & \textsf{4H+SSD4} & \textsf{4H+4F} & \textsf{8H+4F} 
 \midrule
 TokenSim & \STEPTOKENSIM & \FIXEDTOKENSIM & \HALFONETOKENSIM & -- & -- & -- & -- \\
 Our runs & \STEPOURS & \FIXEDOURS & \HALFONEOURS & \PKGABOURS & \HBFTWOABOURS & \MEDIAABOURS & \PAPERRATIOOURS \\
+One launch & \STEPRAGGED & \FIXEDRAGGED & \HALFONERAGGED & \PKGABRAGGED & \HBFTWOABRAGGED & \MEDIAABRAGGED & \PAPERRATIORAGGED \\
 Practice & \STEPPRACTICE & \FIXEDPRACTICE & \HALFONEPRACTICE & \PKGABPRACTICE & \HBFTWOABPRACTICE & \MEDIAABPRACTICE & \PAPERRATIOPRACTICE \\
 SOTA & \STEPSOTA & \FIXEDSOTA & \HALFONESOTA & \PKGABSOTA & \HBFTWOABSOTA & \MEDIAABSOTA & \PAPERRATIOSOTA \\
 \bottomrule
@@ -133,21 +136,21 @@ the rest~\cite{hazymegakernel,mpk,forgemegakernel}. An all-reduce without
 barriers takes 2.4\,$\mu$s~\cite{everyus,sifar}. Overlapping communication
 with computation hides little at decode batch
 sizes~\cite{tokenweave,monomoe}, so both profiles keep every all-reduce on the
-critical path. Both run one attention kernel per layer for the whole batch, as
-FlashInfer does~\cite{flashinfer}, while TokenSim prices each context-length
-bucket as its own kernel.
+critical path. Both launch one attention kernel per layer and phase, as
+FlashInfer does~\cite{flashinfer}. TokenSim launches one per 128-token context
+bucket and scales a prefix-hit chunk's launch with its prefix. A control,
+\emph{one launch}, applies only the profiles' count to our runs.
 
 Practice leaves \FIXEDPRACTICE{}\,ms of fixed cost in a batch-1 step and SOTA
 \FIXEDSOTA{}\,ms, so halving HBM lengthens the step \HALFONEPRACTICE{} and
-\HALFONESOTA{} times. On traceA and traceB, halving HBM costs
-\PKGLOSSABPRACTICE{} and \PKGLOSSABSOTA{} of SLO capacity, against
-\PKGLOSSABOURS{} in our runs. HBF-2's mean latency rises to
-\PAPERRATIOPRACTICE{} and \PAPERRATIOSOTA{} times SSD12's, still below the
-paper's factor of two. Real engines pay at least practice's fixed cost. Event
-Tensor measured Qwen3-32B at batch 1 on four B200s at 6.5\,ms per token with
-SGLang and 7.3\,ms with vLLM~\cite{eventtensor}, where practice charges
-4.9\,ms. Its megakernel ran only 6\% faster than vLLM, so no system has yet
-shown SOTA across GPUs.
+\HALFONESOTA{} times. HBF-2's mean latency rises to \PAPERRATIOPRACTICE{} and
+\PAPERRATIOSOTA{} times SSD12's, against \PAPERRATIORAGGED{} under the control,
+still below the paper's factor of two. Capacity responds less, because large
+batches near capacity spread the fixed cost. On traceA and traceB, halving HBM
+costs \PKGLOSSABPRACTICE{} and \PKGLOSSABSOTA{} of SLO capacity, against
+\PKGLOSSABRAGGED{} under the control and \PKGLOSSABOURS{} in our runs. Real engines pay at least practice's fixed cost. On four B200s at batch 1,
+SGLang and vLLM take 6.5 and 7.3\,ms per token~\cite{eventtensor}, where
+practice charges 4.9\,ms.
 
 The three corrections of Section~\ref{sec:fixes} nearly cancel, and the traceA
 ratio ends at \COMPAREFIXED{}. Once I/O is batched, a 3.75 times faster flash
@@ -324,6 +327,5 @@ memory in place of the SSDs cuts cost per token by \DRAMHELDPCT{} under
 drop-in, against \MEDIACOSTPCT{} for \textsf{8H+4F}. Bought at today's price,
 the same tier cuts it by \DRAMBOUGHTPCT{} and breaks even up to
 \DRAMBREAKEVEN{} per GB. With background writes, it pays off only below
-\DRAMBREAKEVENASYNC{} per GB. HBF's advantage over DRAM is size and price, up
-to 16\,TiB per node at a projected \$1.55/GB, which matters only once reused
-KV outgrows host memory.
+\DRAMBREAKEVENASYNC{} per GB. HBF's advantage over DRAM, 16\,TiB per node at
+a projected \$1.55/GB, matters only once reused KV outgrows host memory.

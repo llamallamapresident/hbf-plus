@@ -62,7 +62,8 @@ the step only 1.15 times. Our runs price the all-reduce from a measured B200
 kernel, whose fixed cost is smaller than TokenSim's, so the step lengthens 1.28
 to 1.38 times. With the kernels of today's fastest engine, it lengthens
 \HALFPRACTICE{} times, and with the best published kernels combined
-\HALFSOTA{} times. Correcting three modeling problems in the paper's setup
+\HALFSOTA{} times. Even then, HBF-2's latency is only \PAPERRATIOSOTA{} times
+SSD12's. Correcting three modeling problems in the paper's setup
 leaves the latency ratio at \COMPAREFIXED{}.
 \item The slowdown comes from the HBM that HBF-2 gives up. Halving HBM reduces
 SLO capacity, the highest load a system serves within the SLO, by \PKGLOSS{}

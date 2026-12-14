@@ -39,10 +39,11 @@ fixed time, so our runs price the all-reduce from its measured time on a B200.
 With that price, halving HBM lengthens a step 1.28 to 1.38 times, between the
 two simulators' values. With the kernels of today's fastest engine it
 lengthens a step \HALFPRACTICE{} times, and with the best published kernels
-combined \HALFSOTA{} times. Faster kernels therefore make HBM matter more, and
-the penalty would grow toward the paper's as they remove the fixed cost. In
-every model, what remains of the penalty is the cost of giving up half of the
-HBM.
+combined \HALFSOTA{} times. Faster kernels therefore make HBM matter more at
+low load, where HBF-2's latency ratio rises to \PAPERRATIOSOTA{}. Near capacity,
+large batches spread the fixed cost, and halving HBM costs \PKGLOSSABPRACTICE{}
+to \PKGLOSSABSOTA{} of capacity under either profile. In every model, what
+remains of the penalty is the cost of giving up half of the HBM.
 
 \subsection{Lessons for HBF}
 

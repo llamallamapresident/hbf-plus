@@ -35,14 +35,15 @@ HBF for mixture-of-experts (MoE) models. It also corrects three modeling
 errors and adds the fixed step costs of production engines and recent
 research. Every addition is an option whose default reproduces upstream
 TokenSim. Our control systems cross full or half HBM with SSDs or HBF to
-separate the effect of the HBM from that of the flash. We simulate 5{,}380
+separate the effect of the HBM from that of the flash. We simulate 5{,}946
 configurations on eight traces.
 \begin{itemize}
 \item The HBF-2 penalty depends on the fixed step cost. Within the
 latency target, HBF-2 is \PAPERTRACEA{} times slower than SSD12 in our
 simulator and about twice as slow in the paper's snapshot. With today's fastest
 engine, halving HBM lengthens a decode step \HALFONEPRACTICE{} times, and with
-the best published kernels combined \HALFONESOTA{} times.
+the best published kernels combined \HALFONESOTA{} times. Even then, HBF-2
+is only \PAPERRATIOSOTA{} times slower.
 \item HBF-2's loss comes from the package. Halving HBM costs 14 to 16\% of
 capacity in our runs and \PKGLOSSABSOTA{} with the best published kernels.
 HBF beside full HBM gains \MEDIAGAIN{} when each step waits for its flash

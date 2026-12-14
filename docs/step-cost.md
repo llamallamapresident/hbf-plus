@@ -160,7 +160,27 @@ A cell holds about 2.5 GB of memory, so a 32 GB machine runs at most 8 workers.
 The 758 cells ran on four AWS instances instead (`launch.py up FIXED --machines 4 --workers 44`).
 Each profile's loads sit 0.25 apart and reach past the capacity its steps should give, so one pass brackets every 95% SLO crossing.
 `summarize.py --only FIXED` replaces only FIXED's rows and keeps every other row of `summary.csv` as it is, so a checkout that holds only some cell folders can add the experiment.
-`experiments/analysis/step_cost.py` writes `t_step_cost` and the `STEP*`, `FIXED*`, `HALF*` and `*AB*` macros of `numbers.tex`.
+`experiments/analysis/step_cost.py` writes `t_step_cost` and the `STEP*`, `FIXED*`, `HALF*`, `CAPVSOURS*` and `*AB*` macros of `numbers.tex`.
+
+### Results
+
+Capacity changes are against `8H+SSD4` under the same model and drop-in writes, as a geometric mean over traceA and traceB.
+HBF-2 / SSD12 is HBF-2's mean latency over SSD12's on traceA at loads that both sustain.
+The last column is `8H+SSD4`'s own drop-in capacity over the main runs'.
+
+| Model | `4H+SSD4` | `4H+4F` | `8H+4F` | `8H+DRAM1T` | HBF-2 / SSD12 | `8H+SSD4` capacity |
+|---|---|---|---|---|---|---|
+| Main runs | -13% | +4% | +19% | +20% | 1.22 | 1.00 |
+| `ragged` | -18% | +3% | +32% | +26% | 1.24 | 1.62 |
+| `practice` | -16% | +7% | +34% | +27% | 1.32 | 1.59 |
+| `sota` | -17% | +6% | +34% | +26% | 1.50 | 1.71 |
+
+* The fixed step cost moves the low-load latency ratio from 1.24 under `ragged` to 1.32 and 1.50, and all three stay below the paper's twice.
+* The fixed step cost barely moves capacity, because large batches near capacity spread it over many tokens.
+  The loss from halving HBM is 16 to 18% under `ragged`, `practice` and `sota`.
+* The attention launch count moves capacity.
+  The main runs charge more launches, so `ragged` sustains about 1.6 times their load, and the drop-in gains of `8H+4F` and host DRAM grow.
+* With asynchronous writes, `8H+4F` stays within 2% of `8H+SSD4` under every model, and host DRAM falls 4 to 5% behind it under `ragged`, `practice` and `sota`.
 
 ## What the profiles leave out
 

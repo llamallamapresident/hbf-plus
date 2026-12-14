@@ -130,7 +130,7 @@ custom all-reduce measured on a stock B200, in place of TokenSim's formula for
 the HGX B200 node (Section~\ref{sec:repro}). One check in
 Section~\ref{sec:sensitivity} uses measured latencies for every kernel, and
 Section~\ref{sec:fixedcost} reruns the package comparison under two step-cost
-profiles on traceA and traceB. Each step batches at most 256 sequences and 8{,}192 tokens.
+profiles and a control on traceA and traceB. Each step batches at most 256 sequences and 8{,}192 tokens.
 KV is paged in 16-token blocks because the Bailian traces publish their prefix
 hashes at that size. Merging hashes into larger blocks is exact, but splitting
 them cannot reveal sharing the trace did not record. We therefore test 128-

@@ -139,7 +139,8 @@ covers batches 1 and 64 with 1{,}024 and 4{,}096 cached tokens. Capacity is
 SLO capacity relative to \textsf{8H+SSD4} under the same fixed-cost model and
 drop-in writes, a geometric mean over traceA and traceB.
 HBF-2 gives its mean latency over SSD12's on traceA at loads that both
-sustain.}
+sustain. ``Ours, one launch'' is our runs' model with the profiles' count of
+attention launches.}
 \label{tab:fixed}
 \input{tables/t_step_cost.tex}
 \end{table*}
@@ -178,21 +179,51 @@ tensor-parallel all-reduce stays on the critical path at small
 batches~\cite{monomoe}. MPK's in-kernel overlap shortens a small model's step
 at four GPUs only about 1.1 times~\cite{mpk}, so both profiles keep every
 all-reduce exposed. Ladder Residual recovers 72 to 79\% of what removing all
-communication would gain at batch 1, but only after retraining the model so
-that each layer reads an older residual~\cite{ladderresidual}. Both profiles run one attention kernel per
-layer for a whole batch, as FlashInfer does~\cite{flashinfer}. TokenSim instead
-prices each 128-token context bucket as its own kernel. At high load our runs
-therefore charge more fixed time per step than either profile.
+communication would gain at batch 1. It needs the model retrained so that each
+layer reads an older residual~\cite{ladderresidual}.
+
+\paragraph{Attention launches.} Both profiles also count attention launches as
+engines run them. FlashInfer runs one attention kernel per layer for a whole
+batch~\cite{flashinfer}. TokenSim instead prices each 128-token context bucket
+as its own kernel with its own launch. It also prices a prefill chunk on a
+cached prefix as the chunk alone times the ratio of their work, launch
+included. A 512-token chunk on a 30{,}000-token prefix thus pays the launch
+about 116 times per layer. Both profiles charge one launch per phase and one
+per chunk. A control applies only this accounting to our runs' model, so it
+separates the accounting from the fixed step cost (``Ours, one launch'' in
+Table~\ref{tab:fixed}).
 
 \paragraph{Results.} Practice leaves \FIXEDPRACTICE{}\,ms of fixed cost in a
 \STEPPRACTICE{}\,ms batch-1 step, and SOTA \FIXEDSOTA{}\,ms in
 \STEPSOTA{}\,ms. Halving HBM bandwidth lengthens a step \HALFPRACTICE{}
 times under practice and \HALFSOTA{} times under SOTA, against
-\HALFOURS{} times in our runs. On traceA and traceB, halving HBM with the same
-SSDs changes capacity by \PKGABPRACTICE{} under practice and \PKGABSOTA{} under
-SOTA, against \PKGABOURS{} in our runs. HBF-2's mean latency on traceA becomes
-\PAPERRATIOPRACTICE{} times SSD12's under practice and \PAPERRATIOSOTA{} times
-under SOTA, against \PAPERRATIOOURS{} times in our runs.
+\HALFOURS{} times in our runs. At low load this penalty shows up in latency.
+HBF-2's mean latency on traceA becomes \PAPERRATIOPRACTICE{} times SSD12's
+under practice and \PAPERRATIOSOTA{} times under SOTA. It is
+\PAPERRATIOOURS{} in our runs and \PAPERRATIORAGGED{} under the control, so
+the fixed step cost causes the rise. Even SOTA stays well below the paper's
+factor of two.
+
+Capacity responds less. Near capacity, large batches spread the fixed cost
+over many tokens, and the smaller HBM also holds less KV cache, which no fixed
+cost changes. On traceA and traceB, halving HBM with the same SSDs changes
+capacity by \PKGABPRACTICE{} under practice and \PKGABSOTA{} under SOTA. The
+control alone gives \PKGABRAGGED{}, against \PKGABOURS{} in our runs, so the
+attention accounting explains most of the larger loss.
+\textsf{4H+4F} gains \HBFTWOABRAGGED{} to \HBFTWOABPRACTICE{} over
+\textsf{8H+SSD4} under the three models, so HBF still makes up for the halved
+HBM.
+
+The control also shows that our runs' capacities are conservative. It raises
+\textsf{8H+SSD4}'s capacity \CAPVSOURSRAGGED{} times, and practice and SOTA
+raise it \CAPVSOURSPRACTICE{} and \CAPVSOURSSOTA{} times. A trace replayed
+faster waits on the same drop-in writes in less time, so SSD write stalls
+weigh more at these loads. \textsf{8H+4F}'s gain over
+\textsf{8H+SSD4} grows from \MEDIAABOURS{} in our runs to \MEDIAABRAGGED{}
+under the control, and host DRAM's from \DRAMABOURS{} to \DRAMABRAGGED{}. With
+asynchronous writes, \textsf{8H+4F} stays within 2\% of \textsf{8H+SSD4} under
+every model, and host DRAM changes capacity by \ASYNCDRAMABRAGGED{} to
+\ASYNCDRAMABPRACTICE{} under the control and both profiles.
 
 \paragraph{A check against measured engines.} Event Tensor's authors timed
 Qwen3-32B at batch 1 on a stock B200~\cite{eventtensor}. On one GPU, SGLang

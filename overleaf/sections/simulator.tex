@@ -47,7 +47,7 @@ Command credits & \textbf{off}, per channel & OCP, HBF-EventLab \\
 Bandwidth & \textbf{array rate}, min(array, link, power, credits) & \hbfsucks, OCP~\cite{hbfsucks,ocphbf} \\
 Devices & \textbf{manual}, 9 presets & the sources of Table~\ref{tab:hbfparams}, SSD and CXL datasheets \\
 \multicolumn{3}{l}{\textit{Latency model}} \\
-Fixed step cost & \textbf{TokenSim}, practice, SOTA & vLLM, SGLang, TensorRT-LLM, megakernels, barrier-free all-reduce~\cite{vllmfusion,hazymegakernel,everyus} \\
+Fixed step cost & \textbf{TokenSim}, practice, SOTA, one-launch control & vLLM, SGLang, TensorRT-LLM, megakernels, barrier-free all-reduce~\cite{vllmfusion,hazymegakernel,everyus} \\
 \multicolumn{3}{l}{\textit{MoE}} \\
 Weights in HBF & \textbf{off}, a share of FFN or experts, alone or in the KV stacks & \hthree, FLINT~\cite{h3,flint} \\
 Experts read per step & \textbf{one per token-expert pair}, expected number touched & \\

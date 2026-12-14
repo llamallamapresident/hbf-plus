@@ -82,8 +82,8 @@ def profile_rows(rows, profile):
     ]
 
 
-def capacities(rows, profile, policy):
-    """SLO capacity ratios to 8H+SSD4 on traceA and traceB, by system."""
+def series_capacities(rows, profile, policy):
+    """(system, trace) -> (SLO capacity, censored) for 8H+SSD4 and SYSTEMS."""
     picked = profile_rows(rows, profile)
     if profile is None:
         control = "E2" if policy == "dropin" else "E3C"
@@ -96,6 +96,23 @@ def capacities(rows, profile, policy):
         caps.update(
             capacity_table(picked, experiment, [system], policy=policy, traces=TRACES)
         )
+    return caps
+
+
+def base_capacity(rows, profile, policy="dropin"):
+    """8H+SSD4's SLO capacity, a geometric mean over traceA and traceB."""
+    caps = series_capacities(rows, profile, policy)
+    values = [
+        caps[("8H+SSD4", t)][0]
+        for t in TRACES
+        if ("8H+SSD4", t) in caps and not caps[("8H+SSD4", t)][1]
+    ]
+    return geometric_mean(values) if len(values) == len(TRACES) else None
+
+
+def capacities(rows, profile, policy):
+    """SLO capacity ratios to 8H+SSD4 on traceA and traceB, by system."""
+    caps = series_capacities(rows, profile, policy)
     ratios = {}
     for system in SYSTEMS:
         values = [
@@ -145,6 +162,7 @@ def table_step_cost(rows):
         values[label] = (step, fixed, ratios, drop, paper)
         if has_runs:
             values[(label, "async")] = capacities(rows, profile, "async")
+            values[(label, "base")] = base_capacity(rows, profile)
     write_table(
         "t_step_cost",
         [
@@ -181,7 +199,8 @@ def step_cost_numbers(values) -> dict:
 
     ``<SYSTEM>AB<PROFILE>`` is a system's capacity change against 8H+SSD4 on
     traceA and traceB with drop-in writes, ``ASYNC<SYSTEM>AB<PROFILE>`` with
-    asynchronous writes.
+    asynchronous writes. ``CAPVSOURS<PROFILE>`` is 8H+SSD4's own drop-in
+    capacity over the main runs', a geometric mean over the two traces.
     """
     macros = {}
     for label, stem in MACRO.items():
@@ -191,6 +210,10 @@ def step_cost_numbers(values) -> dict:
         macros[f"HALFONE{stem}"] = f"{ratios[0]:.2f}"
         macros[f"HALF{stem}"] = f"{min(ratios):.2f} to {max(ratios):.2f}"
         found = {f"PAPERRATIO{stem}": None if paper is None else f"{paper:.2f}"}
+        base, ours = values.get((label, "base")), values.get(("Our runs", "base"))
+        found[f"CAPVSOURS{stem}"] = (
+            None if base is None or not ours else f"{base / ours:.2f}"
+        )
         later = values.get((label, "async")) or {}
         for system, name in CHANGE.items():
             found[f"{name}AB{stem}"] = change(drop.get(system))

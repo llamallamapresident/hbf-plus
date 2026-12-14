@@ -92,8 +92,9 @@ Each cell writes `experiments/results/<experiment>/<cell id>/`.
 
 A cell is finished when `result.json` exists.
 A cell takes 1 to 30 minutes of one core.
-The matrix has 5,304 single-node cells, 116 of them SMOKE and SMOKEX.
-The 5,297 finished cells in `summary.csv` took about 1,368 core-hours by their recorded wall times (`sim_wall_s`), in the final runs of 12/11/2026.
+The matrix has 6,062 single-node cells, 116 of them SMOKE and SMOKEX.
+The 5,297 finished cells of the final runs of 12/11/2026 took about 1,368 core-hours by their recorded wall times (`sim_wall_s`).
+FIXED's 758 cells, run on 12/13/2026, took about 122 more, so `summary.csv` holds 6,055 finished cells.
 The 1,425 finished cells of the coverage experiments (SMOKEX aside) took about 374 of them, and the 1,422 cells of SCEN and TORNADO about 443.
 Machines short of memory can rerun failed cells with fewer workers.
 An AGX cell holds all 392 WEKA trees in memory and peaks near 4 GB, so AGX needs at most one worker per 4 GB of memory.
