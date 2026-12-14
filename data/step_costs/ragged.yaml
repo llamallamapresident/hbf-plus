@@ -1,0 +1,23 @@
+schema_version: 1
+profile_id: ragged
+description: >-
+  A control for the practice and sota profiles: the main runs' latency model
+  with only their attention launch accounting. Each phase's attention runs as
+  one ragged kernel per layer, and a prefix-hit prefill chunk pays its launch
+  once whatever the length of its cached prefix. Kernel launches, memory
+  efficiencies and all-reduces stay the device's and topology's, so the
+  difference between this profile and the main runs is the accounting alone.
+sources:
+  flashinfer-ragged-attention:
+    grade: B
+    reference: https://arxiv.org/abs/2501.01005
+    notes: >-
+      FlashInfer and FlashAttention run one variable-length attention kernel
+      per layer for a whole ragged batch, cached prefix included. TokenSim
+      prices each prefill shape and each 128-token decode context bucket as
+      its own kernel, and scales a prefix-hit chunk's whole attention latency,
+      launch included, by the ratio of its work to the work without the
+      prefix.
+analytical:
+  source_id: flashinfer-ragged-attention
+  ragged_attention: 1

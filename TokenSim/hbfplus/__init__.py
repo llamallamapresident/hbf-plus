@@ -12,6 +12,8 @@ docs/hbf-plus.md documents every option. Modules in this package:
 * ``shared_stacks``: weights that share the KV tier's HBF stacks (capacity and
   read lane).
 * ``write_buffer``: the bounded memory of asynchronous KV writes in flight.
+* ``step_cost``: fixed per-step cost profiles of the analytical latency model
+  (``data/step_costs``, docs/step-cost.md).
 
 Hooks in existing TokenSim files carry an ``hbf-plus`` comment
 (``git grep -n hbf-plus``):
@@ -33,4 +35,10 @@ Hooks in existing TokenSim files carry an ``hbf-plus`` comment
   distinct-expert fix).
 * Results and command line: ``reporting/export.py``, ``results.py`` and
   ``cli/arguments.py``, ``cli/configuration.py``, ``cli/run.py``.
+* Step cost: ``operator_data/analytical/gpu.py`` (per-table and per-operator
+  launches), ``latency/operator_table/composition.py`` and ``parallel.py``
+  (all-reduce saving, floor and exposure), ``latency/operator_table/backend.py``
+  (ragged attention, the profile in ``describe``), ``latency/speculative.py``,
+  ``hardware/context.py`` (the catalog), ``config/simulation.py``,
+  ``cli/hbfplus_arguments.py`` and ``llm/engine/worker.py``.
 """

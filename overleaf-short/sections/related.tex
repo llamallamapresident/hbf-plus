@@ -1,35 +1,28 @@
 \section{Related Work}
 \label{sec:related}
 
-\paragraph{HBF simulators.} TokenSim-HBF models complete serving with a simple
-flash model~\cite{hbfsucks}. MBZUAI's HBFSim derives planes, garbage
-collection and a write buffer from a concrete die design~\cite{hbfsimmbzuai}.
-UCSC's HBFSim runs MQSim flash timing inside vLLM kernels~\cite{hbfsimucsc},
-HBF-Sim models HBF within the GPU memory hierarchy~\cite{hbfsimecnu}, and
-HBF-EventLab models the OCP protocol with its command
-credits~\cite{hbfeventlab}. None of these models a KV store with eviction,
-admission and write policies under production traces. We port their device
-effects into TokenSim and test which matter.
+\paragraph{HBF simulators and designs.} TokenSim-HBF models a whole serving
+system with a simple flash model~\cite{hbfsucks}. MBZUAI's and UCSC's
+HBFSim, HBF-Sim and HBF-EventLab model the die, the memory hierarchy and the OCP
+protocol~\cite{hbfsimmbzuai,hbfsimucsc,hbfsimecnu,hbfeventlab}, but none models
+a KV store's policies. \hthree and a pooled base die keep all of the HBM, as
+our \textsf{8H+4F} does~\cite{h3,hbfpool}, and replacing all of it stalls the
+GPU~\cite{hma}. FLINT and DASH read weights from HBF~\cite{flint,dash}. Other
+designs keep the KV of running requests or agents in
+HBF~\cite{kyung,sparsetier,splash,seta,hotcold,lachesis,laflash}, and a cost
+model derives HBF's break-even price analytically~\cite{hbfcost}.
 
-\paragraph{HBF system designs.} SK hynix's \hthree design and a pooled base die keep
-all of the HBM, as our \textsf{8H+4F} does, and chain HBF behind
-it~\cite{h3,hbfpool}. Atassi
-et al.\ find that replacing all of the HBM with flash stalls the
-GPU~\cite{hma}, and our package results point the same way for KV caching. FLINT and
-DASH read model weights from HBF~\cite{flint,dash}, and our MoE results agree
-that weights need HBM-class read rates. Other designs keep the KV of running
-requests in HBF~\cite{kyung,sparsetier,splash}, which we do not study. The closest
-work tiers agent sessions between HBM and HBF~\cite{seta,hotcold,lachesis,laflash}.
-Our closed-loop results support its premise that HBF pays off once sessions
-outgrow HBM. A cost model derives HBF's break-even price
-analytically~\cite{hbfcost}, while we derive it from simulation.
+\paragraph{Fixed step cost.} Megakernels run a model's forward pass as one
+persistent kernel and remove most launch gaps~\cite{hazymegakernel,mpk,eventtensor}.
+Barrier-free collectives bring a small all-reduce close to the hardware's
+latency~\cite{everyus,sifar}. Overlap hides communication only with
+many tokens per step~\cite{tokenweave} or a retrained
+model~\cite{ladderresidual}.
 
-\paragraph{KV offload and flash caching.} Mooncake, LMCache, SGLang HiCache
-and vLLM's offloading connector move KV between the GPU, host memory and
-SSDs~\cite{mooncake,lmcache,sglanghicache,vllmoffload}, and we port their
-policies and write paths. Gandalf extends flash life for KV
-offloading~\cite{gandalf}, and our reuse-aware policies pursue the same goal by
-writing less. Prior work finds that sophisticated eviction often fails for
-prefix reuse~\cite{fancyeviction}. We find the same on flash, where admission
-and reclaim matter more than eviction. Our eviction policies come from ARC,
-S3-FIFO and libCacheSim~\cite{arc,s3fifo,libcachesim}.
+\paragraph{KV offload and flash caching.} We port the policies and write paths
+of Mooncake, LMCache, SGLang HiCache and vLLM's offloading
+connector~\cite{mooncake,lmcache,sglanghicache,vllmoffload}. Gandalf extends
+flash life for KV offloading~\cite{gandalf}, as our reuse-aware policies do by
+writing less. Sophisticated eviction often fails for prefix
+reuse~\cite{fancyeviction}, and on flash, admission matters more. Our eviction
+policies come from ARC, S3-FIFO and libCacheSim~\cite{arc,s3fifo,libcachesim}.

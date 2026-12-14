@@ -16,6 +16,7 @@ The experiments ([experiments/README.md](../experiments/README.md)) compare GPU 
 | `examples/storage/hbf/tokensim_hbf/` | Device presets, `stacks` and the bandwidth bound in the HBF storage plugin |
 | `TokenSim/cli/arguments.py`, `configuration.py`, `run.py` | Command-line options for EPLB placement and Zipf routing |
 | `data/devices/hbfplus/`, `data/models/qwen3-32b.yaml` | B200 packages with 2 to 8 HBM3e stacks, and the dense model of the experiments |
+| `TokenSim/hbfplus/step_cost.py`, `data/step_costs/` | Fixed per-step cost profiles of the analytical latency model ([step-cost.md](step-cost.md)) |
 | `tests/test_hbfplus.py`, `tests/test_hbfplus_device.py`, `tests/test_hbfplus_flash.py`, `tests/test_hbfplus_writes.py` | Known-answer tests |
 
 Every other change to an existing TokenSim file carries an `hbf-plus` comment.
@@ -47,6 +48,7 @@ The eviction orders are least recently used (`lru`), first in first out (`fifo`)
 | Synthetic routing | `--moe_routing_distribution`, `--moe_zipf_s`, `--moe_routing_seed` | `uniform`, `hot`, `skew`, `burst`, `zipf`, `empirical` | `uniform` | Zipf, or a measured profile (`data/moe_routing/README.md`) |
 | Measured routing profile | `--moe_routing_profile` | JSON list of per-expert shares | none | Qwen3-30B-A3B router traces, CC BY 4.0 |
 | Experts read per MoE step | `--moe_expert_count` | `pairs`, `expected` | `pairs` | see [MoE expert count](#moe-expert-count) |
+| Fixed per-step cost | `--step_cost_profile` | `practice`, `sota`, `ragged` (control) | the device's launch costs and the topology's all-reduce | production engines on B200, and megakernel and barrier-free all-reduce papers (see [step-cost.md](step-cost.md)) |
 
 `second_hit` writes a block on its `offload_admission_threshold`-th offer and remembers offers in a least-recently-used history of `offload_admission_history_factor` times the tier's capacity.
 The write budget refills at DWPD times the tier's rated capacity per day and refuses writes once the bucket is empty.

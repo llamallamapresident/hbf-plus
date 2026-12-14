@@ -8,7 +8,7 @@ but each read takes microseconds instead of the nanoseconds HBM needs. HBF
 hides this latency by reading in parallel from many planes, the independent
 arrays inside each flash die, which gives it high bandwidth for large
 transfers. Writing, which flash calls programming, is slower still. Flash must
-also erase cells before it can program them again, and every program and erase
+also erase cells before it can program them again. Every program and erase
 (P/E) cycle wears the cells, so a stack can absorb only a limited volume of
 writes over its life. No HBF part is on sale yet, so published per-stack
 figures vary widely (Table~\ref{tab:hbfparams}). Our default stack is the one
@@ -19,9 +19,9 @@ design~\cite{hbfsimmbzuai}.
 \centering
 \footnotesize
 \setlength{\tabcolsep}{2pt}
-\caption{HBF per stack in the literature and our
+\caption{Per-stack HBF figures in the literature and our
 default~\cite{hbfsucks,hbfsimmbzuai,h3,charhbf,flint,splash,readreclaim,kyung,seta,hbfsimecnu,sparsetier,hbfcost}.
-The 25\,GB/s rate divides the \hbfsucks tier bandwidth by its stack count.}
+The 25\,GB/s rate is the \hbfsucks tier bandwidth divided by its stack count.}
 \label{tab:hbfparams}
 \begin{tabular}{l l l}
 \toprule
@@ -45,7 +45,7 @@ roadmap sets out three generations~\cite{hbfroadmap}. HBF-1 (2028) fills the
 package with HBF and moves the fast memory tier to GDDR7 on the board. HBF-2
 (2030) replaces half of the HBM stacks with HBF. HBF-3 (2032) uses a larger
 interposer to fit more HBM and HBF stacks beside the GPU. \hbfsucks models
-HBF-1 and HBF-2 and compares HBF-2 against SSD12, which keeps all of the HBM
+HBF-1 and HBF-2. It compares HBF-2 against SSD12, which keeps all of the HBM
 and adds 12\,TB of SSDs, enough to match HBF-2's flash capacity on H100.
 Atassi et al.\ find that replacing all of the HBM with flash leaves the GPU
 stalled on flash's long tail latency~\cite{hma}. \hthree, a design from SK hynix,
@@ -53,11 +53,11 @@ instead keeps every HBM stack on the GPU's edge and daisy-chains an HBF stack
 behind each one~\cite{h3}. The HBF stacks sit on the same interposer, so
 chaining keeps them off the GPU's edge but still enlarges the package. A router in each HBM base die sends every access to
 the HBM or to the HBF behind it. \hthree places read-only data, such as weights and
-shared precomputed KV, in HBF and the rest in HBM, and it reports up to 2.69
+shared precomputed KV, in HBF and the rest in HBM. It reports up to 2.69
 times the throughput per watt of an HBM-only system. It assumes eight HBF
 stacks per GPU, each holding 384\,GB and reading at 1\,TB/s. Our
-\textsf{8H+4F} follows \hthree's layout but not its stacks or its use, since it
-writes KV to four HBFSim stacks. A custom base-die design
+\textsf{8H+4F} system copies only the \hthree layout. It writes KV to four
+HBFSim stacks. A custom base-die design
 also chains HBF behind HBM~\cite{hbfpool}. HBFSim's default package keeps 2 HBM
 stacks and adds 6 HBF stacks~\cite{hbfsimmbzuai}.
 
@@ -84,19 +84,20 @@ HBFSim default & MBZUAI & 2 of 8 & \textsf{2H+6F} \\
 \end{table}
 
 \paragraph{KV offload.} When the GPU's prefix cache fills up, Mooncake, LMCache
-and SGLang HiCache move KV blocks to host memory and SSDs, and they load the
+and SGLang HiCache move KV blocks to host memory and SSDs. They load the
 blocks back when a later request reuses
 them~\cite{mooncake,lmcache,sglanghicache}. This study asks whether HBF makes a
 better tier for these offloaded blocks. Other work instead keeps the KV of
 running requests in HBF, where every decode step reads it
-again~\cite{kyung,sparsetier}. That use reads flash far more often, and we do
-not study it.
+again~\cite{kyung,sparsetier}. That use reads flash far more often than
+offload does, and we do not study it.
 
 \paragraph{\hbfsucks} Li et al.\ put HBF in place of the SSDs behind
-TokenSim's KV store, which is modeled on Mooncake~\cite{hbfsucks}. Across five models, four traces and two
-GPUs, end-to-end latency rose 2 to 5.5 times, and HBF-2 on B200 was 2.0 to 2.4
-times slower than SSD12. The paper argues that a flash tier below HBM helps
-only if three conditions hold, and it finds that KV caching meets none of them.
+TokenSim's KV store, which is modeled on Mooncake~\cite{hbfsucks}. Across five
+models, four traces and two GPU types, end-to-end latency rose 2 to 5.5 times,
+and HBF-2 on B200 was 2.0 to 2.4 times slower than SSD12. The paper argues
+that a flash tier below HBM helps only if three conditions hold, and it finds
+that KV caching meets none of them.
 \begin{itemize}
 \item \emph{C1, reads on the critical path.} A faster flash medium helps only
 if requests wait for flash reads. In the paper, a medium 3.75 times
@@ -117,11 +118,12 @@ throttling.
 hardware, since no part exists yet. TokenSim-HBF, the simulator behind
 \hbfsucks, models complete serving with a simple flash model, while the other
 four model the flash device in more detail. About a dozen smaller studies each
-examine one effect. Examples are rewriting heavily read blocks before read
-disturb corrupts them (read reclaim)~\cite{readreclaim}, writing KV to flash
-only when the GPU evicts it~\cite{hotcold,charhbf}, and relaxing data retention
-to gain endurance~\cite{seta,laflash}. We keep TokenSim-HBF's serving model and
-add mechanisms from each of the other sources in Table~\ref{tab:simulators}.
+examine one effect. One studies read reclaim, which rewrites heavily read
+blocks before read disturb corrupts them~\cite{readreclaim}. Others write KV to
+flash only when the GPU evicts it~\cite{hotcold,charhbf}, or relax data
+retention to gain endurance~\cite{seta,laflash}. We keep TokenSim-HBF's serving
+model and add mechanisms from each of the other sources in
+Table~\ref{tab:simulators}.
 
 \begin{table*}[t]
 \centering

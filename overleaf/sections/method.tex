@@ -11,13 +11,13 @@ and \textsf{8H+SSD4} has eight HBM stacks per GPU and four SSDs per node
 Every HBM stack holds 24\,GiB at 1.0\,TB/s, so the GPU variants differ only in
 how many stacks they have.
 \begin{itemize}
-\item \textsf{8H+SSD4} is the baseline. It has full HBM and four CM7-V SSDs
-shared by the node, the drive \hbfsucks uses.
+\item \textsf{8H+SSD4} is the baseline. It has full HBM, and the node shares
+four CM7-V SSDs, the drive that \hbfsucks uses.
 \item \textsf{4H+4F} follows the HBF-2 layout of KAIST's roadmap and replaces
 half of each package's HBM stacks with HBFSim stacks.
 \item \textsf{8H+4F} keeps all of the HBM and adds four HBF stacks. This needs
 a larger package, with HBF beside the GPU as in HBF-3 or chained behind the HBM
-stacks as in SK hynix's \hthree~\cite{hbfroadmap,h3,hbfpool}. In the chained design our KV traffic would add at
+stacks as in SK hynix's \hthree~\cite{hbfroadmap,h3,hbfpool}. In the chained design, our KV traffic would add at
 most about 1\,GB/s per GPU to the shared link.
 \item \textsf{2H+6F} is HBFSim's default package.
 \item Two controls isolate the causes. \textsf{4H+SSD4} halves the baseline's
@@ -26,7 +26,8 @@ SSDs.
 \end{itemize}
 The first three systems and \textsf{4H+SSD4} form a two-by-two design that
 crosses full or half HBM with SSDs or HBF. \hbfsucks compared one diagonal of
-it, \textsf{8H+SSD4} against \textsf{4H+4F}, which it calls SSD12 and HBF-2.
+this design, \textsf{8H+SSD4} against \textsf{4H+4F}, which it calls SSD12
+and HBF-2.
 Comparing systems with the same flash tier, such as \textsf{8H+SSD4} and
 \textsf{4H+SSD4}, isolates the HBM. Comparing systems with the same HBM, such
 as \textsf{8H+SSD4} and \textsf{8H+4F}, isolates the flash. A sweep also tries
@@ -62,20 +63,21 @@ System & \multicolumn{2}{c}{HBM} & KV & \multicolumn{3}{c}{Flash} \\
 \paragraph{Models.} The main model is Qwen3-32B in BF16. Each GPU holds
 8.2\,GB of its weights and 32\,KiB of KV per token. The MoE model is
 Qwen3-235B-A22B, which needs 62\,GB of weights per GPU. Its router picks
-experts with the popularity measured in open router traces of Qwen3-30B-A3B on
-agentic coding tasks~\cite{routingtraces}, a smaller model that also routes
-each token to 8 of 128 experts. The most popular expert takes 4.3\% of the
+experts with the popularity measured in public router traces of Qwen3-30B-A3B on
+agentic coding tasks~\cite{routingtraces}. That smaller model also routes each
+token to 8 of 128 experts. The most popular expert takes 4.3\% of the
 picks, and the busiest GPU gets 1.34 times the mean load. DeepSeek's Expert
 Parallelism Load Balancer (EPLB) copies popular experts into 8 spare slots to
 even out the load across GPUs.
 
 \paragraph{Write policies.} A write policy decides which KV blocks go to flash
 and whether a step waits for those writes. Our baseline policy reproduces what
-\hbfsucks did. It keeps TokenSim's store exactly as it is and simply puts HBF
-where the SSDs were, so we call it drop-in. At the end of each prefill, drop-in
+\hbfsucks did. It keeps TokenSim's store as it is and puts HBF where the SSDs
+were, so we call it drop-in. At the end of each prefill, drop-in
 writes every new prompt block to flash, and the step cannot finish until those
 writes do. It admits every block and evicts the least recently used one. Our
-four other policies write in the background, so a step never waits for flash.
+four other policies write asynchronously, so a step waits for flash only when
+the write buffer fills.
 \begin{itemize}
 \item \emph{Async} writes the same blocks as drop-in.
 \item \emph{Second-hit} writes a block only when it is used a second time, as
@@ -107,26 +109,28 @@ human-driven coding agents~\cite{freeinference}, and WEKA records Claude Code
 sessions with subagents~\cite{wekatraces}. We split Mooncake's 512-token blocks
 and WEKA's 64-token blocks into 16-token blocks, which preserves the sharing
 each trace records. FreeInference already uses 16-token blocks. From
-FreeInference and WEKA we take the busiest two hours and drop requests longer than
+FreeInference and WEKA, we take the busiest two hours and drop requests longer than
 Qwen3-32B's 128K-token context.
 
 \begin{table}[t]
 \centering
 \footnotesize
 \setlength{\tabcolsep}{4pt}
-\caption{Traces at native rate. Input is the mean in thousands of tokens, and
-output the mean in tokens. Repeated is the share of prompt blocks that an
+\caption{Traces at native rate. Input and Output are mean lengths, in thousands
+of tokens and in tokens. Repeated is the share of prompt blocks that an
 earlier request already sent.}
 \label{tab:tracestats}
 \input{tables/t_trace_stats.tex}
 \end{table}
 
 \paragraph{Simulation.} Our runs use TokenSim's analytical latency model,
-because it is the only one of TokenSim's latency models that responds to
-HBM bandwidth. Its tensor-parallel all-reduces take the time of vLLM's
+because it is the only TokenSim latency model that responds to HBM bandwidth.
+Its tensor-parallel all-reduces take the time of vLLM's
 custom all-reduce measured on a stock B200, in place of TokenSim's formula for
 the HGX B200 node (Section~\ref{sec:repro}). One check in
-Section~\ref{sec:sensitivity} uses measured latencies for every kernel. Each step batches at most 256 sequences and 8{,}192 tokens.
+Section~\ref{sec:sensitivity} uses measured latencies for every kernel, and
+Section~\ref{sec:fixedcost} reruns the package comparison under two step-cost
+profiles and a control on traceA and traceB. Each step batches at most 256 sequences and 8{,}192 tokens.
 KV is paged in 16-token blocks because the Bailian traces publish their prefix
 hashes at that size. Merging hashes into larger blocks is exact, but splitting
 them cannot reveal sharing the trace did not record. We therefore test 128-
@@ -153,6 +157,7 @@ per GPU-hour, including its 8 HBM stacks, power, hosting and cost of
 capital~\cite{semianalysistco}. When a package gives up HBM stacks, we subtract
 their cost at \$12.40/GB~\cite{hbmprice}. SSDs cost \$0.75/GB~\cite{ssdprice}.
 HBF has no market price yet. Sandisk claims 8 to 16 times HBM's capacity at
-about the same price~\cite{sandiskhbf}, so we take the conservative one eighth
-of HBM's cost per bit, \$1.55/GB, and sweep from \$0.25 to \$5. Flash costs are
-spread over five years, or over the flash's wear-out life if that is shorter.
+about the same price~\cite{sandiskhbf}. We therefore take the conservative one
+eighth of HBM's cost per bit, \$1.55/GB, and sweep from \$0.25 to \$5 per GB.
+Flash costs are spread over five years, or over the flash's wear-out life if
+that is shorter.

@@ -24,6 +24,12 @@ five years, or over the flash's wear-out life when that is shorter.
   $1.55 per GB, is this project's own estimate: the HBM3e price above
   divided by 8, after the ratio in Sandisk's HBF announcement (about
   one-eighth of HBM's cost per bit). The sweep runs $0.25-5.00 per GB.
+* Server DRAM: $40.89 per GB, Capital & Compute's median retail price of new
+  DDR5 registered ECC modules in stock (December 11, 2026). No contract price
+  is published. A DGX B200 ships with 2 TB of host memory (NVIDIA DGX B200
+  datasheet), which the GPU-hour cost already pays for, so a 1 TiB DRAM tier
+  can also be priced at nothing extra. DRAM does not wear out, so it is
+  amortized over five years.
 """
 
 from __future__ import annotations
@@ -35,6 +41,8 @@ HBM3E_USD_PER_GB = 12.40
 SSD_USD_PER_GB = 22_600 / 30_000
 HBF_CENTRAL_USD_PER_GB = HBM3E_USD_PER_GB / 8  # this project's estimate
 HBF_PRICE_SWEEP = (0.25, 0.5, 1.0, 1.55, 2.0, 3.0, 5.0)
+DRAM_USD_PER_GB = 40.89
+DGX_HOST_DRAM_GB = 2e3  # the DGX B200's standard 2 TB of host memory
 AMORTIZE_YEARS = 5.0
 HOURS_PER_YEAR = 8_760.0
 GPUS = 8
@@ -109,3 +117,22 @@ def break_even_hbf_price(
     life = min(AMORTIZE_YEARS, flash_life_years) * HOURS_PER_YEAR
     per_dollar = GPUS * hbf_stacks_per_gpu * HBF_STACK_GB / life
     return (target - fixed) / per_dollar if per_dollar else float("nan")
+
+
+def dram_node_usd_per_hour(dram_gb: float, dram_usd_per_gb: float) -> float:
+    """Hourly cost of a full-HBM node whose KV tier is ``dram_gb`` of host DRAM
+    in place of SSDs; 0 $/GB prices DRAM the server already holds."""
+    dram = dram_gb * dram_usd_per_gb / (AMORTIZE_YEARS * HOURS_PER_YEAR)
+    return node_usd_per_hour(8, 0, 0, 0.0) + dram
+
+
+def break_even_dram_price(
+    capacity_ratio: float, dram_gb: float, baseline_flash_life_years: float
+) -> float:
+    """DRAM price per GB at which the DRAM node costs the same per token as the
+    8H+SSD4 baseline. Negative means no price breaks even."""
+    baseline = node_usd_per_hour(
+        8, 0, 4, 0.0, flash_life_years=baseline_flash_life_years
+    )
+    spare = baseline * capacity_ratio - dram_node_usd_per_hour(dram_gb, 0.0)
+    return spare * AMORTIZE_YEARS * HOURS_PER_YEAR / dram_gb

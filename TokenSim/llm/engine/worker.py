@@ -87,6 +87,12 @@ class LLMWorker(Worker):
         self.rank_in_dp_group = self.rank_info.rank_in_dp_group
         self.kv_cache_group_id = self.rank_info.kv_cache_group_id
         self.placement = placement
+        # hbf-plus: a step-cost profile changes the analytical launch costs
+        # and the all-reduce pricing (TokenSim/hbfplus/step_cost.py).
+        if config.step_cost_profile is not None:
+            profile = hardware.step_cost(config.step_cost_profile)
+            self.device = profile.apply_device(self.device)
+            self.placement = profile.apply_placement(self.placement)
         self.device_index = placement.device_index(self.id)
 
         self.block_size = config.block_size

@@ -1,6 +1,7 @@
 """Turn every finished cell into one row of experiments/results/summary.csv.
 
     python experiments/summarize.py
+    python experiments/summarize.py --only FIXED   # replace one experiment's rows
 
 Definitions (units in the column names):
 
@@ -31,9 +32,11 @@ Definitions (units in the column names):
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import math
+import os
 import statistics
 import sys
 from pathlib import Path
@@ -274,20 +277,63 @@ def row_for(cell_dir: Path) -> dict | None:
     return row
 
 
-def main(argv=None):
-    rows = [
-        row for d in sorted(RESULTS.glob("*/*")) if d.is_dir() and (row := row_for(d))
+def merged_rows(out: Path, experiments: list[str]) -> list[dict]:
+    """The existing summary's rows of every other experiment, then these ones.
+
+    Rows of other experiments keep their text and order, so a checkout that
+    holds only some cell folders can add an experiment without rebuilding
+    the rows it cannot summarize.
+    """
+    if not out.exists():
+        raise SystemExit(f"{out} does not exist; run summarize.py without --only")
+    missing = [name for name in experiments if not (RESULTS / name).is_dir()]
+    if missing:
+        raise SystemExit(f"no cell folders for {missing} under {RESULTS}")
+    with out.open(newline="") as f:
+        kept = [r for r in csv.DictReader(f) if r["experiment"] not in experiments]
+    fresh = [
+        row
+        for name in experiments
+        for d in sorted((RESULTS / name).glob("*"))
+        if d.is_dir() and (row := row_for(d))
     ]
+    return kept + fresh
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--only",
+        nargs="+",
+        metavar="EXPERIMENT",
+        help=(
+            "summarize only these experiments' cell folders and keep every "
+            "other row of the existing summary.csv"
+        ),
+    )
+    args = parser.parse_args(argv)
+    out = RESULTS / "summary.csv"
+    if args.only:
+        rows = merged_rows(out, args.only)
+    else:
+        rows = [
+            row
+            for d in sorted(RESULTS.glob("*/*"))
+            if d.is_dir() and (row := row_for(d))
+        ]
     columns = []
     for row in rows:
         for key in row:
             if key not in columns:
                 columns.append(key)
-    out = RESULTS / "summary.csv"
-    with out.open("w", newline="") as f:
+    # Write a sibling file and swap it in, so an interrupted run keeps the
+    # old summary, whose rows --only cannot rebuild.
+    partial = out.with_name(out.name + ".partial")
+    with partial.open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=columns)
         writer.writeheader()
         writer.writerows(rows)
+    os.replace(partial, out)
     print(f"{len(rows)} cells -> {out}")
 
 

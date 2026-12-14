@@ -15,6 +15,7 @@ Figures go to `experiments/figures/` and tables to `experiments/tables/`.
 | `matrix_robust.py` | The robustness experiments: closed-loop agent replay (AGX) and measured kernel latencies (MEAS, MEASA) |
 | `matrix_coverage.py` | The coverage experiments: built mechanisms that no earlier experiment ran |
 | `matrix_scenarios.py` | The device scenario experiments (SCEN, TORNADO) |
+| `matrix_fixed.py` | The step-cost experiment (FIXED): the package comparison under the `practice` and `sota` profiles |
 | `scenarios.csv`, `scenarios.py` | The HBF stack's parameter sets and their loader, which checks units, ranges and that each whole set delivers its stated rates |
 | `cells.py` | The cell record that the `matrix` modules build |
 | `run.py` | Runs cells in parallel and keeps each cell's inputs next to its result |
@@ -22,7 +23,7 @@ Figures go to `experiments/figures/` and tables to `experiments/tables/`.
 | `migrate_ssd_endurance.py` | Recomputes the SSD endurance columns of a `summary.csv` written before the SSD write budget used the drive's rated capacity, without the raw cells |
 | `rerun_sample.py` | Reruns a sample of finished cells and compares them with `results/summary.csv` |
 | `analyze.py`, `analysis/` | Figures, tables and the cost model from `summary.csv` (one `analysis` module per group of experiments) |
-| `step_breakdown.py` | The parts of one Qwen3-32B decode step (HBM reads, launches, all-reduces) on the full- and half-HBM packages under three all-reduce settings; `--ladder` prints the kernel optimization ladder |
+| `step_breakdown.py` | The parts of one Qwen3-32B decode step (HBM reads, launches, all-reduces) on the full- and half-HBM packages under three all-reduce settings; `--ladder` prints the kernel optimization ladder, and `--profiles` the step under each step-cost profile ([docs/step-cost.md](../docs/step-cost.md)) |
 | `kernel_ladder.py`, `ladder_tables.py` | The kernel optimization ladder: the decode step with one production optimization added per rung, from the analytical model to the fastest measured B200 kernels and the HBM speed of light |
 | `aws/launch.py` | Runs shards of the matrix on AWS spot instances |
 | `traces/` | Bailian windows (`prepare_windows.py`) and converters for the public traces |
@@ -69,8 +70,12 @@ python experiments/run.py E2 --workers 12               # run locally; finished 
 python experiments/run.py E2 --match coder_wfull_x0.5   # only cells whose id contains the text
 python experiments/run.py E2 --shard 0/2                # cells 0, 2, 4 and so on, for one of two machines
 python experiments/summarize.py
+python experiments/summarize.py --only FIXED            # replace one experiment's rows, keep the rest
 python experiments/analyze.py
 ```
+
+`summarize.py` rebuilds `summary.csv` from every cell folder present, so it needs all of them.
+A checkout that holds only some cell folders adds an experiment with `--only`, which keeps every other row as it is.
 
 Each cell writes `experiments/results/<experiment>/<cell id>/`.
 
@@ -87,8 +92,9 @@ Each cell writes `experiments/results/<experiment>/<cell id>/`.
 
 A cell is finished when `result.json` exists.
 A cell takes 1 to 30 minutes of one core.
-The matrix has 5,304 single-node cells, 116 of them SMOKE and SMOKEX.
-The 5,297 finished cells in `summary.csv` took about 1,368 core-hours by their recorded wall times (`sim_wall_s`), in the final runs of 12/11/2026.
+The matrix has 6,062 single-node cells, 116 of them SMOKE and SMOKEX.
+The 5,297 finished cells of the final runs of 12/11/2026 took about 1,368 core-hours by their recorded wall times (`sim_wall_s`).
+FIXED's 758 cells, run on 12/13/2026, took about 122 more, so `summary.csv` holds 6,055 finished cells.
 The 1,425 finished cells of the coverage experiments (SMOKEX aside) took about 374 of them, and the 1,422 cells of SCEN and TORNADO about 443.
 Machines short of memory can rerun failed cells with fewer workers.
 An AGX cell holds all 392 WEKA trees in memory and peaks near 4 GB, so AGX needs at most one worker per 4 GB of memory.
@@ -183,6 +189,12 @@ Credentials come from the AWS command-line interface's configuration (`AWS_SHARE
 | E6Z | MoE placement and experts in HBF under Zipf routing with exponents 1.2, 1.5 and 2 | 42 |
 | E6R | MoE EPLB placement with 16, 32 and 64 redundant experts | 12 |
 | E6P | weights in HBF without prefetch, for E6's MoE arms at E6's loads and E6D's dense all-weights arms on E6D's grid | 117 |
+| FIXED | the package controls, host DRAM in place of the SSDs and the paper's HBF-2 against SSD12 under the `practice` and `sota` step-cost profiles and the `ragged` control, on traceA and traceB | 758 |
+
+FIXED (`matrix_fixed.py`) asks how the fixed per-step cost changes the cost of halving HBM.
+Each cell's label names its step-cost profile ([docs/step-cost.md](../docs/step-cost.md)), and the cells without a profile are those of E2, E3C, DRAM and E1.
+The `ragged` control keeps the main runs' latency model and changes only how attention launches are counted, as both profiles also do.
+Each profile's loads sit 0.25 apart and reach past the capacity its steps should give, so one pass brackets every crossing.
 
 EXTRA files its cells under the experiments they extend: 3 under E1, 12 under E1C, 6 under E2 and 3 under E2B.
 `summary.csv` therefore holds more rows for those four experiments than their grids have.

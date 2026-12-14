@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from typing import Any, Mapping
+from TokenSim.hbfplus.step_cost import prefix_attention_launch_us
 from TokenSim.llm.llm_request import Request
 from TokenSim.operator_data.analytical import Calibration
 from TokenSim.operator_data.lookup import MissingOperatorDataError
@@ -62,7 +63,8 @@ class OperatorQueries:
             "head_dim": model.head_dim,
             "window_size": model.sliding_window,
         }
-        latency = self.query("context_attention", key).latency_us
+        estimate = self.query("context_attention", key)
+        latency = estimate.latency_us
         if kv_len > q_len:
             # Prefix-cache hit: queries attend to cached keys as well. Scale by
             # the analytical work ratio because tables assume kv_len == q_len.
@@ -92,7 +94,17 @@ class OperatorQueries:
                     full_flops, 4.0 * batch * q_len * full_keys * self.q_dim_local
                 )
             if base.flops > 0:
-                latency *= max(1.0, full_flops / base.flops)
+                # hbf-plus: under a step-cost profile's ragged_attention the
+                # chunk launches once, so only the rest scales; otherwise the
+                # launch is 0 and this is TokenSim's scaling, bit for bit
+                # (TokenSim/hbfplus/step_cost.py).
+                launch = (
+                    prefix_attention_launch_us(self.device.analytical)
+                    if estimate.match_type == "analytical"
+                    else 0.0
+                )
+                ratio = max(1.0, full_flops / base.flops)
+                latency = launch + (latency - launch) * ratio
         return latency
 
     def _attention_decode(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from typing import Mapping
+from TokenSim.hbfplus.step_cost import step_cost_allreduce
 from TokenSim.latency.base import query_tokens
 from TokenSim.llm.llm_request import Request
 
@@ -232,9 +233,7 @@ class StepComposition:
             allreduce_count = self.layers_local + self.dense_layers_local
             if not self.ep_enabled:
                 allreduce_count += self.moe_layers_local
-            latency += self.communicator.estimate_tp_collective(
-                hidden_bytes, count=allreduce_count
-            )
+            latency += self.tp_allreduce_seconds(hidden_bytes, allreduce_count)
         if self.ep_enabled and moe_comm_bytes > 0 and self.moe_layers_local:
             # One dispatch + one combine per MoE layer; measured DeepEP rows are
             # keyed by this rank's token count and the expert configuration.
@@ -250,6 +249,20 @@ class StepComposition:
         if self.parallel_config.pipeline_parallel_size > 1:
             latency += self.communicator.estimate_pp_stage_transfer(hidden_bytes)
         return latency
+
+    def tp_allreduce_seconds(self, hidden_bytes: int, count: int) -> float:
+        """Seconds of ``count`` tensor-parallel all-reduces of ``hidden_bytes``.
+
+        hbf-plus: a step-cost profile (TokenSim/hbfplus/step_cost.py) may cut
+        each call by a fixed synchronization saving, down to a floor, and
+        count only the share that no compute hides. Without one this is the
+        communicator's estimate.
+        """
+        return self.communicator.estimate_tp_collective(
+            hidden_bytes,
+            count=count,
+            adjust=step_cost_allreduce(self.device.analytical),
+        )
 
     def _per_rank_load(self, histogram: Mapping[int, int]) -> dict[int, int]:
         if self.expert_placement is None:

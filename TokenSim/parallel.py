@@ -186,20 +186,33 @@ class ParallelCommunicator:
     # -- estimates ------------------------------------------------------------
 
     def estimate_tp_collective(
-        self, bytes_: int, operation: str = "all_reduce", count: int = 1
+        self,
+        bytes_: int,
+        operation: str = "all_reduce",
+        count: int = 1,
+        adjust=None,
     ) -> float:
-        """Latency (seconds) of ``count`` identical collectives over the TP group."""
+        """Latency (seconds) of ``count`` identical collectives over the TP group.
+
+        hbf-plus: ``adjust`` maps one collective's seconds to the seconds a
+        step pays for it, as a step-cost profile does
+        (TokenSim/hbfplus/step_cost.py); the recorded latency is the adjusted one.
+        """
         if self.parallel_config.tensor_parallel_size <= 1 or bytes_ <= 0 or count <= 0:
             return 0.0
         group = self.tp_group()
         if len(group) <= 1:
             return 0.0
         estimate = self._collective(operation, bytes_, group)
-        latency = (
-            estimate.latency_s
-            * count
-            * self.parallel_config.tensor_parallel_collective_latency_scale
-        )
+        if adjust is None:
+            latency = (
+                estimate.latency_s
+                * count
+                * self.parallel_config.tensor_parallel_collective_latency_scale
+            )
+        else:
+            scale = self.parallel_config.tensor_parallel_collective_latency_scale
+            latency = count * adjust(estimate.latency_s * scale)
         self._record("tp_collective", None, bytes_ * count, latency, group, estimate)
         return latency
 

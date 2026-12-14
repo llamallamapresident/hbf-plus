@@ -1,20 +1,23 @@
 \begin{abstract}
 High-Bandwidth Flash (HBF) stacks NAND flash beside the GPU and could hold far
-more KV cache than high-bandwidth memory (HBM). A recent simulation study,
-\hbfsucks, found that HBF in place of SSDs made serving 2 to 5.5 times slower.
-We test that result with \texttt{hbf-plus}, an extended version of the
-TokenSim simulator the study used. It adds a flash device model from four HBF
-simulators, write and cache policies from SGLang, vLLM and Mooncake, and fixes
-for three modeling errors. Each is an option that defaults to TokenSim's
-behavior. Across 5{,}188 configurations, the study's half-HBM design is only
-\PAPERTRACEA{} times slower than its SSD baseline within the latency target.
-The reported twofold slowdown comes from a latency model without fixed
-per-step costs. The remaining loss comes from giving up HBM, not from flash.
-Beside full HBM, which needs a larger package than today's, HBF raises
-capacity by \MEDIAGAIN{} when writes block each step and by 11\% for
-coding agents in closed loop. A five-year write budget on the SSDs cuts the
-first gain to \BUDGETMEDIAGAIN{}. Single-level-cell HBF
-that stores only reused blocks outlasts SSDs by an order of magnitude.
-\texttt{hbf-plus} can also move the expert weights of mixture-of-experts models
-to HBF, which pays off only when the stacks read as fast as HBM.
+more key-value (KV) cache than high-bandwidth memory (HBM). A recent
+simulation study, \hbfsucks, found that HBF in place of SSDs made serving 2 to
+5.5 times slower. We test that result with \texttt{hbf-plus}, an extended
+version of the study's simulator, TokenSim. It adds a flash device model from
+four HBF simulators, plus write and cache policies from SGLang, vLLM and
+Mooncake. It also corrects three modeling errors and adds the fixed per-step
+costs of real serving engines. Each addition is an option that defaults to
+TokenSim's behavior. Within the latency target, the study's half-HBM design is
+only \PAPERTRACEA{} times slower than its SSD baseline. The reported twofold
+slowdown comes from a latency model without fixed per-step costs. With today's
+fastest engine, halving HBM lengthens a decode step \HALFONEPRACTICE{} times.
+With the best published kernels combined, the step lengthens
+\HALFONESOTA{} times and the design's latency \PAPERRATIOSOTA{} times, still
+below twofold. Halving HBM costs \PKGLOSSABOURS{} to
+\PKGLOSSABRAGGED{} of capacity across our latency models, and flash plays no
+part in this loss. In a package larger than today's, HBF beside full HBM
+raises capacity by \MEDIAGAIN{} over SSDs when writes block each step. Host
+DRAM in place of the SSDs gains as much and, if already in the server, costs
+less than HBF. Single-level-cell HBF that stores only reused blocks outlasts
+SSDs by an order of magnitude.
 \end{abstract}

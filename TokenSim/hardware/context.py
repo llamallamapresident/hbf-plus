@@ -33,6 +33,12 @@ class HardwareContext:
     topologies: TopologyCatalog
     models: ModelCatalog
     operator_data_root: Path | None = None
+    # hbf-plus: fixed per-step cost profiles (TokenSim/hbfplus/step_cost.py),
+    # read from ``step_cost_root`` on first use so that a run without a
+    # profile never depends on the profile files.
+    step_cost_root: Path | None = None
+    step_costs: dict[str, Any] = field(default_factory=dict)
+    _step_costs_loaded: bool = field(default=False, repr=False)
     _packages: dict[tuple[str, str], Any] = field(default_factory=dict, repr=False)
     _package_index: dict[str, list[str]] | None = field(default=None, repr=False)
 
@@ -54,6 +60,7 @@ class HardwareContext:
             topologies=topologies,
             models=models,
             operator_data_root=operator_root if operator_root.is_dir() else None,
+            step_cost_root=root_path / "step_costs",
         )
 
     @classmethod
@@ -86,6 +93,32 @@ class HardwareContext:
 
     def topology(self, topology_id: str) -> TopologySpec:
         return self.topologies.get(topology_id)
+
+    def step_cost(self, profile_id: str):
+        """The step-cost profile ``profile_id`` from ``data/step_costs``.
+
+        The first call loads and validates every profile in the folder;
+        profiles placed in ``step_costs`` beforehand (tests) are kept.
+        """
+        if not self._step_costs_loaded and self.step_cost_root is not None:
+            from TokenSim.hbfplus.step_cost import load_step_costs
+
+            for loaded in load_step_costs(self.step_cost_root).values():
+                allreduce = loaded.allreduce
+                if allreduce is not None and allreduce.link not in self.links:
+                    raise ConfigurationError(
+                        f"step-cost profile {loaded.profile_id!r} references "
+                        f"unknown link {allreduce.link!r}"
+                    )
+                self.step_costs.setdefault(loaded.profile_id, loaded)
+            self._step_costs_loaded = True
+        try:
+            return self.step_costs[profile_id]
+        except KeyError:
+            raise ConfigurationError(
+                f"unknown step-cost profile {profile_id!r}; available: "
+                f"{sorted(self.step_costs)}"
+            ) from None
 
     # -- operator packages --------------------------------------------------
 

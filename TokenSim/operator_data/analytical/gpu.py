@@ -37,6 +37,12 @@ class GPURooflineModel:
             f"analytical:{self.family}:{device.device_id}:{calibration.calibration_id}"
         )
         launch_us = float(params.get("kernel_launch_us", 4.0))
+        memory_efficiency = float(params.get("memory_efficiency", 0.85))
+        # hbf-plus: a step-cost profile may price launches per table and per
+        # elementwise operator (TokenSim/hbfplus/step_cost.py); absent keys
+        # keep kernel_launch_us.
+        gemm_launch_us = float(params.get("gemm_launch_us", launch_us))
+        attention_launch_us = float(params.get("attention_launch_us", launch_us))
         gated = bool(context.get("gated", True))
         imbalance = float(context.get("imbalance", 1.0))
 
@@ -53,8 +59,8 @@ class GPURooflineModel:
                 peak_ops_per_s=device.peak_compute_for(dtype).value,
                 bandwidth_bytes_per_s=bandwidth,
                 compute_efficiency=float(params.get("gemm_mfu", 0.7)),
-                memory_efficiency=float(params.get("memory_efficiency", 0.85)),
-                overhead_us=launch_us,
+                memory_efficiency=memory_efficiency,
+                overhead_us=gemm_launch_us,
                 calibration=calibration,
                 source_id=source_id,
                 details={"effective_m": max(m, knee)},
@@ -69,8 +75,10 @@ class GPURooflineModel:
                 peak_ops_per_s=device.peak_compute_for(dtype).value,
                 bandwidth_bytes_per_s=bandwidth,
                 compute_efficiency=efficiency,
-                memory_efficiency=float(params.get("memory_efficiency", 0.85)),
-                overhead_us=launch_us,
+                memory_efficiency=float(
+                    params.get("attention_memory_efficiency", memory_efficiency)
+                ),
+                overhead_us=attention_launch_us,
                 calibration=calibration,
                 source_id=source_id,
             )
@@ -82,7 +90,7 @@ class GPURooflineModel:
                 peak_ops_per_s=device.peak_compute_for(dtype).value,
                 bandwidth_bytes_per_s=bandwidth,
                 compute_efficiency=float(params.get("moe_mfu", 0.5)),
-                memory_efficiency=float(params.get("memory_efficiency", 0.85)),
+                memory_efficiency=memory_efficiency,
                 # grouped GEMM issues gate/up and down kernels plus permutation
                 overhead_us=3 * launch_us,
                 calibration=calibration,
@@ -91,6 +99,13 @@ class GPURooflineModel:
         if table == "elementwise":
             work = work_for_table(table, key)
             dtype = str(key["dtype"])
+            # A fused operator's own launch is 0; its bytes stay.
+            elementwise_launch_us = float(
+                params.get(
+                    f"{key['op_name']}_launch_us",
+                    params.get("elementwise_launch_us", launch_us),
+                )
+            )
             return roofline_estimate(
                 work=work,
                 peak_ops_per_s=(
@@ -103,7 +118,7 @@ class GPURooflineModel:
                 memory_efficiency=float(
                     params.get("elementwise_memory_efficiency", 0.7)
                 ),
-                overhead_us=launch_us,
+                overhead_us=elementwise_launch_us,
                 calibration=calibration,
                 source_id=source_id,
             )

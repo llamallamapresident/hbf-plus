@@ -1,6 +1,23 @@
-"""Command-line options that hbf-plus adds for MoE routing and placement."""
+"""Command-line options that hbf-plus adds for MoE routing, placement and step cost."""
 
 from __future__ import annotations
+
+
+def add_step_cost_arguments(parser) -> None:
+    """The fixed per-step cost profile (TokenSim/hbfplus/step_cost.py).
+
+    The default (None) keeps the device's launch costs and the topology's
+    all-reduce.
+    """
+    parser.add_argument(
+        "--step_cost_profile",
+        type=str,
+        default=None,
+        help=(
+            "Fixed per-step cost profile from <data_root>/step_costs (for "
+            "example practice or sota); needs --latency_backend analytical."
+        ),
+    )
 
 
 def add_moe_arguments(parser) -> None:
