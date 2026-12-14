@@ -5,7 +5,7 @@ import re
 import sys
 
 COMMANDS = re.compile(
-    r"\\(ref|label|cite|input|includegraphics|begin|end|url|resizebox)\{[^}]*\}"
+    r"\\(ref|label|cite|input|includegraphics|begin|end|url|href|resizebox)\{[^}]*\}"
 )
 OPTIONS = re.compile(r"\[[^\]]*\]")
 MARKS = ((";", "semicolon"), ("---", "em dash"), ("\u2014", "em dash"), (":", "colon"))
