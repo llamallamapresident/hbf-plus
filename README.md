@@ -59,6 +59,7 @@ A load is sustained when 95% of requests meet the service-level objective (SLO),
 
 | Path | What is there |
 |---|---|
+| [`overleaf-short/main.pdf`](overleaf-short/main.pdf), [`overleaf/main.pdf`](overleaf/main.pdf) | The six-page report and the full report, compiled from the LaTeX sources beside them |
 | [`docs/hbf-plus.md`](docs/hbf-plus.md) | Every option hbf-plus adds, its values, default and source, the device model and a runnable example |
 | [`docs/limitations.md`](docs/limitations.md) | How a step waits for weights read from HBF, with a worked example, and what each reported metric can and cannot show |
 | [`docs/step-cost.md`](docs/step-cost.md) | The fixed per-step cost: the `practice` and `sota` profiles, the `ragged` control, where each value comes from, and checks against measured engines |
