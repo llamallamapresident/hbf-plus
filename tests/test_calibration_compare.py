@@ -284,3 +284,17 @@ class ValidityTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CsvTest(unittest.TestCase):
+    def test_rows_with_plain_line_endings(self):
+        rows = [{"load": 0.1, "ttft_gap": -0.3}, {"load": 0.2, "tpot_gap": 0.02}]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rows.csv"
+            compare.write_csv(rows, path)
+            data = path.read_bytes()
+        self.assertNotIn(b"\r", data)
+        self.assertEqual(
+            data.decode().splitlines(),
+            ["load,ttft_gap,tpot_gap", "0.1,-0.3,", "0.2,,0.02"],
+        )

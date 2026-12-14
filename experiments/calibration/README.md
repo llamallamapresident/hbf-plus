@@ -147,7 +147,9 @@ The registered prediction above still applies at load 0.025.
 The user data schedules each instance's power-off before it downloads anything: 60 minutes from boot for a smoke, 160 for the full 4gpu run and 140 for the full 1gpu run.
 At on-demand prices that bounds compute at 12.35 dollars for a smoke and 32.32 for a full run, 44.68 in all, which leaves about 5 dollars of the 50-dollar budget for storage, transfer and the minutes a power-off takes.
 `launch.sh` records every launch in `dataset/windows/calibration/launches.tsv`.
-`launch.sh status` prints the most each recorded instance can have cost, its minutes since launch capped at its stop times its hourly price, and a launch is refused when that total plus the new boxes' bound would pass the budget.
+`launch.sh status` prints the most each recorded instance can have cost, its minutes since launch capped at its stop times its hourly price.
+A launch is refused when every recorded launch at its full stop time, plus the new boxes' bound, would pass the budget, so a launch still running counts at its whole bound.
+A lock folder beside the ledger keeps two shells from checking and launching at once.
 `AWS_PROFILE` must be set, so the launcher never falls back to default credentials.
 
 ## Commands

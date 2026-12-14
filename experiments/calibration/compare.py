@@ -302,7 +302,7 @@ def write_csv(rows: list[dict], path: Path) -> None:
         return
     fields = list(dict.fromkeys(key for r in rows for key in r))
     with open(path, "w", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer = csv.DictWriter(handle, fieldnames=fields, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 

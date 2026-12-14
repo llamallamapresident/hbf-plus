@@ -20,8 +20,9 @@
 # PROFILE_ARN, PROJECT_TAG (default cs2430), REGION (default us-east-1). BOX=1gpu or 4gpu launches
 # one box. MARKET_4GPU (default on-demand: a spot interruption would cost the whole run) and
 # MARKET_1GPU (default spot). PROBE_LOADS_* override the smoke probe. A paid run comes from a
-# committed tree. Every launch is refused when the ledger's spend bound plus the new boxes' bound
-# would pass BUDGET (default 50 dollars).
+# committed tree. Every launch is refused when the full stop-time cost of every ledgered launch
+# plus the new boxes' bound would pass BUDGET (default 50 dollars), and a lock keeps two shells
+# from checking and launching at once.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 : "${AWS_PROFILE:?set AWS_PROFILE to the profile of the calibration account, for example AWS_PROFILE=<profile> bash $0 check}"
@@ -71,6 +72,12 @@ LEDGER="$SUBSETS/launches.tsv"
 spent_bound() {  # the most every ledgered instance can have cost: minutes since launch, capped at its stop
   [ -f "$LEDGER" ] || { echo 0; return; }
   awk -F'\t' -v now="$(date +%s)" '{ m = (now - $1) / 60; if (m > $6) m = $6; s += m / 60 * $7 } END { printf "%.2f\n", s + 0 }' "$LEDGER"
+}
+committed_bound() {  # what the budget reserves: every ledgered launch at its full stop time
+  # A launch still running can cost up to its stop, so reserving its elapsed minutes alone would
+  # let overlapping launches pass the budget together.
+  [ -f "$LEDGER" ] || { echo 0; return; }
+  awk -F'\t' '{ s += $6 / 60 * $7 } END { printf "%.2f\n", s + 0 }' "$LEDGER"
 }
 launch_bound() {  # $1 mode: the most the boxes about to launch can cost
   local total=0 box
@@ -195,7 +202,7 @@ check)
   preflight_quota
   verify_subsets smoke
   echo "preflight: $FAILS FAIL"
-  echo "spend bound so far $(spent_bound) dollars; a smoke adds at most $(launch_bound smoke), a full at most $(launch_bound full)"
+  echo "spend bound so far $(spent_bound) dollars, $(committed_bound) reserved at full stop times; a smoke adds at most $(launch_bound smoke), a full at most $(launch_bound full)"
   [ "$FAILS" -eq 0 ]
   ;;
 smoke|full)
@@ -206,9 +213,14 @@ smoke|full)
   preflight_bucket
   preflight_quota
   verify_subsets "$MODE"
-  spent=$(spent_bound) && adding=$(launch_bound "$MODE")
-  if awk -v s="$spent" -v a="$adding" -v b="$BUDGET" 'BEGIN { exit !(s + a > b) }'; then
-    fail "budget: $spent dollars spent at most, plus $adding for this $MODE, passes $BUDGET" "raise BUDGET only with Simon's approval"
+  LOCK="$LEDGER.lock"
+  if ! mkdir "$LOCK" 2>/dev/null; then
+    echo "another launch holds $LOCK: wait for it, or remove the folder if no launch is running" >&2; exit 1
+  fi
+  trap 'rm -f "${UD:-}"; rmdir "$LOCK" 2>/dev/null || true' EXIT
+  reserved=$(committed_bound) && adding=$(launch_bound "$MODE")
+  if awk -v s="$reserved" -v a="$adding" -v b="$BUDGET" 'BEGIN { exit !(s + a > b) }'; then
+    fail "budget: $reserved dollars reserved for earlier launches, plus $adding for this $MODE, passes $BUDGET" "raise BUDGET only with Simon's approval"
   fi
   if [ "$FAILS" -gt 0 ]; then echo "preflight: $FAILS FAIL. Nothing uploaded, nothing launched." >&2; exit 1; fi
   for f in $KIT_FILES; do aws s3 cp --only-show-errors "$f" "$KIT/"; done
