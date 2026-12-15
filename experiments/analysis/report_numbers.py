@@ -6,8 +6,8 @@ import math
 import statistics
 
 from . import common, cost
-from .common import TRACES, num, select, slo_capacity
-from .package import geo_ratio, mean_ci, window_ratios
+from .common import SLO_SHARE, TRACES, capacity_table, num, select, slo_capacity
+from .package import geo_ratio, geometric_mean, mean_ci, window_ratios
 from .paper import in_slo_e2e_ratios, media_sweep
 from .policies import LOW, policy_cell
 from .token_cost import price
@@ -23,6 +23,33 @@ def price_swing(a, b):
     if lo > 1:
         return f"{100 * (lo - 1):.0f} to {100 * (hi - 1):.0f}{PCT} more"
     return f"between {100 * (1 - lo):.0f}{PCT} less and {100 * (hi - 1):.0f}{PCT} more"
+
+
+def grid_bracket(rows, system, base="8H+SSD4"):
+    """Capacity ratio over ``base`` allowed by the E2 grid alone, as text.
+
+    Each trace's capacity lies inside the load step where the share in SLO
+    first falls below 95%. The ends take the system's step ends over the
+    base's opposite ends, as geometric means over the traces.
+    """
+
+    def step(name, trace):
+        cells = select(rows, experiment="E2", system=name, trace=trace)
+        pts = sorted((num(r["load"]), num(r["slo_pct"])) for r in cells)
+        for (l0, s0), (l1, s1) in zip(pts, pts[1:]):
+            if s0 >= SLO_SHARE > s1:
+                return l0, l1
+        return None
+
+    lo, hi = [], []
+    for trace in TRACES:
+        a, b = step(system, trace), step(base, trace)
+        if a and b:
+            lo.append(a[0] / b[1])
+            hi.append(a[1] / b[0])
+    if not lo:
+        return "n/a"
+    return f"{geometric_mean(lo):.2f} to {geometric_mean(hi):.2f}"
 
 
 def write_numbers(rows, caps, costs, fixes, async_caps=None, more=None):
@@ -107,6 +134,29 @@ def write_numbers(rows, caps, costs, fixes, async_caps=None, more=None):
     values["MOECONSHBM"] = (
         f"{moe_cap('4H+4F-consensus', 'w100') / moe_cap('4H+4F', 'w0'):.2f}"
     )
+    values["MOECONSBASE"] = (
+        f"{moe_cap('4H+4F-consensus', 'w100') / moe_cap('8H+SSD4', 'w0'):.2f}"
+    )
+    # E6F adds loads 0.025 apart around each 4H+4F arm's crossing to E6's.
+    fine = select(
+        rows,
+        experiment=lambda e: e in ("E6", "E6F"),
+        model="qwen3-235b",
+        system="4H+4F",
+    )
+
+    def fine_cap(label):
+        pts = [(num(r["load"]), num(r["slo_pct"])) for r in select(fine, label=label)]
+        return slo_capacity(pts)[0] if pts else math.nan
+
+    none_moved = fine_cap("w0")
+    values["MOEFINEHALF"] = pct(fine_cap("w50") / none_moved - 1)
+    values["MOEFINEALL"] = pct(1 - fine_cap("w100") / none_moved)
+    # A node with no offload tier (NOTIER) over 8H+SSD4 on E2's grid.
+    notier = capacity_table(rows, "NOTIER", ["8H"], policy="off")
+    values["NOTIERGAIN"] = pct(geo_ratio({**caps, **notier}, "8H") - 1)
+    values["GRIDMEDIA"] = grid_bracket(rows, "8H+4F")
+    values["GRIDPKG"] = grid_bracket(rows, "4H+SSD4")
     eight = costs.get("rows", {}).get("8H+4F")
     values["BREAKEVEN"] = "\\$" + (eight[3] if eight else "n/a")
     extra = costs.get("extra", {})

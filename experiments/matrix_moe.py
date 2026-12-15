@@ -110,3 +110,32 @@ def E6B():
                 )
             )
     return cells
+
+
+# E6F's loads for each 4H+4F arm (share of experts in HBF): the points of a
+# 0.025 grid next to the arm's 95% crossing, which E6's grid puts between 0.25
+# and 0.625. Half moves 8 of a GPU's 17 experts, all moves 17.
+FINE_LOADS = {None: (0.525,), 0.5: (0.525,), 1.0: (0.45, 0.475)}
+
+
+def E6F():
+    """E6's 4H+4F arms at loads 0.025 apart around their 95% crossings.
+
+    The analysis adds these loads to E6's for the same arm, so each crossing
+    lies in a bracket 0.025 wide.
+    """
+    system = DEFAULT["4H+4F"]
+    return [
+        cell(
+            "E6F",
+            system,
+            "writeback-reuse",
+            model="qwen3-235b",
+            load=load,
+            extra=ROUTING + EPLB,
+            hbf_weights=weights_in_hbf(system, fraction),
+            label=f"w{int(100 * (fraction or 0))}",
+        )
+        for fraction, loads in FINE_LOADS.items()
+        for load in loads
+    ]
