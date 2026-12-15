@@ -46,7 +46,7 @@ A load is sustained when 95% of requests meet the service-level objective (SLO),
 - Second-hit admission and write-back with reuse cut flash writes by 54 to 98%.
   Single-level-cell (SLC) HBF then outlasts the SSD pool by an order of magnitude, while triple-level-cell (TLC) HBF lasts about a year on the median trace with every block written.
 - On Mooncake's public traces, long prompts written through to SSDs block the step, and `4H+4F` sustains 23% more load than `8H+SSD4` on the conversation trace.
-- Moving MoE experts to HBF pays off only with stacks as fast as HBM. With HBFSim stacks, moving all experts costs 11% of capacity.
+- Moving MoE experts to HBF pays off only with stacks as fast as HBM.
 
 ![SLO capacity of each package relative to 8H+SSD4 on the four Bailian traces, drop-in policy](experiments/figures/f2_capacity.png)
 

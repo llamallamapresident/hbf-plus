@@ -134,24 +134,6 @@ def write_numbers(rows, caps, costs, fixes, async_caps=None, more=None):
     values["MOECONSHBM"] = (
         f"{moe_cap('4H+4F-consensus', 'w100') / moe_cap('4H+4F', 'w0'):.2f}"
     )
-    values["MOECONSBASE"] = (
-        f"{moe_cap('4H+4F-consensus', 'w100') / moe_cap('8H+SSD4', 'w0'):.2f}"
-    )
-    # E6F adds loads 0.025 apart around each 4H+4F arm's crossing to E6's.
-    fine = select(
-        rows,
-        experiment=lambda e: e in ("E6", "E6F"),
-        model="qwen3-235b",
-        system="4H+4F",
-    )
-
-    def fine_cap(label):
-        pts = [(num(r["load"]), num(r["slo_pct"])) for r in select(fine, label=label)]
-        return slo_capacity(pts)[0] if pts else math.nan
-
-    none_moved = fine_cap("w0")
-    values["MOEFINEHALF"] = pct(fine_cap("w50") / none_moved - 1)
-    values["MOEFINEALL"] = pct(1 - fine_cap("w100") / none_moved)
     # A node with no offload tier (NOTIER) over 8H+SSD4 on E2's grid.
     notier = capacity_table(rows, "NOTIER", ["8H"], policy="off")
     values["NOTIERGAIN"] = pct(geo_ratio({**caps, **notier}, "8H") - 1)

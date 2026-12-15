@@ -71,8 +71,8 @@ python experiments/run.py E2 --match coder_wfull_x0.5   # only cells whose id co
 python experiments/run.py E2 --shard 0/2                # cells 0, 2, 4 and so on, for one of two machines
 python experiments/summarize.py
 python experiments/summarize.py --only FIXED            # replace one experiment's rows, keep the rest
-python experiments/run.py NOTIER E6F --workers 2        # the no-tier node and E6F, about 45 minutes on two workers
-python experiments/summarize.py --only NOTIER E6F       # then analyze.py writes their macros
+python experiments/run.py NOTIER --workers 2            # the no-tier node, about 35 minutes on two workers
+python experiments/summarize.py --only NOTIER           # then analyze.py writes its macro
 python experiments/analyze.py
 ```
 
@@ -94,10 +94,10 @@ Each cell writes `experiments/results/<experiment>/<cell id>/`.
 
 A cell is finished when `result.json` exists.
 A cell takes 1 to 30 minutes of one core.
-The matrix has 6,074 single-node cells, 116 of them SMOKE and SMOKEX.
+The matrix has 6,118 single-node cells, 116 of them SMOKE and SMOKEX.
 The 5,297 finished cells of the final runs of 12/11/2026 took about 1,368 core-hours by their recorded wall times (`sim_wall_s`).
 FIXED's 758 cells, run on 12/13/2026, took about 122 more.
-NOTIER's 8 cells and E6F's 4, run on 12/15/2026 on a laptop (Apple M4 Pro, 48 GB) one or two at a time, took about 1.5 more, and WIDTH's 48 cells, run the same day on the same laptop two at a time, about 1.1 more, so `summary.csv` holds 6,115 finished cells.
+NOTIER's 8 cells, run on 12/15/2026 on a laptop (Apple M4 Pro, 48 GB) one or two at a time, took about 1.1 more, and WIDTH's 48 cells, run the same day on the same laptop two at a time, about 1.1 more, so `summary.csv` holds 6,111 finished cells.
 The 1,425 finished cells of the coverage experiments (SMOKEX aside) took about 374 of them, and the 1,422 cells of SCEN and TORNADO about 443.
 Machines short of memory can rerun failed cells with fewer workers.
 An AGX cell holds all 392 WEKA trees in memory and peaks near 4 GB, so AGX needs at most one worker per 4 GB of memory.
@@ -112,7 +112,7 @@ The committed rows predate the `hgx_b200_8x_xdr_measured` topology (see [The exp
 python experiments/rerun_sample.py --n 30 --seed 2430 --list   # the pick, and the cells this machine skips
 python experiments/rerun_sample.py --n 30 --seed 2430           # rerun and compare
 python experiments/rerun_sample.py --experiments WINDOWS --n 3  # three 20-minute windows, about a minute
-python experiments/rerun_sample.py --experiments NOTIER E6F --n 12  # every NOTIER and E6F cell, about 45 minutes on two workers
+python experiments/rerun_sample.py --experiments NOTIER --n 8  # every NOTIER cell, about 35 minutes on two workers
 python experiments/rerun_sample.py --cells sample.txt           # one "EXPERIMENT CELL_ID" line per cell
 ```
 
@@ -195,7 +195,6 @@ Credentials come from the AWS command-line interface's configuration (`AWS_SHARE
 | E6P | weights in HBF without prefetch, for E6's MoE arms at E6's loads and E6D's dense all-weights arms on E6D's grid | 117 |
 | FIXED | the package controls, host DRAM in place of the SSDs and the paper's HBF-2 against SSD12 under the `practice` and `sota` step-cost profiles and the `ragged` control, on traceA and traceB | 758 |
 | NOTIER | a node with no offload tier (8 HBM stacks, the store admits no block), at the two E2 loads around its crossing on each Bailian trace | 8 |
-| E6F | E6's 4H+4F MoE arms at loads 0.025 apart next to their crossings | 4 |
 | WIDTH | the half package at tensor-parallel width 1: 8H+SSD4 and 4H+SSD4 as eight one-GPU replicas, on traceA and coder, drop-in and asynchronous saves | 48 |
 
 FIXED (`matrix_fixed.py`) asks how the fixed per-step cost changes the cost of halving HBM.
@@ -218,7 +217,7 @@ Every cell holds the following conventions.
 - Tensor parallelism over one 8-GPU B200 node (TP8; WIDTH runs width 1), with expert parallelism over the same GPUs (EP8) for the MoE model.
   The analytical cells use the `hgx_b200_8x_xdr_measured` topology, which prices the all-reduce from the B200's measured vLLM custom all-reduce and every other collective as upstream ([operator-latency-model.md](../docs/operator-latency-model.md#b200-measured-all-reduce)).
   The measured arms of MEAS and MEASA keep upstream's `hgx_b200_8x_xdr`.
-  Every row of the committed `summary.csv` except those of NOTIER, E6F and WIDTH ran on `hgx_b200_8x_xdr`, as its cells' `cluster.json` files record, because the measured topology was added after those runs.
+  Every row of the committed `summary.csv` except those of NOTIER and WIDTH ran on `hgx_b200_8x_xdr`, as its cells' `cluster.json` files record, because the measured topology was added after those runs.
   A rerun of an analytical cell with the current matrix prices its all-reduces lower and differs from the committed row.
 - The device model of `systems.py` ([docs/hbf-plus.md](../docs/hbf-plus.md#device-model)) on every default system, none of it on the paper's systems as printed, and one piece at a time in E1C and ABL.
 
@@ -293,8 +292,6 @@ SMOKE's 400 requests fit in the GPU's KV cache, so a SMOKEX cell exercises store
 
 NOTIER is `8H` with no offload tier: the store policy `off` (`admission_policy: never`) admits no block, so no step saves or loads KV and the GPU's prefix cache is the only cache.
 E2's `8H+SSD4` and `8H+4F` are its controls, and on each Bailian trace it runs only the two loads of E2's grid with EXTRA on either side of its 95% crossing.
-E6F (`matrix_moe.py`) adds loads 0.025 apart to E6's three 4H+4F arms next to their crossings, and the analysis merges them with E6's loads for the same arm.
-Its cells use EPLB placement, so they need PyTorch (the `eplb` extra).
 
 WIDTH asks how much halving HBM loses when Qwen3-32B runs at tensor-parallel width 1, as eight one-GPU replicas, instead of width 8.
 A cell runs one replica (`tp: 1`, which `systems.cluster_config` reads) on its share of the trace (`replica`).

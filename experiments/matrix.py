@@ -36,7 +36,7 @@ from matrix_coverage import (
     WIDTH,
 )
 from matrix_fixed import FIXED
-from matrix_moe import E6, E6B, E6F, EPLB, ROUTING
+from matrix_moe import E6, E6B, EPLB, ROUTING
 from matrix_robust import AGX, MEAS, MEASA
 from matrix_scenarios import SCEN, TORNADO
 from matrix_public import (
@@ -466,7 +466,6 @@ EXPERIMENTS = {
         E6P,
         FIXED,
         NOTIER,
-        E6F,
         WIDTH,
     )
 }

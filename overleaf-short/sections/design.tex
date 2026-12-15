@@ -95,10 +95,3 @@ request's blocks together~\cite{promptflash,ocphbf}, so we batch each request
 into one I/O. Every transfer between a GPU and the store is priced as an RDMA
 copy across nodes, even for HBF on the package. Our access path sends each
 tier over its real link.
-
-\subsection{MoE Weights}
-
-A worker can move some of its experts to HBF to free HBM for KV. Each layer
-then pays the extra time to read them at HBF's bandwidth instead of HBM's, and
-the weights share the KV tier's capacity and read queue. Routing follows
-public router traces of Qwen3-30B-A3B~\cite{routingtraces}.
