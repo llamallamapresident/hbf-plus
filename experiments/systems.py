@@ -360,11 +360,14 @@ def cluster_config(
     model_is_moe: bool,
     hbf_weights: dict | None = None,
     topology: str = TOPOLOGY,
+    tp: int = GPUS,
 ) -> dict:
+    # tp < GPUS: one replica of GPUS // tp, run on its share of the trace
+    # (run.replica_trace) with each GPU's share of the tier, as at width GPUS.
     group = {
         "role": "hybrid",
         "hardware": system.gpu_device,
-        "num_workers": GPUS,
+        "num_workers": tp,
         "network": "netw1",
     }
     if hbf_weights:
@@ -376,14 +379,14 @@ def cluster_config(
             **hbf_weights,
         }
     parallel = {
-        "tensor_parallel_size": GPUS,
+        "tensor_parallel_size": tp,
         "pipeline_parallel_size": 1,
         "data_parallel_size": 1,
     }
     if model_is_moe:
         parallel.update({"enable_expert_parallel": True, "expert_parallel_size": GPUS})
     return {
-        "num_workers": GPUS,
+        "num_workers": tp,
         "topology": topology,
         "networks": {"netw1": "ethernet800Gb"},
         "parallel_config": parallel,

@@ -33,6 +33,7 @@ from matrix_coverage import (
     E6Z,
     NOTIER,
     SMOKEX,
+    WIDTH,
 )
 from matrix_fixed import FIXED
 from matrix_moe import E6, E6B, E6F, EPLB, ROUTING
@@ -466,5 +467,6 @@ EXPERIMENTS = {
         FIXED,
         NOTIER,
         E6F,
+        WIDTH,
     )
 }

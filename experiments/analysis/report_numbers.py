@@ -155,6 +155,19 @@ def write_numbers(rows, caps, costs, fixes, async_caps=None, more=None):
     # A node with no offload tier (NOTIER) over 8H+SSD4 on E2's grid.
     notier = capacity_table(rows, "NOTIER", ["8H"], policy="off")
     values["NOTIERGAIN"] = pct(geo_ratio({**caps, **notier}, "8H") - 1)
+    # WIDTH: capacity lost by 4H+SSD4 against 8H+SSD4 at width 1 on traceA and
+    # coder, per write timing. A node's SLO share at a load pools replicas 0
+    # to 2 by requests, at loads where all three ran.
+    def width_cap(trace, system, policy):
+        by_load = {}
+        for r in select(rows, experiment="WIDTH", trace=trace, system=system, policy=policy):
+            by_load.setdefault(num(r["load"]), []).append((num(r["slo_pct"]), num(r["requests"])))
+        pts = [(x, sum(s * n for s, n in v) / sum(n for _, n in v)) for x, v in by_load.items() if len(v) == 3]
+        return slo_capacity(pts)[0] if pts else math.nan
+
+    for name, policy in (("WIDTHLOSS", "dropin"), ("ASYNCWIDTHLOSS", "async")):
+        loss = [1 - width_cap(t, "4H+SSD4", policy) / width_cap(t, "8H+SSD4", policy) for t in ("traceA", "coder")]
+        values[name] = "n/a" if any(map(math.isnan, loss)) else f"{100 * min(loss):.0f} to {pct(max(loss))}"
     values["GRIDMEDIA"] = grid_bracket(rows, "8H+4F")
     values["GRIDPKG"] = grid_bracket(rows, "4H+SSD4")
     eight = costs.get("rows", {}).get("8H+4F")
