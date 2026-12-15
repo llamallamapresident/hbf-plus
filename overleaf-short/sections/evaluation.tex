@@ -84,7 +84,7 @@ even at its lowest loads.
 The paper's snapshot charges a decode step almost only for its memory
 traffic, so halving the bandwidth nearly doubles the step. TokenSim's latency
 model adds a fixed cost for all-reduces and kernel launches,
-\FIXEDTOKENSIM{}\,ms of a \STEPTOKENSIM{}\,ms step at batch 1. Halving the
+\FIXEDTOKENSIM{}\,ms of an \STEPTOKENSIM{}\,ms step at batch 1. Halving the
 bandwidth thus lengthens the step only \HALFONETOKENSIM{} times.
 
 \begin{table}[t]
@@ -94,7 +94,7 @@ bandwidth thus lengthens the step only \HALFONETOKENSIM{} times.
 \caption{The decode step and SLO capacity under each fixed-cost model. The
 step columns give a batch-1 step on full HBM, its fixed part and the
 half-HBM step over the full one. Capacity is the change relative to
-\textsf{8H+SSD4} with the same model with background writes, a geometric mean
+\textsf{8H+SSD4} with the same model and background writes, a geometric mean
 over traceA and traceB. HBF-2 gives its mean latency over SSD12's on traceA.
 One launch is our runs with the profiles' launch count.}
 \label{tab:fixed}
@@ -159,7 +159,8 @@ and \textsf{8H+4F} separate these changes (Figure~\ref{fig:capacity}).
 Under drop-in writes, halving the HBM while keeping the SSDs costs \PKGLOSS{}
 of SLO capacity, as a geometric mean over the four traces at tensor-parallel
 width eight. At width one, where each GPU serves its own copy of the model
-with an eighth of the SSDs, it costs \WIDTHLOSS{} on traceA and coder.
+with an eighth of the SSDs, it costs \WIDTHLOSS{} on traceA and coder, or
+\ASYNCWIDTHLOSS{} with background writes.
 Adding HBF beside full HBM gains \MEDIAGAIN{} (\RANGETRACES{} across the
 traces), more than the \SSDSIXTEENGAIN{} that sixteen SSDs gain and as much
 as a node with no offload tier (Section~\ref{sec:writes}). \textsf{4H+4F},
