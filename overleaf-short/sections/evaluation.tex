@@ -178,8 +178,9 @@ timing. Each line runs from the lowest to the highest of the four Bailian
 traces. Open dots mark the traces, and the filled dot marks their geometric
 mean, the first number in each row. Under drop-in writes, \textsf{8H+SSD4}
 sustains \BASECAPS{} requests per second on traceA, traceB, coder and
-thinking. The shaded band marks changes of 5\% or less, which our load grid
-cannot resolve.}
+thinking. The shaded band marks changes of 5\% or less. The load grid alone
+allows \textsf{8H+4F} \GRIDMEDIA{} times and \textsf{4H+SSD4} \GRIDPKG{} times
+the baseline.}
 \label{fig:capacity}
 \end{figure*}
 
@@ -195,6 +196,8 @@ found. With reads this rare and writes off the critical path,
 \textsf{8H+4F} and sixteen SSDs match it within 1\%. Holding
 \textsf{8H+SSD4}'s writes to its five-year rating also removes most of the
 drop-in stalls, and \textsf{8H+4F} then leads it by only \BUDGETMEDIAGAIN{}.
+A node with no offload tier gains \NOTIERGAIN{} too, so HBF's drop-in gain
+is the SSD write wait it removes.
 
 Host DRAM behaves the same way. Replacing the four SSDs with 1 or 2\,TiB of
 host DRAM, or with eight CXL memory expanders, gains \DRAMTIERGAIN{} under
@@ -287,11 +290,11 @@ leaves the all-reduce untested.
 
 Qwen3-235B-A22B has 128 experts per MoE layer, and each token uses 8. Four
 HBFSim stacks give a GPU 1.05\,TB/s, a quarter of \textsf{4H+4F}'s HBM
-bandwidth. On these stacks, moving each GPU's 8 least-used experts changes
-capacity by under 1\%, and moving all 17 loses 43\%. On four 1\,TB/s
-consensus stacks, moving all experts raises capacity \MOECONSHBM{} times, but
-reading that fast wears them out in under three years through read
-reclaim~\cite{readreclaim}.
+bandwidth. On these stacks, moving each GPU's 8 least-used experts raises
+capacity \MOEFINEHALF{}, and moving all 17 loses \MOEFINEALL{}. On four 1\,TB/s
+consensus stacks, moving all experts raises capacity \MOECONSHBM{} times, to
+\MOECONSBASE{} of \textsf{8H+SSD4}'s, but reading that fast wears them out in
+under three years through read reclaim~\cite{readreclaim}.
 
 We price each part at what it costs to own (Table~\ref{tab:cost}), following
 the HBF cost study~\cite{hbfcost}. A B200 costs \$1.73 per

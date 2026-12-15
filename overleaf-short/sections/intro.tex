@@ -45,10 +45,10 @@ engine, halving HBM lengthens a decode step \HALFONEPRACTICE{} times, and with
 the best published kernels combined \HALFONESOTA{} times, where HBF-2's
 latency reaches \PAPERRATIOSOTA{} times SSD12's.
 \item HBF-2's loss comes from the package. Halving HBM costs 14 to 16\% of
-capacity in our runs.
+capacity in our runs at tensor-parallel width eight.
 HBF beside full HBM gains \MEDIAGAIN{} when each step waits for its flash
-writes. With background writes, four SSDs match it, because the production
-traces rarely read KV back from flash.
+writes, as much as a node with no offload tier. With background writes, four
+SSDs match it, because the production traces rarely read KV back from flash.
 \item Host DRAM in place of the SSDs gains as much as HBF. Taken from the
 server's own memory, it cuts cost per token by \DRAMHELDPCT{}. HBF's advantage
 over DRAM is size and price per GB, which matter only when reused KV outgrows

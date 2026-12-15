@@ -32,6 +32,7 @@ A load is sustained when 95% of requests meet the service-level objective (SLO),
 - The loss comes from the HBM that HBF displaces.
   Halving HBM with the same SSDs costs 16% of SLO capacity.
   Under the paper's blocking writes, HBF added beside full HBM (`8H+4F`) gains 13%, more than the 11% that 16 SSDs gain, because it absorbs the writes faster.
+  A node with no offload tier (`NOTIER`) gains 13% too, so the gain is the SSD write wait that HBF removes.
   Holding the SSDs' writes to their five-year rating removes most of those write stalls, and `8H+4F` then leads `8H+SSD4` by 1%.
   With asynchronous writes, bounded by a 1 GiB buffer per GPU, `8H+4F` and `8H+SSD4` sustain the same load.
 - Host DRAM in place of the SSDs (`8H+DRAM1T`) matches `8H+4F` under either write timing.
@@ -46,7 +47,7 @@ A load is sustained when 95% of requests meet the service-level objective (SLO),
 - Second-hit admission and write-back with reuse cut flash writes by 54 to 98%.
   Single-level-cell (SLC) HBF then outlasts the SSD pool by an order of magnitude, while triple-level-cell (TLC) HBF lasts about a year on the median trace with every block written.
 - On Mooncake's public traces, long prompts written through to SSDs block the step, and `4H+4F` sustains 23% more load than `8H+SSD4` on the conversation trace.
-- Moving MoE experts to HBF pays off only with stacks as fast as HBM. With HBFSim stacks, moving all experts costs 43% of capacity.
+- Moving MoE experts to HBF pays off only with stacks as fast as HBM. With HBFSim stacks, moving all experts costs 11% of capacity.
 
 ![SLO capacity of each package relative to 8H+SSD4 on the four Bailian traces, drop-in policy](experiments/figures/f2_capacity.png)
 
