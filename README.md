@@ -14,10 +14,9 @@ A load is sustained when 95% of requests meet the service-level objective (SLO),
 
 - Within the SLO, the paper's own HBF-2 system, which trades half of the HBM for HBF, has 1.22 times the mean latency of its SSD baseline on traceA.
   The paper reports about twice SSD12's latency even at its lowest loads.
-  Its TokenSim snapshot gives 1.93 times on the same input because its whole-model roofline charges no fixed per-step cost.
-  Adding a fixed 7.8 ms per step, close to the 7.2 ms of all-reduces and launches that `experiments/step_breakdown.py` gives for our fork, lowers the snapshot to 1.18 times, and removing that fixed part from our fork raises ours to 1.95 times.
-  This snapshot comparison prices the all-reduce with upstream's formula.
-  Every simulation in `summary.csv` prices it from the measured B200 all-reduce (`hgx_b200_8x_xdr_measured`), which cuts the fixed cost to about 3.2 ms per step at batch 1 and 4.5 ms at batch 64.
+  Its TokenSim snapshot charges a decode step almost only for its memory traffic, so halving HBM bandwidth nearly doubles its step.
+  TokenSim's release, which this fork starts from, adds 7.2 ms of all-reduces and launches per step at batch 1 (`experiments/step_breakdown.py`).
+  Every simulation in `summary.csv` prices the all-reduce from the measured B200 all-reduce (`hgx_b200_8x_xdr_measured`), which cuts the fixed cost to about 3.2 ms per step at batch 1 and 4.5 ms at batch 64.
   With that price, halving HBM lengthens one decode step 1.28 to 1.38 times instead of 1.15 to 1.27 times (`experiments/step_breakdown.py`).
 - The fixed step cost sets the HBF-2 penalty, so two step-cost profiles bracket it ([docs/step-cost.md](docs/step-cost.md)).
   With the kernels of today's fastest engine on a B200 (`practice`), halving HBM lengthens a batch-1 decode step 1.32 times.
@@ -53,7 +52,7 @@ A load is sustained when 95% of requests meet the service-level objective (SLO),
 
 ![Flash writes of each write policy on 4H+4F relative to drop-in, at the low load](experiments/figures/f4_policies.png)
 
-`python experiments/analyze.py` regenerates both figures and the numbers above from `experiments/results/summary.csv`, except the snapshot comparison in the first item, which comes from separate runs of the paper's TokenSim snapshot (`0b8d751`).
+`python experiments/analyze.py` regenerates both figures and the numbers above from `experiments/results/summary.csv`.
 [experiments/README.md](experiments/README.md#figures-and-tables) lists the experiment behind each figure and table.
 
 ## Repository map

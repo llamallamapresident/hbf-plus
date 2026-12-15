@@ -8,6 +8,9 @@ together. Counting attention launches as engines do raises \textsf{8H+SSD4}'s
 capacity \CAPVSOURSRAGGED{} times on traceA and traceB, and the cost of halving
 HBM from \PKGLOSSABOURS{} to \PKGLOSSABRAGGED{}. TokenSim simulates one rank per tensor-parallel group,
 so we model neither rank imbalance nor KV traffic across nodes. Our
-device model omits thermal transients and refresh. Future work could validate the device
+device model omits thermal transients and refresh. Our SLO counts each
+request's mean time between tokens on replays that start with empty caches,
+so tail-latency targets and a warm tier are untested. On the thinking trace
+HBF-2's latency over SSD12's grows with load toward twofold. Future work could validate the device
 model against HBF parts, measure a half-HBM package's decode step and replay
 more agents with DRAM and HBF tiers.

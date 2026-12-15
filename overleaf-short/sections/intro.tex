@@ -40,24 +40,24 @@ configurations on eight traces.
 \begin{itemize}
 \item The HBF-2 penalty depends on the fixed step cost. Within the
 latency target, HBF-2 is \PAPERTRACEA{} times slower than SSD12 in our
-simulator and about twice as slow in the paper's snapshot. With today's fastest
+simulator. With today's fastest
 engine, halving HBM lengthens a decode step \HALFONEPRACTICE{} times, and with
 the best published kernels combined \HALFONESOTA{} times, where HBF-2's
 latency reaches \PAPERRATIOSOTA{} times SSD12's.
 \item HBF-2's loss comes from the package. Halving HBM costs 14 to 16\% of
-capacity in our runs at tensor-parallel width eight.
+capacity in our runs at tensor-parallel width eight and \WIDTHLOSS{} at
+width one.
 HBF beside full HBM gains \MEDIAGAIN{} when each step waits for its flash
-writes, as much as a node with no offload tier. With background writes, four
+writes, as much as a node with no offload tier, so the gain is the SSD write
+wait it removes. With background writes, four
 SSDs match it, because the production traces rarely read KV back from flash.
-\item Host DRAM in place of the SSDs gains as much as HBF. Taken from the
-server's own memory, it cuts cost per token by \DRAMHELDPCT{}. HBF's advantage
+\item Host DRAM in place of the SSDs gains as much as HBF. HBF's advantage
 over DRAM is size and price per GB, which matter only when reused KV outgrows
 host memory.
 \item For coding agents in closed loop, flash serves many reads, and
 HBF beside full HBM sustains \AGXGAINASYNC{} times the sessions of four SSDs
 even with background writes.
 \item Writing only reused blocks cuts flash writes by \WRITECUT{}, and
-single-level-cell (SLC) HBF then outlasts the SSDs by an order of magnitude.
-HBF in place of half the HBM pays off only when writes block and HBF costs
-under \SPLITFOURBREAKEVEN{} per GB.
+single-level-cell (SLC) HBF then outlasts the SSDs by an order of magnitude
+at the P/E count we assume.
 \end{itemize}
