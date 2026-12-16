@@ -80,12 +80,12 @@ python experiments/analyze.py
 A checkout that holds only some cell folders adds an experiment with `--only`, which keeps every other row as it is.
 
 Each section of the short report (`overleaf-short/`) reruns from the experiments below, followed by `summarize.py` and `analyze.py`.
-The core-hours are the committed rows' recorded wall times (`sim_wall_s`); sections share experiments, and all 20 together take about 1,185.
+The core-hours are the committed rows' recorded wall times (`sim_wall_s`); sections share experiments, and all 21 together take about 1,185.
 The final runs used four AWS m7a.16xlarge spot instances (64 vCPUs and 256 GiB each) with 44 workers each through `aws/launch.py`, and a laptop with 16 GB runs two cells at once.
 
 ```bash
 python experiments/run.py E1 E1C E1M FIXED                                    # H1 and Table 3, about 217 core-hours
-python experiments/run.py E2 E2B E3C WINDOWS WIDTH BUDGET MEAS SCEN TORNADO   # H2 and Figure 1, about 691
+python experiments/run.py E2 E2B E3C WINDOWS WIDTH BUDGET MEAS SCEN TORNADO ROOMBW  # H2 and Figure 1, about 692
 python experiments/run.py E2 E2B E3C NOTIER DRAM AGX                          # H3 and Table 4, about 291
 python experiments/run.py E2 E3                                               # H4 and Table 5, about 68
 python experiments/run.py E5 E3C BUDGET MEAS MEASA SCEN TORNADO BLOCK         # H5, about 699
