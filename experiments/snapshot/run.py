@@ -24,11 +24,13 @@ if os.environ.get("_SNAP_CHILD") != "1":
     p = argparse.ArgumentParser()
     p.add_argument("kv", choices=["hbf2", "ssd12"])
     p.add_argument("--fixed_ms", type=float, default=0.0)
+    p.add_argument("--window", type=int, help="replay dataset/windows/traceA_w<N>.jsonl instead of the full trace")
     a = p.parse_args()
     assert (S / "ts_snap").is_dir(), "run experiments/snapshot/setup.sh first"
-    trace = ROOT / "dataset/bailian/qwen_traceA_blksz_16.jsonl"
+    name = "dataset/bailian/qwen_traceA_blksz_16.jsonl" if a.window is None else f"dataset/windows/traceA_w{a.window}.jsonl"
+    trace = ROOT / name
     assert trace.exists(), f"{trace} missing: download it as in experiments/README.md"
-    out = S / "runs" / f"{a.kv}_fixed{a.fixed_ms:g}"
+    out = S / "runs" / (f"{a.kv}_fixed{a.fixed_ms:g}" + ("" if a.window is None else f"_w{a.window}"))
     out.mkdir(parents=True, exist_ok=False)
     args = ["benchmark.py", "--batching", "paged-attn", "--block_size", "16", "--workload_type", "qwen_jsonl",
             "--dataset_path", str(trace), "--request_count", "1200", "--trace_target_qps", "1", "--verbose", "none",

@@ -36,3 +36,4 @@ __pycache__/
 /experiments/snapshot/.venv/
 /experiments/snapshot/runs/
 /experiments/snapshot/runs_fork/
+/experiments/snapshot/runs_fork_w*/

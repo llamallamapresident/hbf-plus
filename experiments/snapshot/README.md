@@ -33,4 +33,16 @@ milliseconds to every decode step of the snapshot. `fork.py` runs `paper-HBF2` a
 | hbf-plus | default (measured all-reduce, launches) | 2.4148 | 1.8898 | 1.278 | |
 | hbf-plus | `nofixed` | 0.9719 | 0.5014 | 1.938 | 1.95 |
 
-The simulators are deterministic, so a rerun prints the same digits.
+The simulators are deterministic, so a rerun prints the same digits. The spread comes from the workload instead:
+`experiments/snapshot/windows.sh` reruns every cell on the first 1,200 requests of each of traceA's five 20-minute
+windows (`experiments/traces/prepare_windows.py`), about 4 minutes.
+
+| HBF-2 / SSD12 | w0 | w1 | w2 | w3 | w4 | Report |
+|---|---|---|---|---|---|---|
+| Snapshot, no fixed cost | 1.898 | 1.882 | 1.886 | 1.873 | 1.867 | 1.93 |
+| Snapshot, 7.8 ms per decode step | 1.171 | 1.164 | 1.167 | 1.163 | 1.161 | 1.18 |
+| hbf-plus, default | 1.278 | 1.275 | 1.276 | 1.277 | 1.272 | |
+| hbf-plus, `nofixed` | 1.938 | 1.923 | 1.927 | 1.921 | 1.911 | 1.95 |
+
+No window gives the report's numbers exactly; each is 0.01 to 0.06 lower, so the report's runs differed in some
+input that was not recorded.

@@ -20,8 +20,9 @@ import run  # noqa: E402
 from cells import cell  # noqa: E402
 from systems import PAPER  # noqa: E402
 
-TRACE = ROOT / "dataset/bailian/qwen_traceA_blksz_16.jsonl"
-OUT = S / "runs_fork"
+WINDOW = sys.argv[1] if len(sys.argv) > 1 else None  # optional: replay dataset/windows/traceA_w<N>.jsonl
+TRACE = ROOT / ("dataset/bailian/qwen_traceA_blksz_16.jsonl" if WINDOW is None else f"dataset/windows/traceA_w{WINDOW}.jsonl")
+OUT = S / ("runs_fork" if WINDOW is None else f"runs_fork_w{WINDOW}")
 
 
 def args_for(c, profile):
