@@ -196,6 +196,17 @@ DEFAULT = {
 # and still beat the SSD baseline?
 SPLITS = {s.name: s for s in (hbf(7, 1), hbf(6, 2), hbf(5, 3), hbf(3, 5))}
 
+# The half package's two changes one at a time: 4H+SSD4's 96 GiB at 8H's
+# 8 TB/s (KV room only) and 8H+SSD4's 192 GiB at 4H's 4 TB/s (HBM bandwidth
+# only).
+ROOM_BW = {
+    s.name: s
+    for s in (
+        replace(DEFAULT["4H+SSD4"], name="4H+SSD4bw800", device_id="b200_sxm_4hbm_bw800"),
+        replace(DEFAULT["8H+SSD4"], name="8H+SSD4bw400", device_id="b200_sxm_8hbm_bw400"),
+    )
+}
+
 # Stronger SSD pools (16 drives per node, the paper's largest SSD48 tier) to
 # check that an HBF win is not just a win over too few SSDs.
 STRONG_SSD = {s.name: s for s in (ssd(8, 16), ssd(4, 16))}

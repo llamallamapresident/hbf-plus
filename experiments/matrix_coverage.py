@@ -18,6 +18,7 @@ measure SLO capacity run E2's or E3C's load grid (capacity_loads).
 * SMOKEX: every arm above except AGXW once on the 400-request window.
 * NOTIER: a node with no offload tier (admission "never"); control E2.
 * WIDTH: 8H+SSD4 and 4H+SSD4 at tensor-parallel width 1; control E2.
+* ROOMBW: the half package's KV room and HBM bandwidth one at a time; control E2.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ from matrix_robust import (
     WEKA_CLOSED,
     agentx_args,
 )
-from systems import DEFAULT, POLICIES, System, cxl, dram, hbf
+from systems import DEFAULT, POLICIES, ROOM_BW, System, cxl, dram, hbf
 
 FULL_HBM_CODER = (0.9, 1.0, 1.2)  # as EXTRA and E3C give full-HBM systems
 
@@ -457,4 +458,29 @@ def WIDTH():
         for (trace, name, policy), loads in WIDTH_LOADS.items()
         for x in loads
         for r in range(3)
+    ]
+
+
+# ROOMBW's loads on traceA: each arm's 95% crossing lies between the two (the
+# last bracket of a bisection over loads 0.05 apart).
+ROOMBW_LOADS = {
+    "8H+SSD4": (1.65, 1.7),
+    "4H+SSD4": (1.35, 1.4),
+    "4H+SSD4bw800": (1.6, 1.65),
+    "8H+SSD4bw400": (1.4, 1.45),
+}
+
+
+def ROOMBW():
+    """The half package's two changes one at a time, on traceA with drop-in saves.
+
+    4H+SSD4bw800 keeps the half package's 96 GiB at full HBM bandwidth (8 TB/s)
+    and 8H+SSD4bw400 the full 192 GiB at half bandwidth (4 TB/s). 8H+SSD4 and
+    4H+SSD4 run at the same load spacing, so the four capacities compare.
+    """
+    systems = {**DEFAULT, **ROOM_BW}
+    return [
+        cell("ROOMBW", systems[name], "dropin", trace="traceA", load=x)
+        for name, loads in ROOMBW_LOADS.items()
+        for x in loads
     ]

@@ -32,6 +32,7 @@ from matrix_coverage import (
     E6R,
     E6Z,
     NOTIER,
+    ROOMBW,
     SMOKEX,
     WIDTH,
 )
@@ -467,5 +468,6 @@ EXPERIMENTS = {
         FIXED,
         NOTIER,
         WIDTH,
+        ROOMBW,
     )
 }
