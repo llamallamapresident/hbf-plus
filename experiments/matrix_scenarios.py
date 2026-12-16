@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from cells import cell, renamed
 from matrix_robust import CODER_EXTRA
-from scenarios import tornado, whole_set
+from scenarios import whole_set
 from systems import DEFAULT, hbf
 
 HBM_STACKS = (4, 8)  # per GPU, each beside 4 HBF stacks
@@ -72,17 +72,3 @@ def SCEN():
     for name in SCEN_SETS:
         systems += scenario_systems(name, whole_set(name))
     return grid_cells("SCEN", systems)
-
-
-def TORNADO():
-    """One HBF parameter at its min and its max, the rest at base: which moves SLO capacity most.
-
-    The 16 settings of scenarios.tornado(). Power budget and energy per bit
-    act only through the power bound, so their settings lower the delivered
-    rates on purpose, and so does a rate above what the base power budget
-    sustains. Each cell's offload profile records the bound that binds.
-    """
-    systems = []
-    for setting in tornado():
-        systems += scenario_systems(setting.name, setting.overrides)
-    return grid_cells("TORNADO", systems)

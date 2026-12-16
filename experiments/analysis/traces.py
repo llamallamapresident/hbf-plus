@@ -25,7 +25,6 @@ from .common import (
     slo_capacity,
     write_table,
 )
-from .policies import POLICY_LABEL
 
 TRACE_SHARE = 90.0  # attainment on two public traces plateaus below 95%
 
@@ -96,60 +95,6 @@ def fig_traces(rows):
         )
     write_table("t_traces", ["system"] + list(traces), table, breaks=(1,))
     return caps
-
-
-def table_trace_policies(rows):
-    """Write policies on the public traces (X2), against drop-in at the same load."""
-    import matrix
-
-    cells = select(rows, experiment=lambda e: e in ("X1", "X2", "CALX"))
-    out = []
-    for trace in matrix.EXTERNAL:
-        for system in ("8H+SSD4", "4H+4F", "8H+4F"):
-            for r in select(
-                cells, system=system, trace=trace, policy=lambda p: p != "dropin"
-            ):
-                at = lambda v, l=r["load"]: num(v) == num(l)  # noqa: E731
-                base = select(
-                    cells, system=system, trace=trace, policy="dropin", load=at
-                )
-                if not base:
-                    continue
-                b = base[0]
-                written = num(b["flash_write_bytes"])
-                e2e_change = num(r["e2e_mean_s"]) / num(b["e2e_mean_s"]) - 1
-                out.append(
-                    [
-                        trace,
-                        system,
-                        r["load"],
-                        POLICY_LABEL.get(r["policy"], r["policy"]),
-                        (
-                            f"{100 * (1 - num(r['flash_write_bytes']) / written):.0f}%"
-                            if written
-                            else "n/a"
-                        ),
-                        f"{num(r['reads_per_write']):.2f}",
-                        f"{100 * e2e_change:+.1f}%",
-                        f"{num(r['slo_long_pct']):.0f} vs {num(b['slo_long_pct']):.0f}",
-                    ]
-                )
-    if out:
-        write_table(
-            "t_trace_policies",
-            [
-                "trace",
-                "system",
-                "load",
-                "policy",
-                "write cut",
-                "reads per write",
-                "E2E vs drop-in",
-                "in SLO (%)",
-            ],
-            out,
-        )
-    return out
 
 
 def trace_stats_table():

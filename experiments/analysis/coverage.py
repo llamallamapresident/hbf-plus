@@ -33,12 +33,9 @@ from .common import (
     at_most,
     num,
     select,
-    slo_capacity,
     write_table,
 )
 from .package import geometric_mean
-from .robust import AGX_SYSTEMS, concurrency
-from .traces import TRACE_SHARE
 
 SAVES = {
     "dropin": "drop-in",
@@ -245,127 +242,10 @@ def table_budget(rows):
     return found
 
 
-AGX_ARMS = (
-    ("AGX", "dropin"),
-    ("AGX", "async"),
-    ("AGXW", "selective"),
-    ("AGXW", "writeback-reuse"),
-)
-WRITE_TREES = 32  # flash writes compared where every arm ran without overload
-
-
-def trees_text(cap) -> str:
-    """Capacity in concurrent trees, with a bound mark when censored."""
-    return ARM_BOUND.get(cap[1], "") + f"{cap[0]:.1f}"
-
-
-def table_agent_writes(rows):
-    """Closed-loop capacity and flash writes of the four save policies."""
-    out, found = [], {}
-    for system in AGX_SYSTEMS:
-        caps, writes = {}, {}
-        for experiment, policy in AGX_ARMS:
-            cells = select(rows, experiment=experiment, system=system, policy=policy)
-            if not cells:
-                continue
-            pts = [(concurrency(r), num(r["slo_long_pct"])) for r in cells]
-            caps[policy] = slo_capacity(pts, TRACE_SHARE)
-            at = [r for r in cells if concurrency(r) == WRITE_TREES]
-            writes[policy] = num(at[0]["flash_write_bytes"]) if at else math.nan
-        if "dropin" not in caps:
-            continue
-        line = [system] + [
-            trees_text(caps[p]) if p in caps else "n/a" for _, p in AGX_ARMS
-        ]
-        for policy in ("selective", "writeback-reuse"):
-            text, value = ratio(caps.get(policy), caps["dropin"])
-            line.append(text)
-            found[(system, policy, "capacity")] = value
-        for policy in ("selective", "writeback-reuse"):
-            base, w = writes.get("dropin", math.nan), writes.get(policy, math.nan)
-            value = w / base if base > 0 else math.nan
-            line.append("n/a" if math.isnan(value) else f"{value:.3f}")
-            found[(system, policy, "writes")] = value
-        out.append(line)
-    write_table(
-        "t_agent_writes",
-        [
-            "System",
-            "Trees drop-in",
-            "Trees asynchronous",
-            "Trees second-hit",
-            "Trees write-back with reuse",
-            "Second-hit over drop-in",
-            "Write-back with reuse over drop-in",
-            f"Writes second-hit over drop-in at {WRITE_TREES}",
-            f"Writes write-back with reuse over drop-in at {WRITE_TREES}",
-        ],
-        out,
-        tex=False,
-    )
-    return found
-
-
-def best_rule(cells):
-    """The rule with the most requests in the SLO, then the lowest mean latency."""
-    return min(cells, key=lambda r: (-num(r["slo_pct"]), num(r["e2e_mean_s"])))
-
-
-def gc_mode(system: str) -> str:
-    """How an E4 system's garbage collection treats valid blocks: drop or copy."""
-    return "copy" if system.endswith("-gccopy") else "drop"
-
-
-def table_rules_blocking(rows):
-    """Best rule and the rules' spread in mean latency, E4 against E4D.
-
-    The spread is the slowest rule's mean latency over the fastest's, minus
-    one. Returns the spreads by (experiment, garbage-collection mode) and how
-    many settings keep their best rule.
-    """
-    out, spreads, same = [], {}, 0
-    keys = sorted(
-        {(r["system"], r["trace"], r["load"]) for r in select(rows, experiment="E4")}
-    )
-    for system, trace, load in keys:
-        line, best = [system, trace, load], {}
-        for experiment in ("E4", "E4D"):
-            cells = select(
-                rows, experiment=experiment, system=system, trace=trace, load=load
-            )
-            if not cells:
-                line += ["n/a", "n/a"]
-                continue
-            best[experiment] = best_rule(cells)["policy"]
-            means = [num(r["e2e_mean_s"]) for r in cells]
-            spread = max(means) / min(means) - 1
-            spreads.setdefault((experiment, gc_mode(system)), []).append(spread)
-            line += [best[experiment], f"{100 * spread:.1f}%"]
-        same += len(set(best.values())) == 1 and len(best) == 2
-        out.append(line)
-    write_table(
-        "t_rules_blocking",
-        [
-            "System",
-            "Trace",
-            "Load",
-            "Best rule, background writes",
-            "Spread, background writes",
-            "Best rule, blocking writes",
-            "Spread, blocking writes",
-        ],
-        out,
-        tex=False,
-    )
-    return {"same": same, "settings": len(keys), **spreads}
-
-
 def coverage_numbers(rows):
     """Write the coverage tables and return the report's macros."""
     dram = table_dram(rows)
     budget = table_budget(rows)
-    agent = table_agent_writes(rows)
-    rules = table_rules_blocking(rows)
     values = {}
     if dram.get("DRAM1T+SSD4"):
         values["DRAMSSD"] = percent_range(dram["DRAM1T+SSD4"])
@@ -376,16 +256,4 @@ def coverage_numbers(rows):
     media = budget.get(("8H+4F", "dropin", "vs 8H+SSD4"))
     if media:
         values["BUDGETMEDIAGAIN"] = f"{100 * (geometric_mean(media) - 1):.0f}{PCT}"
-    cuts = [
-        1 - v
-        for (s, p, kind), v in agent.items()
-        if kind == "writes" and not math.isnan(v)
-    ]
-    if cuts:
-        values["AGXWCUT"] = f"{100 * min(cuts):.0f} to {100 * max(cuts):.0f}{PCT}"
-    drop, copy = rules.get(("E4D", "drop")), rules.get(("E4D", "copy"))
-    if drop:
-        values["RULESDROP"] = f"{100 * min(drop):.1f} to {100 * max(drop):.1f}{PCT}"
-    if copy:
-        values["RULESCOPY"] = f"{1 + min(copy):.1f} to {1 + max(copy):.0f} times"
     return values

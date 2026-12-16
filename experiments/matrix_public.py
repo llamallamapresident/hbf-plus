@@ -1,4 +1,4 @@
-"""Experiment cells on the public traces: CALX, X1 and X2.
+"""Experiment cells on the public traces: CALX and X1.
 
 The traces are converted by experiments/traces/ into dataset/external/ and
 capped to a 128K context. Each is a different kind of serving: chat with
@@ -45,8 +45,6 @@ XLOADS = {
     "freeinference": (2, 4, 5, 6, 7, 8, 10, 12),
     "weka": (0.2, 0.35, 0.5, 0.65, 0.8, 1, 1.5),
 }
-XLOW = {"conversation": 0.2, "toolagent": 0.2, "freeinference": 4, "weka": 0.5}
-XMID = {"conversation": 0.4, "toolagent": 0.4, "freeinference": 8, "weka": 1}
 
 
 def X1():
@@ -58,15 +56,4 @@ def X1():
         for trace, path in EXTERNAL.items()
         for load in XLOADS[trace]
         if (system.name, trace, load) not in done
-    ]
-
-
-def X2():
-    """Public traces: write policies on SSD and HBF systems."""
-    return [
-        cell("X2", system, policy, trace=trace, load=load, external=path)
-        for system in (DEFAULT["8H+SSD4"], DEFAULT["4H+4F"], DEFAULT["8H+4F"])
-        for policy in ("async", "selective", "writeback", "writeback-reuse")
-        for trace, path in EXTERNAL.items()
-        for load in (XLOW[trace], XMID[trace])
     ]

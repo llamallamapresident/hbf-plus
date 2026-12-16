@@ -49,7 +49,6 @@ REQUIRED = ("base", "min", "max")
 # Sets of range ends rather than devices: they run with the rates the bounds
 # leave them instead of raising (whole_set).
 STRESS_SETS = ("max",)
-ENDS = ("min", "max")  # the tornado's two settings per parameter
 DIRECTIONS = ("read", "write")
 
 
@@ -95,18 +94,6 @@ class Row:
     unit: str
     values: dict  # set name -> value in ``unit``
     source: str
-
-
-@dataclass(frozen=True)
-class Setting:
-    """One tornado setting: base with one parameter at its min or its max."""
-
-    name: str  # "<parameter>-<min|max>"
-    parameter: str
-    end: str
-    value: float  # in the table's unit
-    overrides: dict  # per-stack plugin keys, every parameter
-    bounds: dict  # delivered(overrides)
 
 
 def load(path: Path = TABLE) -> dict[str, Row]:
@@ -247,30 +234,6 @@ def whole_set(name: str, table: dict[str, Row] | None = None) -> dict:
     return overrides
 
 
-def tornado(table: dict[str, Row] | None = None) -> list[Setting]:
-    """Each parameter at its min and its max with the rest at base, skipping ends equal to base."""
-    table = table or load()
-    base = {p: row.values["base"] for p, row in table.items()}
-    settings = []
-    for parameter, row in table.items():
-        for end in ENDS:
-            value = row.values[end]
-            if value == row.values["base"]:
-                continue
-            overrides = per_stack({**base, parameter: value})
-            settings.append(
-                Setting(
-                    f"{parameter}-{end}",
-                    parameter,
-                    end,
-                    value,
-                    overrides,
-                    delivered(overrides),
-                )
-            )
-    return settings
-
-
 def _heading(name: str) -> str:
     return name.capitalize() + (" (stress)" if name in STRESS_SETS else "")
 
@@ -322,10 +285,6 @@ def main() -> None:
         elif capped(bounds):
             line += "  capped, so whole_set raises"
         print(line)
-    print("\nTornado settings: stated -> delivered per stack (binding bound)")
-    for setting in tornado(table):
-        line = _rates(setting.name, planes(setting.overrides), setting.bounds)
-        print(line + ("  capped" if capped(setting.bounds) else ""))
 
 
 if __name__ == "__main__":

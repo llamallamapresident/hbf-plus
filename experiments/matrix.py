@@ -22,28 +22,12 @@ function, in the order ``run.py --list`` prints them.
 from __future__ import annotations
 
 from cells import cell, renamed
-from matrix_coverage import (
-    AGXW,
-    BUDGET,
-    DRAM,
-    E4D,
-    E6D,
-    E6P,
-    E6R,
-    E6Z,
-    NOTIER,
-    SMOKEX,
-)
+from matrix_coverage import BUDGET, DRAM, NOTIER
 from matrix_fixed import FIXED
-from matrix_moe import E6, E6B, E6F, EPLB, ROUTING
+from matrix_moe import E6, E6B, E6F
 from matrix_robust import AGX, MEAS, MEASA
-from matrix_scenarios import SCEN, TORNADO
-from matrix_public import (
-    CALX,
-    EXTERNAL,
-    X1,
-    X2,
-)  # noqa: F401 (EXTERNAL: analysis/traces.py)
+from matrix_scenarios import SCEN
+from matrix_public import CALX, EXTERNAL, X1  # noqa: F401 (EXTERNAL: analysis)
 from systems import (
     DEFAULT,
     PAPER,
@@ -51,9 +35,7 @@ from systems import (
     SPLITS,
     STRONG_SSD,
     hbf,
-    hbf_read_bandwidth_per_gpu,
     DEVICE_MODEL,
-    NO_DEVICE_MODEL,
 )
 
 GIB = 1 << 30
@@ -82,38 +64,6 @@ MID = {
     "thinking": 1.0,
 }  # the endurance and policy load: meant to sit just below saturation, but past SLO
 # capacity in 12 of the 20 E2 cells (thinking at 1.0x for every system); see docs/limitations.md
-
-
-def SMOKE():
-    """Smoke test: every feature once on a 400-request window."""
-    s = DEFAULT
-    return [
-        cell("SMOKE", PAPER["paper-HBF2"], trace="smoke", window=0),
-        cell("SMOKE", s["8H+SSD4"], trace="smoke", window=0),
-        cell("SMOKE", s["4H+4F"], "selective", trace="smoke", window=0),
-        cell("SMOKE", s["4H+4F"], "writeback-reuse", trace="smoke", window=0),
-        cell(
-            "SMOKE",
-            hbf(8, 4, capacity_bytes=4 * GIB),
-            {"offload_eviction_policy": "s3fifo", "save_async": True},
-            trace="smoke",
-            window=0,
-            label="s3fifo-cap4",
-        ),
-        cell(
-            "SMOKE",
-            s["2H+6F"],
-            model="qwen3-235b",
-            trace="smoke",
-            window=0,
-            hbf_weights={
-                "fraction": 1.0,
-                "read_bandwidth_bytes_per_s": hbf_read_bandwidth_per_gpu(s["2H+6F"]),
-            },
-            extra=ROUTING + EPLB,
-            label="w100-eplb",
-        ),
-    ]
 
 
 def E1():
@@ -366,69 +316,9 @@ def EXTRA():
     return cells
 
 
-def BLOCK():
-    """Block granularity (extension): traceA paged and shared at 128 and 512 tokens.
-
-    The 128- and 512-token traces come from experiments/traces/coarsen.py and
-    run with a matching --block_size, as in HBF Sucks? Section 7. The
-    16-token cells of the comparison are E2's traceA cells, which use the
-    same systems and loads.
-    """
-    cells = []
-    for system in (DEFAULT["8H+SSD4"], DEFAULT["4H+4F"], DEFAULT["8H+4F"]):
-        for load in LOADS["traceA"]:
-            for block in (128, 512):
-                cells.append(
-                    cell(
-                        "BLOCK",
-                        system,
-                        trace=f"traceA-b{block}",
-                        load=load,
-                        extra=["--block_size", str(block)],
-                        external=f"coarse/traceA_blksz_{block}.jsonl",
-                    )
-                )
-    return cells
-
-
-def ABL():
-    """Device-model ablation: each piece added in turn.
-
-    "base" is the per-rank tier with batched I/O and no device-model piece.
-    Each step runs with drop-in saves and with asynchronous saves. Only the
-    latter leave programs running when the next step's reads arrive, so only
-    they can show reads waiting behind programs ("rw").
-    """
-    steps = (
-        ("base", NO_DEVICE_MODEL),
-        ("path", frozenset({"path"})),
-        ("overlap", frozenset({"path", "overlap"})),
-        ("rw", frozenset({"path", "overlap", "rw"})),
-        ("gc", frozenset({"path", "overlap", "rw", "gc"})),
-        ("erase", frozenset({"path", "overlap", "rw", "gc", "erase"})),
-        ("full", DEVICE_MODEL),
-        ("gccopy", DEVICE_MODEL - {"gc"} | {"gc-copy"}),
-    )
-    cells = []
-    for name in ("8H+SSD4", "4H+4F", "8H+4F"):
-        base = DEFAULT[name]
-        for step, device in steps:
-            if base.tier == "ssd" and step in {"gc", "erase", "full", "gccopy"}:
-                continue  # SSD media have no gc or reclaim pieces
-            system = renamed(base, f"{name}-dev-{step}", device=device)
-            for trace in ("traceA", "coder"):
-                for load in (LOW[trace], MID[trace]):
-                    for policy in ("dropin", "async"):
-                        cells.append(
-                            cell("ABL", system, policy, trace=trace, load=load)
-                        )
-    return cells
-
-
 EXPERIMENTS = {
     f.__name__: f
     for f in (
-        SMOKE,
         E1,
         E1C,
         E1M,
@@ -441,28 +331,17 @@ EXPERIMENTS = {
         E4,
         E5,
         SCEN,
-        TORNADO,
         E6,
         E6B,
         WINDOWS,
         EXTRA,
-        BLOCK,
-        ABL,
         CALX,
         X1,
-        X2,
         AGX,
         MEAS,
         MEASA,
-        SMOKEX,
-        E6D,
-        AGXW,
         DRAM,
         BUDGET,
-        E4D,
-        E6Z,
-        E6R,
-        E6P,
         FIXED,
         NOTIER,
         E6F,

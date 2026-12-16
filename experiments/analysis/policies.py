@@ -117,64 +117,6 @@ def fig_policies(rows):
     )
 
 
-def table_traffic(rows):
-    """Flash traffic per trace, against HBF Sucks? Table 8."""
-    paper = {
-        "traceA": (2.14, 38.21),
-        "traceB": (4.90, 52.46),
-        "coder": (1.14, 45.58),
-        "thinking": (2.20, 44.12),
-    }
-    out = []
-    for trace in TRACES:
-        line = [trace, f"{paper[trace][0]:.2f}"]
-        for system, policy in (
-            ("paper-HBF2", "dropin"),
-            ("4H+4F", "dropin"),
-            ("4H+4F", "writeback-reuse"),
-        ):
-            experiment = (
-                "E1"
-                if system.startswith("paper")
-                else ("E2" if policy == "dropin" else "E3")
-            )
-            cells = select(
-                rows,
-                experiment=experiment,
-                system=system,
-                policy=policy,
-                trace=trace,
-                load=lambda v, t=trace: num(v) == num(LOW[t]),
-                label="",
-            )
-            line.append(f"{num(cells[0]['write_read_ratio']):.2f}" if cells else "n/a")
-        cells = select(
-            rows,
-            experiment="E1",
-            system="paper-HBF2",
-            trace=trace,
-            load=lambda v, t=trace: num(v) == num(LOW[t]),
-        )
-        line.append(
-            f"{100 * num(cells[0]['gpu_prefix_hit_rate']):.1f}" if cells else "n/a"
-        )
-        line.append(f"{paper[trace][1]:.1f}")
-        out.append(line)
-    write_table(
-        "t_traffic",
-        [
-            "trace",
-            "paper W/R",
-            "paper HBF-2 W/R",
-            "4H+4F W/R",
-            "4H+4F WB+reuse W/R",
-            "GPU prefix hit %",
-            "paper prefix hit %",
-        ],
-        out,
-    )
-
-
 def fig_endurance(rows):
     """Write volume and wear-out life per policy (node level, MID load)."""
     out = []

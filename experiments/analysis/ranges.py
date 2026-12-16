@@ -31,22 +31,19 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
-from . import cost
 from .common import (
     INK,
     MUTED,
     STYLE,
     TRACES,
     at_most,
-    capacity_table,
     save,
     write_table,
 )
 from .coverage import budget_capacities
 from .package import geometric_mean
 from .robust import measured_capacity
-from .scenario_sets import SETS, scenario_capacities, tornado_arms
-from .token_cost import GPU_COSTS, PRICE_FACTORS, price
+from .scenario_sets import SETS, scenario_capacities
 
 BASELINE = "8H+SSD4"
 CAPACITY_ROWS = ("8H+4F", "8H+SSD16", "4H+4F", "4H+SSD4", "2H+6F")
@@ -154,53 +151,14 @@ def driver_rows(rows, caps, async_caps):
         if found and len(found.values) == len(levels):
             out.append((name, found, True))
     scen = scenario_capacities(rows)["dropin"]
-    arms = tornado_arms(rows)
-    full = sorted(n for n, (hbm, _, _) in arms.items() if hbm == 8)
-    # TORNADO arms share SCEN's 8H+SSD4, as table_tornado does.
-    torn = {**scen, **capacity_table(rows, "TORNADO", full, traces=SCEN_TRACES)}
-    sets, singles = [], []
+    sets = []
     for trace in SCEN_TRACES:
         base = one_trace(scen, f"{system}-base", trace)
         levels = {s: one_trace(scen, f"{system}-{s}", trace) for s in SETS}
         found = span(levels, center=base)
         if found and len(found.values) == len(SETS):
             sets.append((f"Parameter sets, {trace}", found, False))
-        ends = {n.removeprefix(f"{system}-"): one_trace(torn, n, trace) for n in full}
-        found = span({**ends, "base": base}, center=base)
-        if found and full:
-            singles.append((f"One parameter, {trace}", found, False))
-    return out + sets + singles
-
-
-def price_set(gpu, ssd, hbm) -> str:
-    return f"GPU ${gpu:.2f}/h, SSD x{ssd:g}, HBM x{hbm:g}"
-
-
-def cost_rows(points):
-    """[(system, policy, Span or None, sets without a break-even, sets)].
-
-    The Span runs over the price sets with a break-even price and centers on
-    the base prices; a set where flash never pays off counts as none.
-    """
-    out = []
-    for system in COST_SYSTEMS:
-        for policy in POLICIES:
-            levels = {}
-            for gpu in GPU_COSTS:
-                for ssd in PRICE_FACTORS:
-                    for hbm in PRICE_FACTORS:
-                        point = (points or {}).get((policy, system, gpu, ssd, hbm))
-                        if point:
-                            p_star = point[0]
-                            levels[price_set(gpu, ssd, hbm)] = (
-                                p_star if p_star > 0 else math.nan
-                            )
-            if not levels:
-                continue
-            base = levels.get(price_set(cost.GPU_HOUR_USD, 1.0, 1.0), math.nan)
-            none = sum(math.isnan(v) for v in levels.values())
-            out.append((system, policy, span(levels, center=base), none, len(levels)))
-    return out
+    return out + sets
 
 
 def dot_range(ax, y, values, color, center=math.nan):
@@ -285,103 +243,7 @@ def gain(ratio: float) -> float:
     return 100 * (ratio - 1)
 
 
-def fig_ranges_drivers(factors):
-    if not factors:
-        return
-    fig, ax = plt.subplots(figsize=(3.4, 2.5))
-    ax.axvspan(-100 * RESOLUTION, 100 * RESOLUTION, color=BAND, linewidth=0, zorder=0)
-    ax.axvline(0.0, color=MUTED, linewidth=0.8, zorder=1)
-    n = len(factors)
-    for i, (_, found, labeled) in enumerate(factors):
-        y = n - 1 - i
-        values = [gain(v) for v in found.values.values()]
-        center = math.nan if math.isnan(found.center) else gain(found.center)
-        dot_range(ax, y, values, HBF_COLOR, center)
-        if labeled:
-            # Each level's name sits above its dot, running away from the line.
-            above = dict(va="bottom", fontsize=LABEL - 0.5, color=MUTED)
-            ax.text(
-                gain(found.floor) + 0.6, y + 0.16, found.floor_at, ha="right", **above
-            )
-            ax.text(
-                gain(found.ceiling) - 0.6,
-                y + 0.16,
-                found.ceiling_at,
-                ha="left",
-                **above,
-            )
-    column(
-        ax,
-        31,
-        [f"{gain(f.floor):.1f} to {gain(f.ceiling):.1f}" for _, f, _ in factors],
-        "floor to ceiling (%)",
-    )
-    ax.text(
-        0.0,
-        -0.55,
-        "within 5%",
-        ha="center",
-        va="bottom",
-        fontsize=LABEL - 0.5,
-        color=MUTED,
-    )
-    ax.set_xlim(-8, 46)
-    ax.set_xticks([0, 5, 10, 15, 20, 25])
-    ax.spines["bottom"].set_bounds(-8, 27)
-    ax.set_xlabel(f"Capacity gain of 8H+4F over {BASELINE} (%)", loc="left")
-    tidy(ax, [name for name, _, _ in factors], top=0.6)
-    save(fig, "f_ranges_drivers")
-
-
-def fig_ranges_cost(costs):
-    if not costs:
-        return
-    fig, ax = plt.subplots(figsize=(3.4, 1.85))
-    low, high = min(cost.HBF_PRICE_SWEEP), max(cost.HBF_PRICE_SWEEP)
-    ax.axvspan(low, high, color=BAND, linewidth=0, zorder=0)
-    central = cost.HBF_CENTRAL_USD_PER_GB
-    ax.axvline(central, color=MUTED, linewidth=0.8, zorder=1)
-    ax.set_xscale("log")
-    labels, texts = [], []
-    small = dict(fontsize=LABEL - 0.5, color=MUTED)
-    for i, (system, policy, found, none, sets) in enumerate(costs):
-        y = len(costs) - 1 - i
-        labels.append(f"{system}, {POLICIES[policy]}")
-        if not found:
-            texts.append(f"none in all {sets}")
-            ax.text(
-                0.12,
-                y,
-                "never breaks even",
-                va="center",
-                zorder=4,
-                bbox=dict(facecolor="white", edgecolor="none", pad=0.8),
-                **small,
-            )
-            continue
-        dot_range(ax, y, list(found.values.values()), tier_color(system), found.center)
-        if none:
-            texts.append(f"{price(found.center)} (none in {none} of {sets})")
-        else:
-            texts.append(
-                f"{price(found.center)} ({price(found.floor)} to {price(found.ceiling)})"
-            )
-    n = len(costs)
-    column(ax, 75, texts, "base prices (range)")
-    top = dict(va="bottom", fontsize=LABEL - 0.5, color=MUTED)
-    ax.text(central * 1.08, n - 0.45, f"${central:.2f} assumed", ha="left", **top)
-    ax.text(low * 1.05, n - 0.45, "swept", ha="left", **top)
-    ax.set_xlim(0.1, 1200)
-    ticks = [0.1, 0.3, 1, 3, 10, 30]
-    ax.set_xticks(ticks, [f"{t:g}" for t in ticks])
-    ax.minorticks_off()
-    ax.spines["bottom"].set_bounds(0.1, 60)
-    ax.set_xlabel("Break-even HBF price ($/GB, log scale)", loc="left")
-    tidy(ax, labels, top=0.6)
-    save(fig, "f_ranges_cost")
-
-
-def table_ranges(spans, factors, costs):
+def table_ranges(spans, factors):
     """t_ranges: floor, ceiling and center of every row in the three figures."""
     out = []
     order = {k: i for i, k in enumerate(CAPACITY_ROWS)}
@@ -395,17 +257,6 @@ def table_ranges(spans, factors, costs):
     for name, found, _ in factors:
         kind = "none" if math.isnan(found.center) else "base"
         out.append(["8H+4F gain", name, kind] + cells(found, "{:.3f}"))
-    for system, policy, found, none, sets in costs:
-        label = f"{system}, {POLICIES[policy]}"
-        if found:
-            out.append(
-                ["break-even $/GB", label, f"base prices; none in {none} of {sets}"]
-                + cells(found, "{:.2f}")
-            )
-        else:
-            out.append(
-                ["break-even $/GB", label, f"none in {sets} of {sets}"] + ["n/a"] * 6
-            )
     write_table(
         "t_ranges",
         [
@@ -437,7 +288,7 @@ def cells(found, fmt):
     ]
 
 
-def range_numbers(factors, costs):
+def range_numbers(factors):
     """The report's macros for the drivers and break-even figures.
 
     A swing is the ceiling minus the floor of 8H+4F's gain, in percentage
@@ -460,19 +311,13 @@ def range_numbers(factors, costs):
     params = [swing(found) for _, found, labeled in factors if not labeled]
     if params:
         values["RANGEPARAMS"] = at_most(max(params), 1)
-    for system, policy, _, none, sets in costs:
-        if (system, policy) == ("4H+4F", "dropin"):
-            values["COSTFOURNONE"] = f"{none} of {sets}"
     return values
 
 
-def range_figures(rows, caps, async_caps, cost_points):
-    """Write the three range figures and t_ranges; returns the report's macros."""
+def range_figures(rows, caps, async_caps):
+    """Write Figure 1 and t_ranges; returns the report's macros."""
     spans = capacity_spans(caps, async_caps)
     factors = driver_rows(rows, caps, async_caps) if caps else []
-    costs = cost_rows(cost_points)
     fig_ranges_capacity(spans)
-    fig_ranges_drivers(factors)
-    fig_ranges_cost(costs)
-    table_ranges(spans, factors, costs)
-    return range_numbers(factors, costs)
+    table_ranges(spans, factors)
+    return range_numbers(factors)

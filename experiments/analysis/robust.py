@@ -12,9 +12,7 @@ extrapolation or a formula.
 
 from __future__ import annotations
 
-import json
 import math
-from collections import Counter, defaultdict
 
 from .common import (
     ROOT,
@@ -34,16 +32,6 @@ MEAS_RATIOS = ("8H+4F", "8H+SSD16")
 MEAS_POLICIES = {"MEAS": "dropin", "MEASA": "async"}
 LABELS = ("vllm", "analytical")  # the two latency-model arms of MEAS and MEASA
 POLICY_NAMES = {"dropin": "drop-in", "async": "async"}
-# TokenSim's match types (docs/operator-latency-model.md); "analytical" is a formula.
-MATCH_TYPES = ("exact", "interpolated", "extrapolated", "analytical")
-# Step-time components: their operator tables and operator_component_seconds
-# keys. Collectives report their own match types (measured for exact).
-COMPONENTS = {
-    "gemm": (("gemm",), ("gemm", "lm_head")),
-    "attention": (("context_attention", "generation_attention"), ("attention",)),
-    "elementwise": (("elementwise",), ("elementwise",)),
-    "comm": (("collective",), ("comm",)),
-}
 
 
 def concurrency(row) -> int:
@@ -230,70 +218,7 @@ def table_measured(rows):
         ],
         out,
     )
-    table_measured_coverage(rows)
     return ratios
-
-
-def table_measured_coverage(rows):
-    """Where the measured cells' latencies came from, per operator table.
-
-    Query shares count lookups, which TokenSim caches by shape, so they are
-    not time-weighted. The time column is each component's share of the
-    simulated step time, from operator_component_seconds.
-    """
-    counts, seconds, missing = defaultdict(Counter), Counter(), Counter()
-    cells = 0
-    for r in select(rows, experiment=lambda e: e in MEAS_POLICIES, label=LABELS[0]):
-        path = RESULTS / r["experiment"] / r["cell"] / "result.json"
-        if not path.exists():
-            continue
-        result = json.loads(path.read_text())
-        cells += 1
-        for table, by_type in (result.get("operator_table_match_counts") or {}).items():
-            counts[table].update(by_type)
-        comm = result.get("parallel_comm_match_type_counts") or {}
-        counts["collective"].update(
-            {("exact" if k == "measured" else k): v for k, v in comm.items()}
-        )
-        seconds.update(result.get("operator_component_seconds") or {})
-        for table, v in (result.get("operator_missing_per_table") or {}).items():
-            missing[table] = max(missing[table], v.get("shapes", 0))
-    if not cells:
-        print("t_measured_coverage skipped, no measured result.json found")
-        return []
-    total_s = sum(seconds.values()) or 1.0
-    out = []
-    for component, (tables, keys) in COMPONENTS.items():
-        merged = Counter()
-        for table in tables:
-            merged.update(counts.get(table, {}))
-        queries = sum(merged.values())
-        share = sum(seconds.get(k, 0.0) for k in keys) / total_s
-        if not queries and not share:
-            continue
-        out.append(
-            [component]
-            + [
-                f"{100 * merged.get(m, 0) / queries:.1f}%" if queries else "n/a"
-                for m in MATCH_TYPES
-            ]
-            + [f"{100 * share:.1f}%", sum(missing.get(t, 0) for t in tables)]
-        )
-    write_table(
-        "t_measured_coverage",
-        [
-            "component",
-            "measured",
-            "interpolated",
-            "extrapolated",
-            "formula",
-            "share of step time",
-            "missing shapes (most in one cell)",
-        ],
-        out,
-        tex=False,
-    )
-    return out
 
 
 def robust_numbers(closed, measured):

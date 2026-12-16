@@ -123,35 +123,6 @@ def table_capacity_policies(rows, caps):
     return async_caps
 
 
-def fig_load_curves(rows):
-    cells = select(rows, experiment="E2")
-    if not cells:
-        return
-    fig, axes = plt.subplots(1, 4, figsize=(7.0, 1.9))
-    for ax, trace in zip(axes, TRACES):
-        for system in SYSTEMS:
-            pts = sorted(
-                (num(r["load"]), num(r["ttft_p99_s"]))
-                for r in select(cells, system=system, trace=trace)
-            )
-            if pts:
-                color, marker = STYLE[system]
-                ax.plot(
-                    [p[0] for p in pts],
-                    [p[1] for p in pts],
-                    color=color,
-                    marker=marker,
-                    label=system,
-                )
-        ax.axhline(2.0, color=MUTED, linestyle=(0, (3, 2)), linewidth=0.8)
-        ax.set_yscale("log")
-        ax.set_title(trace)
-        ax.set_xlabel("load (× native rate)")
-    axes[0].set_ylabel("p99 TTFT (s)")
-    axes[-1].legend(frameon=False, fontsize=6, loc="lower right")
-    save(fig, "f3_ttft_load")
-
-
 # Two-sided 95% Student t quantiles by sample size, for intervals across windows.
 T95 = {2: 12.71, 3: 4.30, 4: 3.18, 5: 2.78, 6: 2.57}
 

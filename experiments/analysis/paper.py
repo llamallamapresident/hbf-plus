@@ -4,15 +4,12 @@ from __future__ import annotations
 
 import statistics
 
-import matplotlib.pyplot as plt
 
 from .common import (
     SLO_SHARE,
-    STYLE,
     TRACES,
     capacity_table,
     num,
-    save,
     select,
     write_table,
 )
@@ -38,67 +35,6 @@ def in_slo_e2e_ratios(rows, experiment, ssd_name, hbf_name, trace):
         ):
             ratios.append(num(cell["e2e_mean_s"]) / num(base[0]["e2e_mean_s"]))
     return ratios
-
-
-def fig_paper(rows):
-    cells = select(rows, experiment="E1", label="")
-    if not cells:
-        return
-    fig, axes = plt.subplots(1, 4, figsize=(7.0, 1.9))
-    table = []
-    for ax, trace in zip(axes, TRACES):
-        ratios_all, ratios_ok = [], []
-        by_system = {}
-        for system in ("paper-SSD12", "paper-HBF2"):
-            pts = sorted(
-                (num(r["load"]), num(r["e2e_mean_s"]), num(r["slo_pct"]))
-                for r in select(cells, system=system, trace=trace)
-            )
-            by_system[system] = {p[0]: p for p in pts}
-            if pts:
-                color, marker = STYLE[system]
-                ax.plot(
-                    [p[0] for p in pts],
-                    [p[1] for p in pts],
-                    color=color,
-                    marker=marker,
-                    label=system.replace("paper-", "").replace("HBF2", "HBF-2"),
-                )
-                out = [p for p in pts if p[2] < SLO_SHARE]
-                ax.plot(
-                    [p[0] for p in out],
-                    [p[1] for p in out],
-                    linestyle="none",
-                    marker=marker,
-                    markerfacecolor="white",
-                    markeredgecolor=color,
-                )
-        ax.set_yscale("log")
-        ax.set_title(trace)
-        ax.set_xlabel("load (× native rate)")
-        for load, (_, ssd, ssd_slo) in by_system.get("paper-SSD12", {}).items():
-            hbf = by_system.get("paper-HBF2", {}).get(load)
-            if hbf:
-                ratios_all.append(hbf[1] / ssd)
-                if ssd_slo >= SLO_SHARE and hbf[2] >= SLO_SHARE:
-                    ratios_ok.append(hbf[1] / ssd)
-        if ratios_all:
-            table.append(
-                [
-                    trace,
-                    f"{statistics.fmean(ratios_all):.2f}",
-                    f"{statistics.fmean(ratios_ok):.2f}" if ratios_ok else "n/a",
-                    f"{max(ratios_all):.2f}",
-                ]
-            )
-    axes[0].set_ylabel("mean latency (s)")
-    axes[0].legend(frameon=False, loc="upper left")
-    save(fig, "f1_paper_e2e")
-    write_table(
-        "t_paper_ratio",
-        ["trace", "HBF2/SSD12, all loads", "HBF2/SSD12, both in SLO", "largest"],
-        table,
-    )
 
 
 def media_sweep(rows):

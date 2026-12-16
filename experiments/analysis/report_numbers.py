@@ -139,19 +139,6 @@ def write_numbers(rows, caps, costs, fixes, async_caps=None, more=None):
     values["HBFFOURSTACKS"] = f"\\${100 * round(stacks / 100):,}".replace(",", "{,}")
     ends = costs.get("ends", {}).get("8H+4F")
     values["PRICESWING"] = price_swing(*ends) if ends else "n/a"
-    # Range of the 8H+4F break-even price over every GPU, SSD and HBM3e price
-    # of the sensitivity grid (token_cost.table_cost_sensitivity).
-    points = costs.get("sensitivity") or {}
-    dollars = lambda p: f"\\${price(p)}" if p > 0 else "no price"  # noqa: E731
-    for name, policy in (("SENSDROPIN", "dropin"), ("SENSASYNC", "async")):
-        found = [
-            p
-            for (pol, system, *_), (p, _) in points.items()
-            if pol == policy and system == "8H+4F"
-        ]
-        values[name] = (
-            f"{dollars(min(found))} to {dollars(max(found))}" if found else "n/a"
-        )
     by_trace = {r[1]: r for r in fixes if r[0] == "+ device model"}
     a = by_trace.get("traceA")
     values["COMPAREFIXED"] = f"{a[2]} times" if a else "n/a"

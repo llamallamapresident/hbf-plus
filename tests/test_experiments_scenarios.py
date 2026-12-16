@@ -177,51 +177,6 @@ class OrderingTest(unittest.TestCase):
                 self.assertGreaterEqual(better * (v["base"] - v["pessimistic"]), 0)
 
 
-class TornadoTest(unittest.TestCase):
-    def setUp(self):
-        self.settings = scenarios.tornado()
-        self.base = scenarios.whole_set("base")
-
-    def test_sixteen_settings_each_change_one_parameter(self):
-        self.assertEqual(len(self.settings), 16)
-        names = {s.name for s in self.settings}
-        self.assertEqual(len(names), 16)
-        # Equal to base, so skipped: the grade-2 link and 150 pJ/bit programs.
-        self.assertNotIn("link_bandwidth-min", names)
-        self.assertNotIn("write_energy_pj_per_bit-max", names)
-        for setting in self.settings:
-            with self.subTest(setting=setting.name):
-                parameter = scenarios.PARAMETERS[setting.parameter]
-                changed = {k for k, v in setting.overrides.items() if v != self.base[k]}
-                self.assertEqual(changed, set(parameter.keys))
-                for key in parameter.keys:
-                    self.assertAlmostEqual(
-                        setting.overrides[key], setting.value * parameter.scale
-                    )
-
-    def test_delivered_rates_of_every_setting(self):
-        capped = {
-            "read_bandwidth-max": {"read": power_bound(20, 8)},  # 281.25 GB/s
-            "write_bandwidth-max": {"write": power_bound(20, 150)},  # 15 GB/s
-            "read_energy_pj_per_bit-max": {"read": power_bound(20, 30)},  # 75 GB/s
-            "power_budget_w-min": {
-                "read": power_bound(10, 8),  # 125 GB/s
-                "write": power_bound(10, 150),  # 6.67 GB/s
-            },
-        }
-        for setting in self.settings:
-            with self.subTest(setting=setting.name):
-                for direction in ("read", "write"):
-                    bound = setting.bounds[direction]
-                    rate = capped.get(setting.name, {}).get(direction)
-                    if rate is None:
-                        self.assertEqual(bound["binding"], "array")
-                        self.assertEqual(bound["delivered"], bound["array"])
-                    else:
-                        self.assertEqual(bound["binding"], "power")
-                        self.assertAlmostEqual(bound["delivered"], rate, delta=1.0)
-
-
 class LoaderTest(unittest.TestCase):
     def test_wrong_unit_raises(self):
         path = Path(tempfile.mkdtemp()) / "scenarios.csv"
@@ -267,12 +222,6 @@ class MatrixTest(unittest.TestCase):
         self.check_cells(cells, 1 + 2 * sets)
         ssd = [c for c in cells if c["system"].tier == "ssd"]
         self.assertEqual({c["system"].name for c in ssd}, {"8H+SSD4"})
-
-    def test_tornado_has_sixteen_settings_on_both_packages(self):
-        cells = matrix_scenarios.TORNADO()
-        self.assertEqual(len(cells), 16 * 66)
-        self.check_cells(cells, 32)
-        self.assertFalse([c for c in cells if c["system"].tier != "hbf"])
 
 
 if __name__ == "__main__":

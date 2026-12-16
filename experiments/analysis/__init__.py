@@ -28,16 +28,11 @@ from pathlib import Path
 # imports pyplot.
 from . import common
 from .coverage import coverage_numbers
-from .device import fig_sensitivity, table_ablation, table_block, table_presets
+from .device import fig_sensitivity
 from .moe import fig_moe
-from .package import (
-    fig_capacity,
-    fig_load_curves,
-    fig_windows,
-    table_capacity_policies,
-)
-from .paper import fig_paper, media_sweep, table_paper_fix
-from .policies import fig_endurance, fig_eviction, fig_policies, table_traffic
+from .package import fig_capacity, fig_windows, table_capacity_policies
+from .paper import media_sweep, table_paper_fix
+from .policies import fig_endurance, fig_eviction, fig_policies
 from .ranges import range_figures
 from .report_numbers import write_numbers
 from .robust import robust_numbers, table_closed_loop, table_measured
@@ -45,9 +40,8 @@ from .scenario_sets import scenario_numbers
 from .splits import table_splits
 from .dram_cost import table_dram_cost
 from .step_cost import table_step_cost
-from .token_cost import fig_cost, table_cost_sensitivity
-from .traces import fig_traces, table_trace_policies, trace_stats_table
-from .weights import weight_numbers
+from .token_cost import fig_cost
+from .traces import fig_traces, trace_stats_table
 
 
 def main(figs: Path | str | None = None, tables: Path | str | None = None) -> None:
@@ -61,33 +55,23 @@ def main(figs: Path | str | None = None, tables: Path | str | None = None) -> No
     if tables is not None:
         common.TABLES = Path(tables)
     rows = common.load_rows()
-    fig_paper(rows)
     media_sweep(rows)
     fixes = table_paper_fix(rows) or []
     caps = fig_capacity(rows)
     async_caps = table_capacity_policies(rows, caps)
-    fig_load_curves(rows)
     fig_policies(rows)
-    table_traffic(rows)
     fig_endurance(rows)
     fig_eviction(rows)
     fig_sensitivity(rows)
     fig_moe(rows)
     fig_windows(rows)
     costs = fig_cost(rows, caps, async_caps)
-    if costs:
-        costs["sensitivity"] = table_cost_sensitivity(caps, async_caps)
-    ranges = range_figures(rows, caps, async_caps, (costs or {}).get("sensitivity"))
-    table_ablation(rows)
-    table_block(rows)
+    ranges = range_figures(rows, caps, async_caps)
     fig_traces(rows)
-    table_trace_policies(rows)
-    table_presets(rows)
     trace_stats_table()
     robust = robust_numbers(table_closed_loop(rows), table_measured(rows))
     robust.update(table_splits(rows))
     robust.update(coverage_numbers(rows))
-    robust.update(weight_numbers(rows))
     robust.update(scenario_numbers(rows))
     robust.update(table_dram_cost(rows, caps, async_caps))
     robust.update(table_step_cost(rows))
