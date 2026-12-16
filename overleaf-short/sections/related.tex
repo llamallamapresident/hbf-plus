@@ -11,6 +11,11 @@ GPU~\cite{hma}. FLINT and DASH read weights from HBF~\cite{flint,dash}. Other
 designs keep the KV of running requests or agents in
 HBF~\cite{kyung,sparsetier,splash,seta,hotcold,lachesis,laflash}, and a cost
 model derives HBF's break-even price analytically~\cite{hbfcost}.
+% team rewrites
+TokenSimV3's HBF nodes, which raise the throughput of 128 agents 3.05 to 3.69
+times over an SSD node~\cite{tokensimv3}, have half that node's HBM, so their
+counterpart here is \textsf{4H+4F}, which sustains 0.57 times the baseline's
+agent sessions, and we have not reconciled the two.
 
 \paragraph{Fixed step cost.} Megakernels run a model's forward pass as one
 persistent kernel and remove most launch gaps~\cite{hazymegakernel,mpk,eventtensor}.

@@ -8,8 +8,11 @@ four HBF simulators, plus write and cache policies from SGLang, vLLM and
 Mooncake. It also corrects three modeling errors and adds the fixed per-step
 costs of real serving engines. Each addition is an option that defaults to
 TokenSim's behavior. Within the latency target, the study's half-HBM design is
-\PAPERTRACEA{} times slower than its SSD baseline. The reported twofold
-slowdown comes from a latency model without fixed per-step costs. With today's
+\PAPERTRACEA{} times slower than its SSD baseline.
+% team rewrites
+Halving HBM lengthens a decode step more as the step's fixed part falls,
+\HALFONETOKENSIM{} times with TokenSim's \FIXEDTOKENSIM\,ms and
+\HALFONEOURS{} times with our runs' \FIXEDOURS\,ms. With today's
 fastest engine, halving HBM lengthens a decode step \HALFONEPRACTICE{} times.
 With the best published kernels combined, the step lengthens
 \HALFONESOTA{} times and the design's latency \PAPERRATIOSOTA{} times on traceA, still
