@@ -9,7 +9,7 @@ The experiments ([experiments/README.md](../experiments/README.md)) compare GPU 
 | Path | Contents |
 | --- | --- |
 | `TokenSim/hbfplus/` | New modules: eviction orders, admission rules and the write budget, expert placement with DeepSeek's Expert Parallelism Load Balancer (EPLB, vendored verbatim), the asynchronous write buffer, and weights held in HBF and the stacks they share |
-| `TokenSim/mooncake/ssd.py`, `flash_planes.py`, `flash_log.py` | The offload tier's device model: media queues, queue depth, reads behind programs, plane and erase bookings, batched I/O, erase-unit reclaim and read reclaim |
+| `TokenSim/mooncake/ssd.py`, `media_lanes.py`, `flash_planes.py`, `flash_log.py` | The offload tier's device model: media queues, queue depth, reads behind programs, plane and erase bookings, batched I/O, erase-unit reclaim and read reclaim |
 | `TokenSim/mooncake/config.py`, `TokenSim/mooncake/store.py` | Store options and their validation, the host-memory tier's eviction order and refused writes |
 | `TokenSim/kv_transfer/connectors/block_store/core.py`, `plans.py`, `saves.py` | Write-back, asynchronous saves and their write buffer, the access path and overlapped loads |
 | `TokenSim/storage/config.py`, `TokenSim/storage/factory.py` | `offload.reserved_bytes`, device capacity held by other data such as weights |

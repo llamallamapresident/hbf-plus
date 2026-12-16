@@ -298,9 +298,8 @@ class OperatorTableLatencyBackend(StepComposition, OperatorQueries, LatencyBacke
                 self._attention_decode(count, context, query_width)
                 for (context, query_width), count in decode_buckets.items()
             )
-            # hbf-plus: a step-cost profile may run each phase's attention as
-            # one ragged kernel, so only one shape per phase pays the launch
-            # (TokenSim/hbfplus/step_cost.py).
+            # hbf-plus: with ragged attention only one shape per phase pays
+            # the launch (TokenSim/hbfplus/step_cost.py).
             attention_us -= ragged_attention_saving_us(
                 self.device.analytical, len(context_groups), len(decode_buckets)
             )

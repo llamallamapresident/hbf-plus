@@ -1,42 +1,7 @@
-"""Model weights held in HBF instead of HBM (hbf-plus).
+"""Model weights held in HBF instead of HBM: the HBM they free, the time they add.
 
-HBF papers that find HBF useful put read-mostly weights in flash: H3
-(IEEE CAL 2026, doi 10.1109/LCA.2026.3660969) keeps weights in HBF, FLINT
-(arXiv 2608.25062) and FlashAccel (arXiv 2607.10186) stream them, and the
-cost study "When Is HBF Cost-Effective" (arXiv 2611.11036,
-github.com/ryeii/When-Is-HBF-Cost-Effective) keeps cold experts beside HBM.
-HBF Sucks? (arXiv 2608.11668, Fig. 12) places weights in the corner where
-all three of its conditions hold. This module adds that placement to
-TokenSim with two effects, both per worker:
-
-1. Capacity. ``fraction`` of the FFN weights (dense models) or of this rank's
-   routed experts (MoE models) leave HBM, so the KV cache gains their bytes.
-   Attention, embedding, router and shared-expert weights stay in HBM, and so
-   does the KV cache: the worker must still fit them (``check_hbm_fit``).
-   For MoE the coldest experts under the routing distribution go first, as
-   in the cost study.
-2. Time. Each step reads the HBF-resident weights it touches at the HBF read
-   bandwidth instead of HBM's. TokenSim's analytical operators are rooflines,
-   ``max(bytes / bandwidth, flops / peak)``; this module adds, per affected
-   layer, ``max(b / BW_hbf, c) - max(b / (BW_hbm * eta), c)`` where ``b`` is
-   the HBF-resident bytes the step touches and ``c`` the compute time on
-   them, so compute-bound prefill hides slow reads and memory-bound decode
-   pays them. An expert counts once per step however many tokens pick it: it
-   is touched with probability ``1 - (1 - k * p_e / copies)^T`` for ``T``
-   tokens routed in the EP group, where ``p_e`` is its routing share. With
-   ``prefetch`` off, each affected layer also pays one HBF read latency.
-   With ``derate``, ``BW_hbf`` is also multiplied by the device's memory
-   efficiency ``eta``, as HBM's is, since the same kernels read both.
-
-With ``share_stacks``, the weights also share the KV tier's stacks: they take
-its capacity and its read lane (TokenSim/hbfplus/shared_stacks.py).
-
-Configure it per worker group in the cluster JSON. ``read_bandwidth_bytes_per_s``
-is per GPU (stacks per GPU times the per-stack rate)::
-
-    "hbf_weights": {"fraction": 0.5, "read_bandwidth_bytes_per_s": 1.048e12,
-                    "read_latency_us": 4.0, "prefetch": true,
-                    "derate": true, "share_stacks": true}
+Flow stage: config (KV capacity) and step latency (a wrapper around the backend);
+docs/hbf-plus.md, Weights in HBF.
 """
 
 from __future__ import annotations
@@ -54,7 +19,9 @@ MIN_KV_TOKENS = 8192
 
 @dataclass(frozen=True)
 class HBFWeightPlacement:
-    fraction: float
+    """A worker group's ``hbf_weights``; bandwidth is per GPU (stacks x stack rate)."""
+
+    fraction: float  # of the FFN weights (dense) or of this rank's routed experts (MoE)
     read_bandwidth_bytes_per_s: float
     read_latency_us: float = 4.0
     prefetch: bool = True
@@ -65,6 +32,7 @@ class HBFWeightPlacement:
 
     @classmethod
     def from_value(cls, value: dict[str, Any] | None) -> "HBFWeightPlacement | None":
+        """Validated options from the cluster JSON, or None when absent."""
         if not value:
             return None
         unknown = set(value) - {
@@ -113,40 +81,51 @@ class OffloadedWeights:
 
 
 def offloaded_weights(cache_config, placement: HBFWeightPlacement) -> OffloadedWeights:
+    """What one worker moves to HBF: its coldest experts or a share of each FFN."""
+    model = cache_config.model_spec
+    if model.is_moe and cache_config.expert_placement is not None:
+        return _routed_expert_weights(cache_config, placement)
+    return _dense_ffn_weights(cache_config, placement)
+
+
+def _routed_expert_weights(cache_config, placement) -> OffloadedWeights:
+    """The rank's ``fraction`` coldest experts under the routing distribution."""
+    from TokenSim.hbfplus.moe import replica_counts, routing_weights
+
+    model = cache_config.model_spec
+    weight_bytes = dtype_bytes(model.dtype)
+    expert_placement = cache_config.expert_placement
+    layers = len(
+        expert_placement.moe_layers_for_pp_rank(cache_config.rank_info.pp_rank)
+    )
+    local = expert_placement.experts_for_rank(cache_config.rank_info)
+    ep = expert_placement.ep_rank_count
+    # Without expert parallelism every rank holds a TP shard of each expert.
+    shard = 1 if ep > 1 else cache_config.parallel_config.tensor_parallel_size
+    top_k = model.moe.num_experts_per_tok
+    shares = routing_weights(model.moe.routing, model.moe.num_experts, top_k)
+    copies = replica_counts(expert_placement.rank_to_experts)
+    probabilities = sorted(
+        min(1.0, top_k * shares[e] / copies.get(e, 1)) for e in local
+    )
+    count = int(round(placement.fraction * len(local)))
+    per_unit = model.expert_params() / shard
+    return OffloadedWeights(
+        kind="routed_experts",
+        layers=layers,
+        bytes_per_unit=per_unit * weight_bytes,
+        params_per_unit=per_unit,
+        units_per_layer=count,
+        unit_probabilities=probabilities[:count],  # coldest first
+        share_stacks=placement.share_stacks,
+    )
+
+
+def _dense_ffn_weights(cache_config, placement) -> OffloadedWeights:
+    """``fraction`` of every FFN layer's weights on this worker."""
     model = cache_config.model_spec
     weight_bytes = dtype_bytes(model.dtype)
     parallel = cache_config.parallel_config
-    expert_placement = cache_config.expert_placement
-    if model.is_moe and expert_placement is not None:
-        from TokenSim.hbfplus.moe import routing_weights
-
-        layers = len(
-            expert_placement.moe_layers_for_pp_rank(cache_config.rank_info.pp_rank)
-        )
-        local = expert_placement.experts_for_rank(cache_config.rank_info)
-        ep = expert_placement.ep_rank_count
-        # Without expert parallelism every rank holds a TP shard of each expert.
-        shard = 1 if ep > 1 else parallel.tensor_parallel_size
-        top_k = model.moe.num_experts_per_tok
-        shares = routing_weights(model.moe.routing, model.moe.num_experts, top_k)
-        copies: dict[int, int] = {}
-        for experts in expert_placement.rank_to_experts.values():
-            for expert in experts:
-                copies[expert] = copies.get(expert, 0) + 1
-        probabilities = sorted(
-            min(1.0, top_k * shares[e] / copies.get(e, 1)) for e in local
-        )
-        count = int(round(placement.fraction * len(local)))
-        per_unit = model.expert_params() / shard
-        return OffloadedWeights(
-            kind="routed_experts",
-            layers=layers,
-            bytes_per_unit=per_unit * weight_bytes,
-            params_per_unit=per_unit,
-            units_per_layer=count,
-            unit_probabilities=probabilities[:count],  # coldest first
-            share_stacks=placement.share_stacks,
-        )
     per_unit = model.dense_ffn_params_per_layer() / parallel.tensor_parallel_size
     return OffloadedWeights(
         kind="dense_ffn",
@@ -159,7 +138,7 @@ def offloaded_weights(cache_config, placement: HBFWeightPlacement) -> OffloadedW
 
 
 def check_hbm_fit(cache_config) -> None:
-    """HBM must still hold the HBM-resident weights and a usable KV cache."""
+    """Refuse a placement that leaves HBM under ``MIN_KV_TOKENS`` KV tokens."""
     kv_tokens = cache_config.num_gpu_blocks * cache_config.block_size
     if kv_tokens < MIN_KV_TOKENS:
         raise ConfigurationError(
@@ -169,7 +148,10 @@ def check_hbm_fit(cache_config) -> None:
 
 
 class HBFWeightStreamingBackend(LatencyBackend):
-    """Wraps a latency backend and adds the cost of reading weights from HBF."""
+    """Wraps a latency backend and adds the cost of reading weights from HBF.
+
+    Per layer: ``max(b / BW_hbf, c) - max(b / BW_hbm, c)``, bytes ``b``, compute ``c``.
+    """
 
     _OWN = {
         "base",
@@ -205,9 +187,8 @@ class HBFWeightStreamingBackend(LatencyBackend):
         self.steps = 0
         # Bytes read from HBF-resident weights, for read-disturb wear.
         self.read_bytes = 0.0
-        # With share_stacks: the KV tier's read lane (shared_stacks.py), set
-        # by the worker once its connector exists, and the time weight reads
-        # waited for it.
+        # share_stacks: the KV tier's read lane, set by the worker once its
+        # connector exists, and the time weight reads waited for it.
         self.lane = None
         self.lane_wait_seconds = 0.0
 
@@ -224,6 +205,7 @@ class HBFWeightStreamingBackend(LatencyBackend):
             setattr(self.base, name, value)
 
     def estimate_step_latency(self, requests):
+        """The base step latency plus HBF reads and any wait for the shared lane."""
         base = self.base.estimate_step_latency(requests)
         tokens = sum(query_tokens(req) for req in requests)
         extra, read_seconds = self.step_cost(tokens)
@@ -238,6 +220,7 @@ class HBFWeightStreamingBackend(LatencyBackend):
         return base + extra
 
     def extra_seconds(self, tokens: int) -> float:
+        """Seconds the HBF reads add to a step of ``tokens`` tokens."""
         return self.step_cost(tokens)[0]
 
     def step_cost(self, tokens: int) -> tuple[float, float]:
@@ -245,18 +228,7 @@ class HBFWeightStreamingBackend(LatencyBackend):
         info = self.offloaded
         if tokens <= 0 or info.layers == 0 or info.bytes_per_layer <= 0:
             return 0.0, 0.0
-        if info.kind == "routed_experts":
-            group_tokens = tokens * self.moe_token_multiplier
-            touched = sum(
-                1.0 - (1.0 - p) ** group_tokens for p in info.unit_probabilities
-            )
-            touched_bytes = touched * info.bytes_per_unit
-            # Token-expert pairs that land on this rank's HBF-resident experts.
-            pairs = group_tokens * sum(info.unit_probabilities)
-            flops = 2.0 * pairs * info.params_per_unit
-        else:
-            touched_bytes = info.bytes_per_layer
-            flops = 2.0 * tokens * info.params_per_unit * info.units_per_layer
+        touched_bytes, flops = self._touched_per_layer(tokens)
         compute = flops / self.peak
         self.read_bytes += touched_bytes * info.layers
         read = touched_bytes / self.hbf_bandwidth
@@ -267,7 +239,26 @@ class HBFWeightStreamingBackend(LatencyBackend):
             extra += info.layers * self.placement.read_latency_us * 1e-6
         return extra, read * info.layers
 
+    def _touched_per_layer(self, tokens: int) -> tuple[float, float]:
+        """(HBF-resident bytes, flops) one layer of a ``tokens``-token step touches.
+
+        An expert counts once a step, with probability ``1 - (1 - p) ** group_tokens``.
+        """
+        info = self.offloaded
+        if info.kind == "routed_experts":
+            group_tokens = tokens * self.moe_token_multiplier
+            touched = sum(
+                1.0 - (1.0 - p) ** group_tokens for p in info.unit_probabilities
+            )
+            touched_bytes = touched * info.bytes_per_unit
+            # Token-expert pairs that land on this rank's HBF-resident experts.
+            pairs = group_tokens * sum(info.unit_probabilities)
+            return touched_bytes, 2.0 * pairs * info.params_per_unit
+        flops = 2.0 * tokens * info.params_per_unit * info.units_per_layer
+        return info.bytes_per_layer, flops
+
     def describe(self):
+        """The base description plus the ``hbf_weights`` block."""
         description = dict(self.base.describe())
         description["hbf_weights"] = {
             "kind": self.offloaded.kind,

@@ -1,14 +1,7 @@
 """TokenSim, a deterministic event simulator for LLM serving workloads.
 
-This file makes ``TokenSim`` a regular package and keeps its imports inside
-the checkout it comes from. An editable install (``pip install -e .``) adds a
-finder to ``sys.meta_path`` that looks up every direct submodule of
-``TokenSim`` in the installed checkout's directory, whatever the package's
-``__path__`` says. Another checkout that runs with the same environment
-(``PYTHONPATH=$PWD``) would then load a module it lacks from the installed
-checkout. ``_ThisCheckoutFinder`` answers ``TokenSim.*`` imports before that
-finder: it searches only the parent package's ``__path__`` and raises
-``ModuleNotFoundError`` when the module is not there.
+Flow: request trace -> scheduler -> step latency -> KV store and flash tier -> metrics.
+An import finder keeps ``TokenSim.*`` in this checkout (CONTRIBUTING.md).
 """
 
 from __future__ import annotations
@@ -20,7 +13,10 @@ _PACKAGE = __name__
 
 
 class _ThisCheckoutFinder:
-    """Find ``TokenSim`` submodules only on their parent package's path."""
+    """Find ``TokenSim`` submodules only on their parent package's path.
+
+    Else an editable install loads a module this checkout lacks from another one.
+    """
 
     @staticmethod
     def find_spec(fullname: str, path=None, target=None) -> ModuleSpec | None:

@@ -1,6 +1,8 @@
-"""hbf-plus: swappable KV, flash and expert policies for HBF studies.
+"""hbf-plus: swappable KV, flash and expert policies for HBF studies (docs/hbf-plus.md).
 
-docs/hbf-plus.md documents every option. Modules in this package:
+Flow: request trace -> scheduler -> step latency -> KV store and flash tier -> metrics.
+
+Modules in this package:
 
 * ``eviction``: eviction orders for the store's tiers (LRU, FIFO, LFU, MRU,
   FILO, ARC, S3-FIFO).
@@ -19,7 +21,8 @@ Hooks in existing TokenSim files carry an ``hbf-plus`` comment
 (``git grep -n hbf-plus``):
 
 * Flash tier: ``mooncake/config.py`` (options), ``mooncake/ssd.py`` (policies,
-  media queue, batched I/O, erase-unit and read reclaim), ``mooncake/store.py``
+  read reclaim), ``mooncake/media_lanes.py`` (media queue, batched I/O),
+  ``flash_log.py`` (erase-unit reclaim), ``flash_planes.py``, ``mooncake/store.py``
   (host-tier order, refused writes), ``mooncake/metrics.py`` and
   ``storage/metrics.py`` (counters).
 * Write path: ``kv_transfer/connectors/block_store/core.py``, ``plans.py`` and

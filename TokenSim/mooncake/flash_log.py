@@ -1,19 +1,7 @@
-"""Erase-unit reclaim of the offload tier's flash log (hbf-plus ``gc_mode``).
+"""The offload tier's flash log of erase units and its reclaim (``gc_mode``).
 
-The tier is a log of erase units. ``gc_unit: stripe`` (default) makes a unit
-one erase block on every plane of every device: the OCP specification has no
-device GC, so the host reclaims whole erase units. ``gc_unit: block`` follows
-HBFSim (MBZUAI), which reclaims one erase block on one plane
-(``src/host/hbf_gc.cpp``). HBFSim stripes a key's pages over consecutive
-planes, so the blocks that hold one key's pages on its planes hold the same
-keys and die together. A unit is those blocks, one erase block on each plane
-of a group as wide as a key, and the groups take keys in turn.
-
-Writes append to their group's open unit and eviction only invalidates. When
-a group has fewer than two free units, its unit with the fewest live blocks
-is reclaimed: "drop" evicts the live blocks and "copy" reads and rewrites
-them (write amplification). ``gc_reserve`` or ``gc_reserve_blocks`` (HBFSim's
-``hbf-gc-reserved-free-blocks-per-plane``, 2) sets the slack.
+Flow stage: flash tier; writes append to a group's open unit, eviction only invalidates,
+and reclaim takes the unit with the fewest live blocks; docs/hbf-plus.md, Space reclaim.
 """
 
 from __future__ import annotations
@@ -45,6 +33,7 @@ class EraseUnitLog:
         return max(1, round(planes)) * self.channels, pages_per_block, page
 
     def _init_segments(self) -> None:
+        """Lay out the erase units, or keep the whole capacity without ``gc_mode``."""
         self.gc = self.config.gc_mode
         self.groups = 1
         if self.gc == "none" or self.capacity_blocks <= 0:
@@ -52,30 +41,51 @@ class EraseUnitLog:
             self.logical_capacity = self.capacity_blocks
             return
         if self.config.gc_unit == "block":
-            planes, pages_per_block, page = self._flash_geometry()
-            self.groups = max(1, planes // -(-self.block_bytes // page))
-            width = planes // self.groups
-            block_unit = pages_per_block * page
-            self.seg_blocks = max(1, width * block_unit // self.block_bytes)
-            capacity = self.backend.capacity_bytes * self.channels
-            rows = int(capacity // (planes * block_unit))
+            rows = self._block_units()
         else:
-            geometry = (
-                self.profile.get("planes"),
-                self.profile.get("pages_per_block"),
-                self.profile.get("page_bytes") or 4096,
-            )
-            stacks = float(self.profile.get("stacks") or 1.0) * self.channels
-            if geometry[0] and geometry[1]:
-                segment_bytes = stacks * geometry[0] * geometry[1] * geometry[2]
-            else:
-                segment_bytes = stacks * DEFAULT_SEGMENT_BYTES
-            self.seg_blocks = max(1, int(segment_bytes // self.block_bytes))
-            rows = self.capacity_blocks // self.seg_blocks
-        # Over-provisioning per group: ``reserve`` units of slack plus the open
-        # unit and one free unit that relocation may need. Reclaim runs only
-        # when fewer than two units are free, so FIFO eviction, which empties
-        # the oldest unit as fast as the log fills, never copies.
+            rows = self._stripe_units()
+        reserve = self._reserve_units(rows)
+        self.reserve_segments = 2
+        self.seg_rows = rows
+        self.logical_capacity = self.groups * (rows - reserve - 2) * self.seg_blocks
+        self._open_log(rows)
+
+    def _block_units(self) -> int:
+        """``gc_unit: block``: an erase block per plane of a key-wide group (HBFSim).
+
+        Sets the groups and blocks per unit; returns the units per group.
+        """
+        planes, pages_per_block, page = self._flash_geometry()
+        self.groups = max(1, planes // -(-self.block_bytes // page))
+        width = planes // self.groups
+        block_unit = pages_per_block * page
+        self.seg_blocks = max(1, width * block_unit // self.block_bytes)
+        capacity = self.backend.capacity_bytes * self.channels
+        return int(capacity // (planes * block_unit))
+
+    def _stripe_units(self) -> int:
+        """``gc_unit: stripe``: one erase block on every plane of every device.
+
+        Sets the blocks per unit; returns the units in the tier.
+        """
+        geometry = (
+            self.profile.get("planes"),
+            self.profile.get("pages_per_block"),
+            self.profile.get("page_bytes") or 4096,
+        )
+        stacks = float(self.profile.get("stacks") or 1.0) * self.channels
+        if geometry[0] and geometry[1]:
+            segment_bytes = stacks * geometry[0] * geometry[1] * geometry[2]
+        else:
+            segment_bytes = stacks * DEFAULT_SEGMENT_BYTES
+        self.seg_blocks = max(1, int(segment_bytes // self.block_bytes))
+        return self.capacity_blocks // self.seg_blocks
+
+    def _reserve_units(self, rows: int) -> int:
+        """Slack units per group from ``gc_reserve_blocks`` or ``gc_reserve``.
+
+        Each group also keeps its open unit and one free unit for relocation.
+        """
         reserve = self.config.gc_reserve_blocks
         if reserve is None:
             reserve = max(1, math.ceil(rows * self.config.gc_reserve))
@@ -83,9 +93,10 @@ class EraseUnitLog:
             raise ConfigurationError(
                 f"gc_mode needs at least {reserve + 4} erase units; the tier has {rows}"
             )
-        self.reserve_segments = 2
-        self.seg_rows = rows
-        self.logical_capacity = self.groups * (rows - reserve - 2) * self.seg_blocks
+        return reserve
+
+    def _open_log(self, rows: int) -> None:
+        """Empty units for every group, each with its first unit open."""
         self._seg_of: dict[str, int] = {}
         self._seg_valid = [0] * (self.groups * rows)
         self._seg_keys: list[set[str]] = [set() for _ in range(self.groups * rows)]
@@ -97,6 +108,7 @@ class EraseUnitLog:
         self._fill = [0] * self.groups
 
     def _place(self, key, blocks, now, op, channel, group) -> None:
+        """Append a key to its group's log; reclaim while under two free units."""
         if self.gc == "none":
             return
         self._append(key, blocks, group)
@@ -104,15 +116,16 @@ class EraseUnitLog:
         while len(self._free[group]) < self.reserve_segments:
             before = self._free_blocks(group)
             self._collect(group, now, op, channel, force=stalled)
-            # One-block keys always gain space. Multi-block keys can strand
-            # the tail of a unit, or every live key can be pinned; after a
-            # pass that gains nothing the next victim is dropped outright.
+            # A pass can gain nothing (stranded unit tails, pinned keys); the
+            # next pass then drops its victim outright.
             stalled = self._free_blocks(group) <= before
 
     def _free_blocks(self, group) -> int:
+        """Blocks still writable in ``group``: free units plus the open unit's rest."""
         return (len(self._free[group]) + 1) * self.seg_blocks - self._fill[group]
 
     def _append(self, key, blocks, group) -> None:
+        """Write ``key`` into the open unit, opening a free one when it is full."""
         if self._fill[group] + blocks > self.seg_blocks:
             self._close_open(group)
             self._open[group] = self._free[group].popleft()
@@ -124,6 +137,7 @@ class EraseUnitLog:
         self._fill[group] += blocks
 
     def _close_open(self, group) -> None:
+        """Close the open unit, or free it at once when nothing in it is live."""
         unit = self._open[group]
         if self._seg_valid[unit] == 0:
             self._free[group].append(unit)
@@ -131,6 +145,7 @@ class EraseUnitLog:
             self._closed[group].add(unit)
 
     def _collect(self, group, now, op, channel=None, force=False) -> None:
+        """Reclaim the closed unit with the fewest live blocks, dropping or copying."""
         closed = self._closed[group]
         victim = min(closed, key=self._seg_valid.__getitem__)
         closed.remove(victim)
@@ -159,9 +174,7 @@ class EraseUnitLog:
     def _relocate(self, key, blocks, now, channel, group) -> None:
         """Copy a live key: read it, then program it into the open unit.
 
-        HBFSim copies every live page through HBM, a page read followed by
-        a page program (``hbf_gc.cpp``, lines 710-743). The copy occupies the
-        read and program lanes, and their planes, like host I/O.
+        As HBFSim copies pages through HBM (``hbf_gc.cpp`` 710-743), on the I/O lanes.
         """
         nbytes = blocks * self.block_bytes
         read = self._service("read", nbytes, batched=False)
@@ -172,6 +185,7 @@ class EraseUnitLog:
         self._append(key, blocks, group)
 
     def _unplace(self, key: str) -> None:
+        """Invalidate ``key``'s blocks; a closed unit with nothing live becomes free."""
         if self.gc == "none":
             return
         unit = self._seg_of.pop(key, None)

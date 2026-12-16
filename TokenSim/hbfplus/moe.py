@@ -1,26 +1,7 @@
-"""Expert load vectors and EPLB placement (hbf-plus).
+"""Expert load shares under each routing distribution, and EPLB placement over them.
 
-TokenSim places experts by ``linear`` blocks or ``round_robin``. hbf-plus adds
-``eplb``: DeepSeek's Expert Parallelism Load Balancer
-(https://github.com/deepseek-ai/EPLB, vendored in ``deepseek_eplb.py``), which
-replicates the heaviest experts into spare slots and packs replicas so every
-GPU carries a similar load. vLLM and SGLang ship the same algorithm
-(``vllm/distributed/eplb``, ``sglang/srt/eplb/eplb_algorithms/deepseek.py``).
-
-EPLB needs a load estimate per expert. Production systems use recent routing
-counts; here the estimate is the synthetic routing distribution itself:
-
-* ``uniform``: equal load.
-* ``hot`` / ``skew`` / ``burst``: ``hot_expert_fraction`` of tokens on the hot
-  experts, the rest spread evenly (TokenSim's existing synthetic routing).
-* ``zipf``: expert load proportional to ``1 / rank ** zipf_s`` over a seeded
-  random order of experts; ``zipf_s = 0`` is uniform. Matching the hottest
-  expert's share in open Qwen3-30B-A3B routing traces (128 experts, top-8)
-  gives s of about 0.45 to 0.6 per layer (``data/moe_routing/README.md``).
-* ``empirical``: a measured popularity profile, a JSON list of per-expert
-  shares (``RoutingConfig.profile``), assigned to experts in the same seeded
-  order. A profile shorter or longer than the model's expert count is resampled
-  by rank.
+Flow stage: expert placement and step latency (MoE operators, HBF-resident experts);
+docs/hbf-plus.md and docs/moe.md.
 """
 
 from __future__ import annotations
@@ -52,48 +33,55 @@ def profile_weights(path: str, num_experts: int) -> list[float]:
 
 
 def routing_weights(routing, num_experts: int, top_k: int = 1) -> list[float]:
-    """Expected share of routed tokens per expert (sums to 1).
+    """Expected share of routed tokens per expert under ``routing`` (sums to 1).
 
-    A token picks ``top_k`` distinct experts, so no expert can take more than
-    one route per token. Shares above ``1 / top_k`` are capped there and the
-    excess spread over the other experts in proportion (``feasible_shares``).
-    Uniform routing never reaches the cap.
+    zipf and empirical rank experts in a seeded order; hot is TokenSim's split.
     """
     if num_experts <= 0:
         return []
     distribution = routing.distribution if routing is not None else "uniform"
     if distribution in {"zipf", "empirical"}:
-        order = list(range(num_experts))
-        random.Random(routing.zipf_seed).shuffle(order)
-        by_rank = (
-            profile_weights(routing.profile, num_experts)
-            if distribution == "empirical"
-            else [1.0 / rank**routing.zipf_s for rank in range(1, num_experts + 1)]
-        )
-        weights = [0.0] * num_experts
-        for rank, expert in enumerate(order):
-            weights[expert] = by_rank[rank]
+        weights = _ranked_weights(routing, num_experts)
     elif distribution in {"hot", "skew", "burst"}:
-        hot = [e for e in (routing.hot_experts or [0]) if 0 <= e < num_experts] or [0]
-        hot_set = set(hot)
-        cold = [e for e in range(num_experts) if e not in hot_set] or hot
-        weights = [0.0] * num_experts
-        for expert in hot:
-            weights[expert] += routing.hot_expert_fraction / len(hot)
-        for expert in cold:
-            weights[expert] += (1.0 - routing.hot_expert_fraction) / len(cold)
+        weights = _hot_weights(routing, num_experts)
     else:
         weights = [1.0] * num_experts
     total = sum(weights)
     return feasible_shares([w / total for w in weights], top_k)
 
 
+def _ranked_weights(routing, num_experts: int) -> list[float]:
+    """Zipf or profile weights by popularity rank, over a seeded expert order."""
+    order = list(range(num_experts))
+    random.Random(routing.zipf_seed).shuffle(order)
+    by_rank = (
+        profile_weights(routing.profile, num_experts)
+        if routing.distribution == "empirical"
+        else [1.0 / rank**routing.zipf_s for rank in range(1, num_experts + 1)]
+    )
+    weights = [0.0] * num_experts
+    for rank, expert in enumerate(order):
+        weights[expert] = by_rank[rank]
+    return weights
+
+
+def _hot_weights(routing, num_experts: int) -> list[float]:
+    """``hot_expert_fraction`` of the load on the hot experts, the rest even."""
+    hot = [e for e in (routing.hot_experts or [0]) if 0 <= e < num_experts] or [0]
+    hot_set = set(hot)
+    cold = [e for e in range(num_experts) if e not in hot_set] or hot
+    weights = [0.0] * num_experts
+    for expert in hot:
+        weights[expert] += routing.hot_expert_fraction / len(hot)
+    for expert in cold:
+        weights[expert] += (1.0 - routing.hot_expert_fraction) / len(cold)
+    return weights
+
+
 def feasible_shares(shares: list[float], top_k: int) -> list[float]:
     """Cap each share at ``1 / top_k`` and rescale the rest to keep the sum 1.
 
-    ``top_k * share`` is then the probability that a token picks the expert,
-    the inclusion probability of sampling ``top_k`` experts without
-    replacement (the "skewed" inclusion model of arXiv 2611.11036).
+    ``top_k * share`` is then a token's chance to pick the expert (arXiv 2611.11036).
     """
     if top_k <= 1 or not shares or top_k >= len(shares):
         return list(shares)
@@ -120,19 +108,24 @@ def active_experts(
     experts: list[int],
     tokens: float,
 ) -> float:
-    """Expected distinct experts that ``tokens`` tokens touch on one rank.
+    """Expected distinct experts that ``tokens`` tokens touch among ``experts``.
 
-    A token picks expert ``e`` with probability ``top_k * shares[e]`` and sends
-    it to one of the expert's ``copies[e]`` replicas, so the rank's replica is
-    touched by at least one token with probability
-    ``1 - (1 - top_k * shares[e] / copies[e]) ** tokens``. Under uniform
-    routing with one copy each this is upstream's ``E_local (1 - (1 - k/E)^T)``.
+    A replica is touched with probability ``1 - (1 - k * share / copies) ** tokens``.
     """
     total = 0.0
     for expert in experts:
         p = min(1.0, top_k * shares[expert] / max(1, copies.get(expert, 1)))
         total += 1.0 - (1.0 - p) ** float(tokens)
     return total
+
+
+def replica_counts(rank_to_experts: dict[int, list[int]]) -> dict[int, int]:
+    """Copies of each expert across the EP ranks (EPLB replicas repeat an id)."""
+    copies: dict[int, int] = {}
+    for experts in rank_to_experts.values():
+        for expert in experts:
+            copies[expert] = copies.get(expert, 0) + 1
+    return copies
 
 
 def eplb_rank_to_experts(

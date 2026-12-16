@@ -5,6 +5,7 @@ from typing import Any
 from numbers import Integral, Real
 import math
 
+from TokenSim.config.validation import boolean
 from TokenSim.errors import ConfigurationError
 from TokenSim.storage import BackendSpec, StorageBackendFactory
 from TokenSim.storage.ssd import validate_plugin_selection
@@ -95,34 +96,23 @@ class MooncakeConfig:
     # Bytes of asynchronous writes a rank keeps in flight before a step waits
     # (TokenSim/hbfplus/write_buffer.py). None never waits.
     async_write_buffer_bytes: int | None = None
-    # hbf-plus device fidelity (docs/hbf-plus.md, "Device model"). Defaults
-    # keep TokenSim's timing.
-    # Where the offload tier sits: "store" prices every transfer as a
-    # cross-node store transfer plus the host link (TokenSim); "local" is a
-    # node-local tier behind the host PCIe link; "package" is on-package HBF
-    # reached over its own package link.
+    # hbf-plus device model (docs/hbf-plus.md, Device model); defaults keep
+    # TokenSim's timing. offload_path: "store" (TokenSim), "local", "package".
     offload_path: str = "store"
     package_link_latency_us: float = 0.1
     # Issue a step's loads (and blocking saves) together instead of in turn.
     overlap_loads: bool = False
     # Outstanding I/Os per medium: fixed latency overlaps across this many.
     media_queue_depth: int = 1
-    # Reads and programs on one medium: "split" lanes (TokenSim, or an SSD
-    # with program suspend), one "shared" FIFO, or "read_priority" where a
-    # read still waits for the page program in service (no suspend).
+    # How reads and programs share a medium: "split" (TokenSim), "shared",
+    # "read_priority" (a read waits out the program) or "plane".
     media_rw: str = "split"
-    # Erase-unit reclaim of the flash log: "none" (write amplification 1),
-    # "drop" the reclaimed segment's live blocks, or "copy" them (measured WAF).
+    # Erase-unit reclaim of the flash log: "none" (WAF 1), "drop" or "copy".
     gc_mode: str = "none"
     gc_reserve: float = 0.05
-    # Flash timing after HBFSim (docs/hbf-plus.md, "Device model"): the
-    # erase unit ("stripe": one block on every plane, or "block": one block
-    # on each plane of a key-wide group), a reserve in erase blocks per plane
-    # that replaces gc_reserve, and a block erase before each block's first
-    # program. media_rw="plane" makes reads wait for their planes.
-    gc_unit: str = "stripe"
-    gc_reserve_blocks: int | None = None
-    media_erase: bool = False
+    gc_unit: str = "stripe"  # or "block": an erase block per plane of a key-wide group
+    gc_reserve_blocks: int | None = None  # erase blocks per plane; replaces gc_reserve
+    media_erase: bool = False  # erase each block before its first program
     # Read-disturb reclaim: page reads per block before a rewrite (None: off).
     read_reclaim_threshold: float | None = None
 
@@ -172,69 +162,7 @@ class MooncakeConfig:
                 + f"{self.eviction_policy!r}; expected one of "
                 + f"{sorted(SUPPORTED_EVICTION_POLICIES)}"
             )
-        _choice(
-            self.offload_eviction_policy,
-            set(EVICTION_POLICIES),
-            "offload_eviction_policy",
-        )
-        _choice(
-            self.offload_admission_policy,
-            SUPPORTED_OFFLOAD_ADMISSION_POLICIES,
-            "offload_admission_policy",
-        )
-        _choice(self.write_policy, SUPPORTED_WRITE_POLICIES, "write_policy")
-        _choice(self.media_queue, SUPPORTED_MEDIA_QUEUES, "media_queue")
-        if (
-            isinstance(self.media_channels, bool)
-            or not isinstance(self.media_channels, Integral)
-            or self.media_channels < 1
-        ):
-            raise ConfigurationError("media_channels must be a positive integer")
-        if self.media_channels > 1 and self.media_queue != "per_rank":
-            raise ConfigurationError("media_channels > 1 requires media_queue=per_rank")
-        for name in ("offload_admission_threshold", "write_back_min_hits"):
-            value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, Integral) or value < 0:
-                raise ConfigurationError(f"{name} must be a nonnegative integer")
-        _finite_number(
-            self.offload_admission_history_factor,
-            "offload_admission_history_factor",
-            positive=True,
-        )
-        _finite_number(self.write_budget_burst_s, "write_budget_burst_s", positive=True)
-        if self.write_budget_dwpd is not None:
-            _finite_number(self.write_budget_dwpd, "write_budget_dwpd", positive=True)
-        if not isinstance(self.save_async, bool):
-            raise ConfigurationError("save_async must be a boolean")
-        if self.async_write_buffer_bytes is not None:
-            value = self.async_write_buffer_bytes
-            if isinstance(value, bool) or not isinstance(value, Integral) or value < 0:
-                raise ConfigurationError(
-                    "async_write_buffer_bytes must be a nonnegative integer"
-                )
-            if not self.save_async:
-                raise ConfigurationError("async_write_buffer_bytes requires save_async")
-        _choice(self.offload_path, SUPPORTED_OFFLOAD_PATHS, "offload_path")
-        _choice(self.media_rw, SUPPORTED_MEDIA_RW, "media_rw")
-        _choice(self.gc_mode, SUPPORTED_GC_MODES, "gc_mode")
-        _finite_number(self.package_link_latency_us, "package_link_latency_us")
-        if not isinstance(self.overlap_loads, bool):
-            raise ConfigurationError("overlap_loads must be a boolean")
-        if (
-            isinstance(self.media_queue_depth, bool)
-            or not isinstance(self.media_queue_depth, Integral)
-            or self.media_queue_depth < 1
-        ):
-            raise ConfigurationError("media_queue_depth must be a positive integer")
-        if not 0.0 <= float(self.gc_reserve) < 0.5:
-            raise ConfigurationError("gc_reserve must lie in [0, 0.5)")
-        _validate_flash_timing(self)
-        if self.read_reclaim_threshold is not None:
-            _finite_number(
-                self.read_reclaim_threshold, "read_reclaim_threshold", positive=True
-            )
-        if not isinstance(self.batch_io, bool):
-            raise ConfigurationError("batch_io must be a boolean")
+        _validate_hbfplus_options(self)
         if self.save_policy not in SUPPORTED_SAVE_POLICIES:
             raise ConfigurationError(
                 "unsupported Mooncake save_policy "
@@ -374,7 +302,63 @@ def _normalize_size(raw: dict[str, Any], bytes_key: str, gb_key: str) -> None:
         raw[bytes_key] = int(value * _GB)
 
 
+def _validate_hbfplus_options(config) -> None:
+    """hbf-plus policy, write-path and device-model options (docs/hbf-plus.md)."""
+    _choice(
+        config.offload_eviction_policy,
+        set(EVICTION_POLICIES),
+        "offload_eviction_policy",
+    )
+    _choice(
+        config.offload_admission_policy,
+        SUPPORTED_OFFLOAD_ADMISSION_POLICIES,
+        "offload_admission_policy",
+    )
+    _choice(config.write_policy, SUPPORTED_WRITE_POLICIES, "write_policy")
+    _choice(config.media_queue, SUPPORTED_MEDIA_QUEUES, "media_queue")
+    _count(config.media_channels, "media_channels", minimum=1)
+    if config.media_channels > 1 and config.media_queue != "per_rank":
+        raise ConfigurationError("media_channels > 1 requires media_queue=per_rank")
+    for name in ("offload_admission_threshold", "write_back_min_hits"):
+        _count(getattr(config, name), name, minimum=0)
+    _finite_number(
+        config.offload_admission_history_factor,
+        "offload_admission_history_factor",
+        positive=True,
+    )
+    _finite_number(config.write_budget_burst_s, "write_budget_burst_s", positive=True)
+    if config.write_budget_dwpd is not None:
+        _finite_number(config.write_budget_dwpd, "write_budget_dwpd", positive=True)
+    boolean(config.save_async, "save_async")
+    if config.async_write_buffer_bytes is not None:
+        _count(config.async_write_buffer_bytes, "async_write_buffer_bytes", minimum=0)
+        if not config.save_async:
+            raise ConfigurationError("async_write_buffer_bytes requires save_async")
+    _choice(config.offload_path, SUPPORTED_OFFLOAD_PATHS, "offload_path")
+    _choice(config.media_rw, SUPPORTED_MEDIA_RW, "media_rw")
+    _choice(config.gc_mode, SUPPORTED_GC_MODES, "gc_mode")
+    _finite_number(config.package_link_latency_us, "package_link_latency_us")
+    boolean(config.overlap_loads, "overlap_loads")
+    _count(config.media_queue_depth, "media_queue_depth", minimum=1)
+    if not 0.0 <= float(config.gc_reserve) < 0.5:
+        raise ConfigurationError("gc_reserve must lie in [0, 0.5)")
+    _validate_flash_timing(config)
+    if config.read_reclaim_threshold is not None:
+        _finite_number(
+            config.read_reclaim_threshold, "read_reclaim_threshold", positive=True
+        )
+    boolean(config.batch_io, "batch_io")
+
+
+def _count(value, name, *, minimum):
+    """Refuse anything but an integer >= ``minimum`` (0 or 1), bools included."""
+    if isinstance(value, bool) or not isinstance(value, Integral) or value < minimum:
+        kind = "positive" if minimum > 0 else "nonnegative"
+        raise ConfigurationError(f"{name} must be a {kind} integer")
+
+
 def _choice(value, allowed, name):
+    """Refuse a value outside ``allowed``."""
     if value not in allowed:
         raise ConfigurationError(
             f"unsupported Mooncake {name} {value!r}; expected one of {sorted(allowed)}"
@@ -398,13 +382,9 @@ def _finite_number(value, name, *, positive=False):
 def _validate_flash_timing(config) -> None:
     """hbf-plus flash timing options (gc_unit, gc_reserve_blocks, media_erase)."""
     _choice(config.gc_unit, SUPPORTED_GC_UNITS, "gc_unit")
-    blocks = config.gc_reserve_blocks
-    if blocks is not None and (
-        isinstance(blocks, bool) or not isinstance(blocks, Integral) or blocks < 1
-    ):
-        raise ConfigurationError("gc_reserve_blocks must be a positive integer")
-    if not isinstance(config.media_erase, bool):
-        raise ConfigurationError("media_erase must be a boolean")
+    if config.gc_reserve_blocks is not None:
+        _count(config.gc_reserve_blocks, "gc_reserve_blocks", minimum=1)
+    boolean(config.media_erase, "media_erase")
     planes = config.media_rw == "plane" or config.media_erase
     if planes and config.media_channels > 1:
         raise ConfigurationError("media_rw=plane and media_erase need media_channels=1")

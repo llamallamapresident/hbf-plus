@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass
 
 from TokenSim.mooncake.config import MooncakeConfig
@@ -147,11 +148,11 @@ class MooncakeStore:
             )
 
     def _offload_batch(self):
-        from contextlib import nullcontext
-
+        """Price the offload I/O inside as one batch when ``batch_io`` is on."""
         return self.offload.batch() if self.offload is not None else nullcontext()
 
     def _get(self, keys, *, now, initial_delay, stats, channel):
+        """Read ``keys`` in turn; an offload-tier key reads from flash at its turn."""
         latency = 0.0
         objects = []
         for key in keys:
@@ -251,6 +252,7 @@ class MooncakeStore:
             )
 
     def _put_keys(self, keys, blocks, timing, *, now, initial_delay, stats, channel):
+        """Write the first ``blocks`` keys one at a time, each after the previous."""
         for key in keys[:blocks]:
             key_timing = self._put_one(
                 key,
