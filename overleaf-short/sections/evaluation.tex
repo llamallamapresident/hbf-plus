@@ -67,7 +67,9 @@ Five non-overlapping 20-minute windows of traceA give 95\% confidence
 intervals. The 5{,}188 main configurations and the 758 runs of
 Section~\ref{sec:repro}'s profiles and control took about 1{,}490 core-hours on
 AWS spot instances. The main runs used four m7a.16xlarge instances with 64
-vCPUs and 256\,GiB of memory each. A cell needs at most 4\,GB of memory. The
+vCPUs and 256\,GiB of memory each.
+% team rewrites
+A cell needs under 5\,GB of memory. The
 closed-loop agents use one AgentX workload seed.
 
 \subsection{H1. The HBF-2 Penalty Depends on the Fixed Step Cost}
@@ -81,7 +83,9 @@ traces. At loads that both systems sustain, however, HBF-2's mean latency on
 traceA is only \PAPERTRACEA{} times SSD12's. The paper reports about twice,
 even at its lowest loads.
 
-The paper's snapshot charges a decode step almost only for its memory
+% team rewrites
+The paper's snapshot, TokenSim-HBF commit \texttt{0b8d751}, charges a decode
+step almost only for its memory
 traffic, so halving the bandwidth nearly doubles the step. TokenSim's latency
 model adds a fixed cost for all-reduces and kernel launches,
 \FIXEDTOKENSIM{}\,ms of an \STEPTOKENSIM{}\,ms step at batch 1. Halving the
@@ -142,7 +146,12 @@ the fixed cost, so capacity moves less. On traceA and traceB, halving HBM costs
 \PKGLOSSABPRACTICE{} and \PKGLOSSABSOTA{} of SLO capacity under drop-in
 writes, against
 \PKGLOSSABRAGGED{} under the control and \PKGLOSSABOURS{} in our runs. The
-launch count alone causes this rise. Real engines pay more fixed cost than
+launch count alone causes this rise.
+% team rewrites
+With background writes, halving HBM changes capacity by \ASYNCPKGABOURS{} in
+our runs, \ASYNCPKGABRAGGED{} under the control, \ASYNCPKGABPRACTICE{} under
+practice and \ASYNCPKGABSOTA{} under SOTA (Table~\ref{tab:fixed}).
+Real engines pay more fixed cost than
 practice. On four B200s at batch 1, SGLang and vLLM take 6.5 and 7.3\,ms per
 token~\cite{eventtensor}, against practice's 4.9\,ms.
 
@@ -168,6 +177,10 @@ which makes both changes, loses \HBFTWOLOSS{}, or \ASYNCHBFTWOLOSS{} with
 background writes, and sustains \ASYNCHALFHBF{} less than \textsf{8H+4F}, so
 halving HBM costs \HALFHBMLOSS{} with either flash tier. HBF-2 therefore loses
 only because it gives up HBM.
+% team rewrites
+In the five traceA windows at the recorded load under drop-in writes,
+\textsf{4H+4F}'s mean latency averages \WINFOURFOUR{} above \textsf{8H+SSD4}'s
+in the same window, and \textsf{8H+4F}'s averages \WINEIGHTFOUR{} below it.
 % Placeholder for the team to rewrite: the ROOMBW split of the half-HBM loss.
 On traceA at width eight under drop-in writes, halving only the HBM bandwidth
 loses \BWONLYLOSS{} of SLO capacity and halving only the KV room loses

@@ -22,8 +22,10 @@ under drop-in writes, and with one GPU per model copy it costs \WIDTHLOSS{}.
 On the production traces flash causes none of this loss. In a package larger than
 today's, HBF beside full HBM raises capacity by \MEDIAGAIN{} over SSDs when
 writes block each step. A node with no offload tier gains as much, so
-the gain is the SSD write wait it removes. With background writes, four SSDs
-match it. Host DRAM in
+the gain is the SSD write wait it removes.
+% team rewrites
+With background writes, four SSDs match it on the production traces.
+Host DRAM in
 place of the SSDs gains as much. Single-level-cell HBF that stores only reused blocks outlasts
 SSDs by an order of magnitude at the P/E count we assume. Our code and results are at
 \href{https://github.com/llamallamapresident/hbf-plus}{\nolinkurl{github.com/llamallamapresident/hbf-plus}}.

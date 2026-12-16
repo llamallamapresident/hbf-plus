@@ -2,10 +2,12 @@
 \label{sec:related}
 
 \paragraph{HBF simulators and designs.} TokenSim-HBF models a whole serving
-system with a simple flash model~\cite{hbfsucks}. MBZUAI's and UCSC's
+system with a simple flash model~\cite{hbfsucks}.
+% team rewrites
+MBZUAI's and UCSC's
 HBFSim, HBF-Sim and HBF-EventLab model the die, the memory hierarchy and the OCP
-protocol~\cite{hbfsimmbzuai,hbfsimucsc,hbfsimecnu,hbfeventlab}, but none models
-a KV store's policies. \hthree and a pooled base die keep all of the HBM, as
+protocol~\cite{hbfsimmbzuai,hbfsimucsc,hbfsimecnu,hbfeventlab}, but among them
+only MBZUAI's HBFSim models cache replacement and KV write-back. \hthree and a pooled base die keep all of the HBM, as
 our \textsf{8H+4F} does~\cite{h3,hbfpool}, and replacing all of it stalls the
 GPU~\cite{hma}. FLINT and DASH read weights from HBF~\cite{flint,dash}. Other
 designs keep the KV of running requests or agents in
@@ -24,9 +26,11 @@ latency~\cite{everyus,sifar}. Overlap hides communication only with
 many tokens per step~\cite{tokenweave} or a retrained
 model~\cite{ladderresidual}.
 
-\paragraph{KV offload and flash caching.} We port the policies and write paths
-of Mooncake, LMCache, SGLang HiCache and vLLM's offloading
-connector~\cite{mooncake,lmcache,sglanghicache,vllmoffload}. Gandalf extends
+\paragraph{KV offload and flash caching.}
+% team rewrites
+We port the policies and write paths
+of Mooncake, SGLang HiCache and vLLM's offloading
+connector~\cite{mooncake,sglanghicache,vllmoffload}. Gandalf extends
 flash life for KV offloading~\cite{gandalf}, as our reuse-aware policies do by
 writing less. Sophisticated eviction often fails for prefix
 reuse~\cite{fancyeviction}. Our eviction

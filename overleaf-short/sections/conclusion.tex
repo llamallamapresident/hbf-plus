@@ -10,6 +10,8 @@ still sustains \PKGLOSS{} less load at tensor-parallel width eight and
 capacity over four SSDs when writes block, as much as a node with no offload
 tier, and sustains \AGXGAINASYNC{} times their agent sessions with
 background writes. Host DRAM matches HBF's gain on the Bailian traces. With reuse-aware
-writes, SLC HBF lasts decades at the P/E count we assume. HBF might
-not suck, as long as it sits beside HBM. \texttt{hbf-plus} keeps each
+writes, SLC HBF lasts decades at the P/E count we assume.
+% team rewrites
+HBF might not suck, as long as it sits beside HBM and the workload reads its
+KV back from flash. \texttt{hbf-plus} keeps each
 mechanism as a cited option, ready to recheck as HBF parts appear.

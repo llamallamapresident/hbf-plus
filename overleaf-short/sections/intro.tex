@@ -15,8 +15,10 @@ cells.
 \hbfsucks tested this tier in TokenSim, a simulator of LLM
 serving~\cite{hbfsucks,tokensim}. Its authors put HBF in place of the SSDs
 behind a KV store modeled on Mooncake, and serving became 2 to 5.5 times
-slower. HBF-2 from KAIST's roadmap replaces half of each GPU's HBM stacks with
-HBF~\cite{hbfroadmap}. In their B200 runs, it was 2.0 to 2.4 times slower than
+slower.
+% team rewrites
+HBF-2 from KAIST's roadmap, as the paper models it, replaces half of each
+GPU's HBM stacks with HBF~\cite{hbfroadmap,hbfsucks}. In their B200 runs, it was 2.0 to 2.4 times slower than
 its SSD baseline, SSD12. The roadmap's HBF-3 and SK hynix's \hthree instead
 keep all of the HBM in a larger package~\cite{h3}. The paper also sets three
 conditions for a useful flash tier and finds KV caching meets none. Requests
