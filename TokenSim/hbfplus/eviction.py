@@ -1,29 +1,7 @@
-"""Swappable eviction policies for the Mooncake store tiers.
+"""Eviction orders for the store's host-memory and flash tiers.
 
-Every policy tracks uniform-size cache objects by key and answers one question:
-which resident key should leave next. The store owns capacity and timing; a
-policy owns only order. ``victim(can_evict)`` skips keys the store cannot drop
-yet (a read in flight or a write not yet complete), mirroring how the
-reference implementations skip referenced or locked entries.
-
-Sources, one per policy:
-
-* ``lru``, ``fifo``, ``lfu``, ``mru``, ``filo``: the priority functions of
-  SGLang's radix-cache eviction strategies,
-  https://github.com/sgl-project/sglang/blob/aa1fb7030b8b10a2cde0587964442b9465905f2d/python/sglang/srt/mem_cache/evict_policy.py
-  (LRU orders by last access, LFU by (hit count, last access), FIFO by
-  creation, MRU and FILO are the reverses).
-* ``arc``: Adaptive Replacement Cache (Megiddo and Modha, FAST 2003) as vLLM
-  implements it for KV offloading,
-  https://github.com/vllm-project/vllm/blob/6d779a4ff1f8d1e5dd4c7990bb8c314f40b9cba5/vllm/v1/kv_offload/cpu/policies/arc.py
-  (T1/T2 lists, B1/B2 ghosts bounded by capacity, target_t1_size adapted on
-  ghost hits, evict from T1 when it is at or above target).
-* ``s3fifo``: S3-FIFO (Yang et al., SOSP 2023) following the authors' C code in
-  the paper's artifact repository Thesys-lab/sosp23-s3fifo at commit 6bc49d9,
-  which carries its own snapshot of libCacheSim,
-  https://github.com/Thesys-lab/sosp23-s3fifo/blob/6bc49d9/libCacheSim/libCacheSim/cache/eviction/S3FIFO.c
-  (10% small FIFO, ghost FIFO of 90% of capacity, main FIFO with a 2-bit
-  clock, move to main at frequency 2).
+Flow stage: KV store and flash tier. LRU, FIFO, LFU, MRU, FILO, ARC and S3-FIFO;
+a policy owns only the order, and the store owns capacity and timing.
 """
 
 from __future__ import annotations
@@ -37,7 +15,7 @@ CanEvict = Callable[[Key], bool]
 
 
 class EvictionPolicy:
-    """Order of resident keys. Subclasses implement the five hooks below."""
+    """Order of resident keys; ``victim`` skips keys the store cannot drop yet."""
 
     name = "base"
 
@@ -68,6 +46,7 @@ class EvictionPolicy:
 
 
 def _first(keys: Iterable[Key], can_evict: CanEvict) -> Key | None:
+    """The first key the store can evict, or None."""
     for key in keys:
         if can_evict(key):
             return key
@@ -75,7 +54,10 @@ def _first(keys: Iterable[Key], can_evict: CanEvict) -> Key | None:
 
 
 class _OrderedPolicy(EvictionPolicy):
-    """One ordered list. ``refresh`` moves a key on access; ``from_end`` picks the victim side."""
+    """One ordered list; flags choose whether hits reorder and which end is evicted.
+
+    SGLang's radix-cache priority functions (sglang@aa1fb70, evict_policy.py).
+    """
 
     refresh_on_access = True
     evict_newest = False
@@ -200,21 +182,9 @@ class LFUPolicy(EvictionPolicy):
 
 
 class ARCPolicy(EvictionPolicy):
-    """Adaptive Replacement Cache after vLLM's ``ARCCachePolicy`` and the paper.
+    """Adaptive Replacement Cache: T1/T2 lists, B1/B2 ghosts, adaptive ``target_t1``.
 
-    A hybrid: ghost hits re-enter T2 as in Megiddo and Modha, while the
-    eviction test and ghost caps follow vLLM. It is within 1 point of
-    libCacheSim's ARC miss ratio (experiments/validation/policies.csv).
-
-    New keys enter T1. A hit on a T1 key promotes it to T2; a hit on a T2 key
-    refreshes it. A miss whose key is in a ghost list adapts ``target_t1``
-    (B1 grows it, B2 shrinks it) before the key re-enters. Eviction takes T1's
-    oldest key when T1 holds at least ``target_t1`` keys, else T2's oldest,
-    and records the victim in the matching ghost list. Ghost lists are capped
-    at the cache capacity, as in vLLM.
-
-    The store calls ``insert`` only for keys it admits, so the ghost check
-    runs inside ``insert`` (vLLM's ``on_store_miss`` plus ``insert``).
+    Ghost hits enter T2 (Megiddo and Modha, FAST 2003); the rest follows vLLM@6d779a4.
     """
 
     name = "arc"
@@ -228,6 +198,7 @@ class ARCPolicy(EvictionPolicy):
         self.b2: OrderedDict[Key, None] = OrderedDict()
 
     def insert(self, key):
+        """A ghost hit adapts ``target_t1`` and enters T2; a new key enters T1."""
         if key in self.b1:
             delta = max(1.0, len(self.b2) / len(self.b1))
             self.target_t1 = min(self.target_t1 + delta, self.capacity)
@@ -255,6 +226,7 @@ class ARCPolicy(EvictionPolicy):
         self.t2.pop(key, None)
 
     def victim(self, can_evict):
+        """Evict T1's oldest once T1 reaches ``target_t1``, else T2's; keep a ghost."""
         from_t1 = len(self.t1) >= max(1, int(self.target_t1))
         order = (self.t1, self.t2) if from_t1 else (self.t2, self.t1)
         for source in order:
@@ -278,15 +250,9 @@ class ARCPolicy(EvictionPolicy):
 
 
 class S3FIFOPolicy(EvictionPolicy):
-    """S3-FIFO, following ``S3FIFO.c`` in the sosp23-s3fifo snapshot (6bc49d9).
+    """S3-FIFO: 10% small FIFO, 90% ghost, main FIFO with a 2-bit clock.
 
-    New keys enter the small FIFO unless the ghost FIFO remembers them, in
-    which case they enter the main FIFO. Each hit raises a key's frequency,
-    capped at 3. Evicting from the small FIFO moves keys with frequency >= 2
-    to main and drops the first other key into the ghost. Evicting from main
-    reinserts keys with frequency >= 1 at frequency - 1 (a 2-bit clock) and
-    drops the first key at 0. Main is evicted when it exceeds its share or
-    the small FIFO is empty.
+    Follows ``S3FIFO.c`` of Yang et al., SOSP 2023 (Thesys-lab/sosp23-s3fifo@6bc49d9).
     """
 
     name = "s3fifo"
@@ -322,11 +288,8 @@ class S3FIFOPolicy(EvictionPolicy):
             self.small.pop(key, None)
             self.main.pop(key, None)
 
-    # Both queues are worked from the head in place (O(1) amortized per
-    # eviction). A key the store cannot drop yet (pinned) rotates to the tail,
-    # a small departure from the sosp23 S3FIFO.c, which has no pinned objects.
-
     def _evict_small(self, can_evict):
+        """Evict from small, promoting frequent keys to main; pinned keys rotate."""
         for _ in range(len(self.small)):
             key = next(iter(self.small))
             if not can_evict(key):
@@ -347,8 +310,8 @@ class S3FIFOPolicy(EvictionPolicy):
         return None
 
     def _evict_main(self, can_evict):
-        # Each reinsertion lowers a frequency by one and frequencies are capped
-        # at 3, so 4 x len(main) visits always reach a key at zero.
+        """Evict from main, reinserting keys with frequency >= 1 one step lower."""
+        # Frequencies are capped at 3, so 4 x len(main) visits reach a key at zero.
         for _ in range(4 * len(self.main) + 1):
             if not self.main:
                 return None
@@ -367,6 +330,7 @@ class S3FIFOPolicy(EvictionPolicy):
         return None
 
     def victim(self, can_evict):
+        """Evict from main when it is over its share or small is empty."""
         if len(self.main) > self.main_capacity or not self.small:
             key = self._evict_main(can_evict)
             return key if key is not None else self._evict_small(can_evict)

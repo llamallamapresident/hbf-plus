@@ -1,25 +1,6 @@
-"""Swappable admission rules for the flash (offload) tier, plus a write budget.
+"""Flash-tier admission rules and the drive-writes-per-day write budget.
 
-An admission rule decides whether a block offered to the offload tier is
-written. TokenSim's Mooncake store writes every offered block (``always``);
-the HBF Sucks? paper measures that this sends flash a write-heavy stream.
-
-* ``always``: TokenSim's Mooncake default (write every offered block).
-* ``second_hit``: write a block on its second offer. This is SGLang HiCache's
-  ``write_through_selective`` rule, which backs a node up only after
-  ``write_through_threshold = 2`` hits
-  (https://github.com/sgl-project/sglang/blob/aa1fb7030b8b10a2cde0587964442b9465905f2d/python/sglang/srt/mem_cache/unified_cache/storage_attachment.py,
-  ``1 if write_through else 2``). Offers are remembered in a bounded LRU
-  history (a ghost list) of ``history_factor`` times the tier's capacity
-  (vLLM's ARC caps its ghosts at 1x; SGLang counts hits only on resident nodes).
-
-The write budget is a token bucket over written blocks, the standard way to
-hold a flash device to a drive-writes-per-day (DWPD) rating: refill at
-``DWPD * capacity / 86,400`` bytes per second and hold ``burst_s`` seconds of
-refill. A write without a token is refused (the block is simply not cached).
-The offload tier passes the capacity the rating is stated on: the device's
-``dwpd_capacity_bytes`` when its preset records one, else the modeled capacity
-(TokenSim/mooncake/ssd.py).
+Flow stage: flash tier; the offload tier asks before each write (docs/hbf-plus.md).
 """
 
 from __future__ import annotations
@@ -31,30 +12,31 @@ Key = Hashable
 
 
 class AdmissionRule:
-    name = "base"
+    """Decides whether a block offered to the flash tier is written."""
 
     def admit(self, key: Key) -> bool:
         raise NotImplementedError
 
 
 class AlwaysAdmit(AdmissionRule):
-    name = "always"
+    """Write every offered block (TokenSim's Mooncake default)."""
 
     def admit(self, key):
         return True
 
 
 class SecondHitAdmit(AdmissionRule):
-    """Admit a key once it has been offered ``threshold`` times."""
+    """Write a block on its ``threshold``-th offer, kept in a bounded LRU history.
 
-    name = "second_hit"
+    SGLang HiCache ``write_through_selective`` with threshold 2 (sglang@aa1fb70).
+    """
 
     def __init__(
         self, capacity_blocks: int, threshold: int = 2, history_factor: float = 4.0
     ):
         self.threshold = max(1, int(threshold))
         self.history_limit = max(1, int(capacity_blocks * history_factor))
-        self.history: OrderedDict[Key, int] = OrderedDict()
+        self.history: OrderedDict[Key, int] = OrderedDict()  # key -> offers so far
 
     def admit(self, key):
         count = self.history.pop(key, 0) + 1
@@ -70,6 +52,7 @@ ADMISSION_RULES = {"always": AlwaysAdmit, "second_hit": SecondHitAdmit}
 
 
 def make_admission_rule(name: str, capacity_blocks: int, **options) -> AdmissionRule:
+    """Build the rule ``name`` for a tier of ``capacity_blocks`` blocks."""
     if name == "always":
         return AlwaysAdmit()
     if name == "second_hit":
@@ -80,10 +63,9 @@ def make_admission_rule(name: str, capacity_blocks: int, **options) -> Admission
 
 
 class WriteBudget:
-    """Token bucket over written blocks, refilled from a DWPD rating.
+    """Token bucket over written blocks that holds a device to its DWPD rating.
 
-    ``rate_blocks_per_s = dwpd * capacity_bytes / 86,400 / block_bytes``; the
-    bucket holds ``max(1, rate * burst_s)`` tokens and starts full.
+    Refills ``dwpd * capacity_bytes / 86,400`` bytes/s and holds ``burst_s`` of it.
     """
 
     def __init__(
@@ -91,15 +73,15 @@ class WriteBudget:
     ):
         if dwpd <= 0:
             raise ValueError("write budget DWPD must be positive")
-        self.dwpd = float(dwpd)
-        self.rate = dwpd * capacity_bytes / 86_400.0 / max(1, block_bytes)
+        self.rate = dwpd * capacity_bytes / 86_400.0 / max(1, block_bytes)  # blocks/s
         self.size = max(1.0, self.rate * burst_s)
-        self.tokens = self.size
+        self.tokens = self.size  # starts full
         self.last = 0.0
         self.denied = 0
         self.granted = 0
 
     def take(self, now: float) -> bool:
+        """Spend one block's token at ``now``; False refuses the write."""
         if now > self.last:
             self.tokens = min(self.size, self.tokens + (now - self.last) * self.rate)
             self.last = now

@@ -223,12 +223,9 @@ class OperatorQueries:
     def _routed_active_experts(
         self, tokens: float, per_rank_load: Mapping[int, float]
     ) -> tuple[float, float] | None:
-        """hbf-plus: distinct experts read on the mean and the busiest rank.
+        """hbf-plus: distinct experts read on the mean and the busiest rank, or None.
 
-        Upstream's analytical count assumes uniform routing. Under skewed
-        routing a rank's hot experts take many tokens and its cold ones none,
-        so the rank reads fewer distinct experts (``hbfplus.moe``). Returns
-        None for uniform routing, which keeps upstream's count.
+        None under uniform routing keeps upstream's count.
         """
         routing = self.expert_routing.routing_config
         distribution = getattr(routing, "distribution", "uniform")
@@ -240,15 +237,16 @@ class OperatorQueries:
         busiest = max(per_rank_load, key=per_rank_load.get) if per_rank_load else None
         identity = (round(tokens, 6), busiest)
         if identity not in cache:
-            from TokenSim.hbfplus.moe import active_experts, routing_weights
+            from TokenSim.hbfplus.moe import (
+                active_experts,
+                replica_counts,
+                routing_weights,
+            )
 
             moe = self.model.moe
             shares = routing_weights(routing, moe.num_experts, moe.num_experts_per_tok)
             placement = self.expert_placement.rank_to_experts
-            copies: dict[int, int] = {}
-            for experts in placement.values():
-                for expert in experts:
-                    copies[expert] = copies.get(expert, 0) + 1
+            copies = replica_counts(placement)
             per_rank = {
                 rank: active_experts(
                     shares, moe.num_experts_per_tok, copies, experts, tokens

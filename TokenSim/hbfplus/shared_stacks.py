@@ -1,22 +1,7 @@
-"""Model weights and the KV tier in the same HBF stacks (hbf-plus).
+"""Weights in HBF that share the KV tier's stacks: its capacity and its read lane.
 
-With ``hbf_weights`` option ``share_stacks``, the weights a worker moves to
-HBF live in the stacks that also hold its KV tier, which has two effects.
-
-1. Capacity. The store reserves the worker's HBF-resident weight bytes on the
-   tier's device (``offload.reserved_bytes``), so the KV tier holds that much
-   less. TokenSim simulates a tensor-parallel group through rank 0, whose
-   tier is its own GPU's stacks, so the reservation is one worker's weights.
-2. Read bandwidth. A step's weight reads occupy the tier's read lane from
-   the start of the step's compute for as long as the stacks take to stream
-   them (``KVTierReadLane``). A KV read issued while they stream waits for
-   them, and the weight reads wait for KV I/O already in the lane, which then
-   lengthens the step. The lane follows the tier's ``media_queue`` and
-   ``media_rw`` options, so under ``read_priority`` a weight read also waits
-   out the page program in service, and a tier that books programs per plane
-   reads the weights from every plane. TokenSim blocks a step on its KV loads
-   before the step computes, so the two streams meet only when one is still
-   in flight as the other starts.
+Flow stage: KV store (capacity reserve) and step latency (reads queue with KV I/O).
+Detail: docs/hbf-plus.md, Weights in HBF (``share_stacks``).
 """
 
 from __future__ import annotations
@@ -30,7 +15,10 @@ from TokenSim.storage import BackendSpec
 
 
 def store_config_with_weights(extra_config: dict | None, offloaded) -> dict:
-    """The store's options, with HBF-resident weights reserved on its tier."""
+    """The store's options with the worker's HBF-resident weights reserved on its tier.
+
+    Rank 0 stands for its tensor-parallel group, so the reserve is one worker's weights.
+    """
     config = copy.deepcopy(dict(extra_config or {}))
     if offloaded is None or not offloaded.share_stacks:
         return config
@@ -61,14 +49,14 @@ class KVTierReadLane:
             )
 
     def _tier(self):
+        """The connector's offload tier, or None without a store service."""
         service = getattr(self.connector, "service", None)
         return service.store.offload if service is not None else None
 
     def charge(self, seconds: float, fixed_seconds: float = 0.0) -> float:
         """Book ``seconds`` of weight reads from now; return the wait for the lane.
 
-        ``fixed_seconds`` is the read's first-byte latency, which the lane
-        overlaps with other outstanding I/O as it does for KV reads.
+        ``fixed_seconds`` is the first-byte latency, overlapped as for KV reads.
         """
         tier = self._tier()
         if seconds <= 0.0 or tier is None:
@@ -91,4 +79,5 @@ class KVTierReadLane:
 
     @staticmethod
     def _takes_planes(tier) -> bool:
+        """Whether the tier's lane model accepts a ``planes`` argument."""
         return "planes" in inspect.signature(tier._queued).parameters

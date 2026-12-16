@@ -1,6 +1,8 @@
-"""hbf-plus: swappable KV, flash and expert policies for HBF studies.
+"""hbf-plus: swappable KV, flash and expert policies for HBF studies (docs/hbf-plus.md).
 
-docs/hbf-plus.md documents every option. Modules in this package:
+Flow: request trace -> scheduler -> step latency -> KV store and flash tier -> metrics.
+
+Modules in this package:
 
 * ``eviction``: eviction orders for the store's tiers (LRU, FIFO, LFU, MRU,
   FILO, ARC, S3-FIFO).
