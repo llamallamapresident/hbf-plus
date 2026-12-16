@@ -13,7 +13,7 @@ This note reports every control and every prediction, hits and misses.
 - Full run: 4 m7a.16xlarge spot instances in us-east-1, launched at 17:54 EST on 12/11/2026 at 93c6e86, which differs from 9dc8ae5 only in the launcher, its test and the plan's amendment.
 - Command: `python experiments/aws/launch.py up <every experiment except SMOKEX and AGXW> --machines 4 --workers 44 --retry-workers 16 --cap-min 600 --tag all`.
 - The shards finished at 01:29, 01:57, 02:03 and 02:22 EST on 12/12/2026, and each instance terminated itself.
-- Outputs: `s3://cs2430-runs-165337435679/hbf-plus/final-2026-12-11/`, 5,297 cells with a `result.json`, 25.8 GB.
+- Outputs: `s3://cs2430-runs-<account>/hbf-plus/final-2026-12-11/`, 5,297 cells with a `result.json`, 25.8 GB.
 - `summary.csv`, the figures, the tables and `numbers.tex` were regenerated from them with `summarize.py` and `analyze.py`.
 
 ## Cost

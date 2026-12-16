@@ -15,8 +15,10 @@ cells.
 \hbfsucks tested this tier in TokenSim, a simulator of LLM
 serving~\cite{hbfsucks,tokensim}. Its authors put HBF in place of the SSDs
 behind a KV store modeled on Mooncake, and serving became 2 to 5.5 times
-slower. HBF-2 from KAIST's roadmap replaces half of each GPU's HBM stacks with
-HBF~\cite{hbfroadmap}. In their B200 runs, it was 2.0 to 2.4 times slower than
+slower.
+% team rewrites
+HBF-2 from KAIST's roadmap, as the paper models it, replaces half of each
+GPU's HBM stacks with HBF~\cite{hbfroadmap,hbfsucks}. In their B200 runs, it was 2.0 to 2.4 times slower than
 its SSD baseline, SSD12. The roadmap's HBF-3 and SK hynix's \hthree instead
 keep all of the HBM in a larger package~\cite{h3}. The paper also sets three
 conditions for a useful flash tier and finds KV caching meets none. Requests
@@ -29,35 +31,40 @@ all-reduces and kernel launches. HBF-2's package halves the HBM. The flash
 may add little over SSDs if requests rarely wait on it.
 
 We build \texttt{hbf-plus}, a fork of TokenSim-HBF, the version of TokenSim
-behind \hbfsucks. It adds a flash device model from four HBF simulators,
-policies from SGLang, vLLM, Mooncake and libCacheSim, and expert weights in
-HBF for mixture-of-experts (MoE) models. It also corrects three modeling
+behind \hbfsucks. It adds a flash device model from four HBF simulators and
+policies from SGLang, vLLM, Mooncake and libCacheSim. It also corrects three modeling
 errors and adds the fixed step costs of production engines and recent
 research. Every addition is an option whose default reproduces upstream
 TokenSim. Our control systems cross full or half HBM with SSDs or HBF to
 separate the effect of the HBM from that of the flash. We simulate 5{,}946
 configurations on eight traces.
 \begin{itemize}
-\item The HBF-2 penalty depends on the fixed step cost. Within the
-latency target, HBF-2 is \PAPERTRACEA{} times slower than SSD12 in our
-simulator and about twice as slow in the paper's snapshot. With today's fastest
+\item The HBF-2 penalty depends on the fixed step cost.
+% team rewrites
+Within the
+latency target, HBF-2 is \PAPERTRACEA{} times slower than SSD12 on traceA in our
+simulator. With today's fastest
 engine, halving HBM lengthens a decode step \HALFONEPRACTICE{} times, and with
 the best published kernels combined \HALFONESOTA{} times, where HBF-2's
 latency reaches \PAPERRATIOSOTA{} times SSD12's.
-\item HBF-2's loss comes from the package. Halving HBM costs 14 to 16\% of
-capacity in our runs.
+\item HBF-2's loss comes from the package.
+% team rewrites
+Halving HBM costs \HALFHBMLOSS{} of
+capacity over the four traces at tensor-parallel width eight and \WIDTHLOSS{} at
+width one.
 HBF beside full HBM gains \MEDIAGAIN{} when each step waits for its flash
-writes. With background writes, four SSDs match it, because the production
-traces rarely read KV back from flash.
-\item Host DRAM in place of the SSDs gains as much as HBF. Taken from the
-server's own memory, it cuts cost per token by \DRAMHELDPCT{}. HBF's advantage
+writes, as much as a node with no offload tier, so the gain is the SSD write
+wait it removes. With background writes, four
+SSDs match it, because the production traces rarely read KV back from flash.
+% team rewrites
+\item Host DRAM in place of the SSDs gains as much as HBF on the production
+traces; the closed-loop agent replay has no DRAM arm. HBF's advantage
 over DRAM is size and price per GB, which matter only when reused KV outgrows
 host memory.
 \item For coding agents in closed loop, flash serves many reads, and
 HBF beside full HBM sustains \AGXGAINASYNC{} times the sessions of four SSDs
 even with background writes.
 \item Writing only reused blocks cuts flash writes by \WRITECUT{}, and
-single-level-cell (SLC) HBF then outlasts the SSDs by an order of magnitude.
-HBF in place of half the HBM pays off only when writes block and HBF costs
-under \SPLITFOURBREAKEVEN{} per GB.
+single-level-cell (SLC) HBF then outlasts the SSDs by an order of magnitude
+at the P/E count we assume.
 \end{itemize}

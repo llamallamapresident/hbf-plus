@@ -1,13 +1,24 @@
 \section{Limitations and Future Work}
 \label{sec:limits}
 
-Every system result here is simulated. Published HBF read rates per
+Every system result here is simulated.
+% team rewrites
+We evaluate no HBF path in a running engine such as SGLang.
+Published HBF read rates per
 stack range from 25\,GB/s to 2\,TB/s. Practice likely charges less fixed cost than real
 engines pay across GPUs, and SOTA combines techniques no system has yet shown
 together. Counting attention launches as engines do raises \textsf{8H+SSD4}'s
 capacity \CAPVSOURSRAGGED{} times on traceA and traceB, and the cost of halving
 HBM from \PKGLOSSABOURS{} to \PKGLOSSABRAGGED{}. TokenSim simulates one rank per tensor-parallel group,
-so we model neither rank imbalance nor KV traffic across nodes. Our
-device model omits thermal transients and refresh. Future work could validate the device
+so we model neither rank imbalance nor KV traffic across nodes.
+% team rewrites
+Our device model omits thermal transients and refresh, so we leave the
+thermal throttling that \hbfsucks reports for C3 untested.
+% team rewrites
+Our SLO counts each request's mean time between tokens, and every replay
+starts with empty caches except the closed-loop one, which warms each tree
+first, so tail-latency targets are untested and a warm tier is tested only
+in closed loop. On the thinking trace
+HBF-2's latency over SSD12's grows with load toward twofold. Future work could validate the device
 model against HBF parts, measure a half-HBM package's decode step and replay
 more agents with DRAM and HBF tiers.

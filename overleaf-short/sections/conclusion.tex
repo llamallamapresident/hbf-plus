@@ -4,9 +4,17 @@ The HBF-2 penalty that \hbfsucks reported is smaller in a simulator that
 charges each decode step its fixed cost. Halving HBM lengthens a step
 \HALFONEPRACTICE{} times with today's fastest engine and \HALFONESOTA{} times
 with the best published kernels, where HBF-2's latency reaches
-\PAPERRATIOSOTA{} times SSD12's, still below twofold. HBF helps beside full HBM, where it adds \MEDIAGAIN{} of capacity over four SSDs
-when writes block and sustains \AGXGAINASYNC{} times their agent sessions with
-background writes. Host DRAM matches HBF's gain on our traces and, if already in the
-server, costs less. With reuse-aware writes, SLC HBF lasts decades. HBF might
-not suck, as long as it sits beside HBM. \texttt{hbf-plus} keeps each
+\PAPERRATIOSOTA{} times SSD12's on traceA, still below twofold.
+% team rewrites
+The half package
+still sustains \PKGLOSS{} less load at tensor-parallel width eight and
+\WIDTHLOSS{} less at width one on traceA and coder. Beside full HBM, HBF adds \MEDIAGAIN{} of
+capacity over four SSDs when writes block, as much as a node with no offload
+tier, and sustains \AGXGAINASYNC{} times their agent sessions with
+background writes. Host DRAM matches HBF's gain on the Bailian traces. With reuse-aware
+writes, SLC HBF lasts decades at the P/E count we assume.
+% team rewrites
+HBF might not suck, as long as it sits beside HBM and the workload reads its
+KV back from flash, which we measured only for closed-loop coding agents
+(\AGXGAINASYNC{} times four SSDs' sessions, one workload seed, no DRAM arm). \texttt{hbf-plus} keeps each
 mechanism as a cited option, ready to recheck as HBF parts appear.

@@ -76,11 +76,11 @@ where the SSDs were, so we call it drop-in. At the end of each prefill,
 drop-in writes every new prompt block to flash, and the step waits until the
 writes finish. Our other policies write in the background. \emph{Async} writes
 the same blocks as drop-in, and \emph{second-hit} writes a block on its second
-use, as SGLang HiCache does. \emph{Write-back} writes a block when the GPU
-evicts it, and \emph{write-back+reuse} does so only if a later request reused
-it. A background write holds its bytes in memory until flash has programmed
-them. As in vLLM's offloading connector~\cite{vllmoffload}, a step waits when
-these bytes exceed 1\,GiB per GPU.
+use, as SGLang HiCache's selective write-through does. \emph{Write-back}
+writes a block when the GPU evicts it, and \emph{write-back+reuse} does so
+only if a later request reused it. A background write holds its bytes in memory until flash has programmed
+them. As with Mooncake's client buffer, a step waits when these bytes exceed
+1\,GiB per GPU.
 
 \subsection{Corrections to TokenSim-HBF}
 \label{sec:fixes}
@@ -95,10 +95,3 @@ request's blocks together~\cite{promptflash,ocphbf}, so we batch each request
 into one I/O. Every transfer between a GPU and the store is priced as an RDMA
 copy across nodes, even for HBF on the package. Our access path sends each
 tier over its real link.
-
-\subsection{MoE Weights}
-
-A worker can move some of its experts to HBF to free HBM for KV. Each layer
-then pays the extra time to read them at HBF's bandwidth instead of HBM's, and
-the weights share the KV tier's capacity and read queue. Routing follows
-public router traces of Qwen3-30B-A3B~\cite{routingtraces}.

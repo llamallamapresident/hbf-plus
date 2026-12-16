@@ -196,6 +196,17 @@ DEFAULT = {
 # and still beat the SSD baseline?
 SPLITS = {s.name: s for s in (hbf(7, 1), hbf(6, 2), hbf(5, 3), hbf(3, 5))}
 
+# The half package's two changes one at a time: 4H+SSD4's 96 GiB at 8H's
+# 8 TB/s (KV room only) and 8H+SSD4's 192 GiB at 4H's 4 TB/s (HBM bandwidth
+# only).
+ROOM_BW = {
+    s.name: s
+    for s in (
+        replace(DEFAULT["4H+SSD4"], name="4H+SSD4bw800", device_id="b200_sxm_4hbm_bw800"),
+        replace(DEFAULT["8H+SSD4"], name="8H+SSD4bw400", device_id="b200_sxm_8hbm_bw400"),
+    )
+}
+
 # Stronger SSD pools (16 drives per node, the paper's largest SSD48 tier) to
 # check that an HBF win is not just a win over too few SSDs.
 STRONG_SSD = {s.name: s for s in (ssd(8, 16), ssd(4, 16))}
@@ -360,11 +371,14 @@ def cluster_config(
     model_is_moe: bool,
     hbf_weights: dict | None = None,
     topology: str = TOPOLOGY,
+    tp: int = GPUS,
 ) -> dict:
+    # tp < GPUS: one replica of GPUS // tp, run on its share of the trace
+    # (run.replica_trace) with each GPU's share of the tier, as at width GPUS.
     group = {
         "role": "hybrid",
         "hardware": system.gpu_device,
-        "num_workers": GPUS,
+        "num_workers": tp,
         "network": "netw1",
     }
     if hbf_weights:
@@ -376,14 +390,14 @@ def cluster_config(
             **hbf_weights,
         }
     parallel = {
-        "tensor_parallel_size": GPUS,
+        "tensor_parallel_size": tp,
         "pipeline_parallel_size": 1,
         "data_parallel_size": 1,
     }
     if model_is_moe:
         parallel.update({"enable_expert_parallel": True, "expert_parallel_size": GPUS})
     return {
-        "num_workers": GPUS,
+        "num_workers": tp,
         "topology": topology,
         "networks": {"netw1": "ethernet800Gb"},
         "parallel_config": parallel,
@@ -418,4 +432,5 @@ POLICIES = {
         "write_policy": "write_back",
         "write_back_min_hits": 1,
     },
+    "off": {"admission_policy": "never"},  # no block saved or loaded (NOTIER)
 }

@@ -16,6 +16,9 @@ measure SLO capacity run E2's or E3C's load grid (capacity_loads).
 * E4D: E4's flash eviction and admission with blocking (drop-in) writes.
 * E6Z, E6R: MoE routing skew beyond Zipf 1 and more EPLB copies; control E6.
 * SMOKEX: every arm above except AGXW once on the 400-request window.
+* NOTIER: a node with no offload tier (admission "never"); control E2.
+* WIDTH: 8H+SSD4 and 4H+SSD4 at tensor-parallel width 1; control E2.
+* ROOMBW: the half package's KV room and HBM bandwidth one at a time; control E2.
 """
 
 from __future__ import annotations
@@ -29,7 +32,7 @@ from matrix_robust import (
     WEKA_CLOSED,
     agentx_args,
 )
-from systems import DEFAULT, POLICIES, cxl, dram, hbf
+from systems import DEFAULT, POLICIES, ROOM_BW, System, cxl, dram, hbf
 
 FULL_HBM_CODER = (0.9, 1.0, 1.2)  # as EXTRA and E3C give full-HBM systems
 
@@ -383,3 +386,101 @@ def SMOKEX():
                 )
             )
     return cells
+
+
+# NOTIER's loads: the two points of E2's grid with EXTRA on each side of the
+# no-tier node's 95% crossing, so the analysis interpolates between them.
+NOTIER_LOADS = {
+    "traceA": (1.75, 2),
+    "traceB": (1.75, 2),
+    "coder": (0.8, 0.9),
+    "thinking": (0.5, 0.75),
+}
+
+
+def NOTIER():
+    """A node with no offload tier: 8 HBM stacks, at E2's loads around its crossings.
+
+    The store admits no block (policy "off": admission_policy "never"), so no
+    step saves or loads KV and the GPU's prefix cache is the only cache. E2's
+    8H+SSD4 and 8H+4F are the controls.
+    """
+    from matrix import TRACES
+
+    system = System(name="8H", hbm_stacks=8, tier="none")
+    return [
+        cell(
+            "NOTIER",
+            system,
+            "off",
+            trace=t,
+            load=x,
+        )
+        for t in TRACES
+        for x in capacity_loads(t, system, "dropin")
+        if x in NOTIER_LOADS[t]
+    ]
+
+
+# WIDTH's loads: each arm's 95% crossing at width 1, pooled over replicas 0 to
+# 2, lies between the two (the last bracket of a bisection over loads).
+WIDTH_LOADS = {
+    ("traceA", "8H+SSD4", "dropin"): (3.9731, 4.0462),
+    ("traceA", "4H+SSD4", "dropin"): (1.4027, 1.4264),
+    ("coder", "8H+SSD4", "dropin"): (1.4251, 1.4514),
+    ("coder", "4H+SSD4", "dropin"): (0.4374, 0.4812),
+    ("traceA", "8H+SSD4", "async"): (4.8214, 4.9054),
+    ("traceA", "4H+SSD4", "async"): (1.4772, 1.5044),
+    ("coder", "8H+SSD4", "async"): (1.5825, 1.6087),
+    ("coder", "4H+SSD4", "async"): (0.4374, 0.4812),
+}
+
+
+def WIDTH():
+    """Qwen3-32B at tensor-parallel width 1: eight one-GPU replicas a node.
+
+    A cell runs one replica (``tp`` 1) on its share of the trace (``replica``,
+    run.replica_trace) with a GPU's share of the tier. Replicas 0 to 2 run, and
+    a node's SLO share at a load is theirs weighted by requests. E2's 8H+SSD4
+    and 4H+SSD4 are the controls at width 8.
+    """
+    return [
+        cell(
+            "WIDTH",
+            DEFAULT[name],
+            policy,
+            trace=trace,
+            load=x,
+            label=f"tp1_r{r}",
+            tp=1,
+            replica=r,
+        )
+        for (trace, name, policy), loads in WIDTH_LOADS.items()
+        for x in loads
+        for r in range(3)
+    ]
+
+
+# ROOMBW's loads on traceA: each arm's 95% crossing lies between the two (the
+# last bracket of a bisection over loads 0.05 apart).
+ROOMBW_LOADS = {
+    "8H+SSD4": (1.65, 1.7),
+    "4H+SSD4": (1.35, 1.4),
+    "4H+SSD4bw800": (1.6, 1.65),
+    "8H+SSD4bw400": (1.4, 1.45),
+}
+
+
+def ROOMBW():
+    """The half package's two changes one at a time, on traceA with drop-in saves.
+
+    4H+SSD4bw800 keeps the half package's 96 GiB at full HBM bandwidth (8 TB/s)
+    and 8H+SSD4bw400 the full 192 GiB at half bandwidth (4 TB/s). 8H+SSD4 and
+    4H+SSD4 run at the same load spacing, so the four capacities compare.
+    """
+    systems = {**DEFAULT, **ROOM_BW}
+    return [
+        cell("ROOMBW", systems[name], "dropin", trace="traceA", load=x)
+        for name, loads in ROOMBW_LOADS.items()
+        for x in loads
+    ]

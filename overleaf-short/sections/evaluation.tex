@@ -9,9 +9,7 @@ beside HBM helps and lasts.
 
 \paragraph{Systems.} Each system is one HGX B200 node with eight GPUs.
 Qwen3-32B in BF16 runs with tensor parallelism across all eight, so each GPU
-holds 8.2\,GB of weights and 32\,KiB of KV per token. Qwen3-235B-A22B adds
-expert parallelism, with DeepSeek's EPLB copying popular experts into 8 spare
-slots~\cite{eplb}. A system's name gives its HBM stacks per GPU (H), then its
+holds 8.2\,GB of weights and 32\,KiB of KV per token. A system's name gives its HBM stacks per GPU (H), then its
 HBF stacks per GPU (F) or its SSDs per node (Table~\ref{tab:systems}). Every
 HBM stack holds 24\,GiB at 1\,TB/s. \textsf{8H+SSD4} is the baseline, with four
 KIOXIA CM7-V SSDs, the drive \hbfsucks uses. \textsf{4H+4F} follows HBF-2.
@@ -68,7 +66,11 @@ from TokenSim's analytical model, the only one that responds to HBM bandwidth.
 Five non-overlapping 20-minute windows of traceA give 95\% confidence
 intervals. The 5{,}188 main configurations and the 758 runs of
 Section~\ref{sec:repro}'s profiles and control took about 1{,}490 core-hours on
-AWS spot instances.
+AWS spot instances. The main runs used four m7a.16xlarge instances with 64
+vCPUs and 256\,GiB of memory each.
+% team rewrites
+A cell needs under 5\,GB of memory. The
+closed-loop agents use one AgentX workload seed.
 
 \subsection{H1. The HBF-2 Penalty Depends on the Fixed Step Cost}
 \label{sec:repro}
@@ -81,15 +83,13 @@ traces. At loads that both systems sustain, however, HBF-2's mean latency on
 traceA is only \PAPERTRACEA{} times SSD12's. The paper reports about twice,
 even at its lowest loads.
 
-Running the paper's own snapshot explains the gap. On a 20-minute window of
-traceA, it gives HBF-2 a mean latency 1.93 times SSD12's, and with the full
-8\,TB/s of HBM, HBF-2 comes within 2\% of SSD12. The snapshot charges a
-decode step only for its memory traffic, so halving the bandwidth doubles the
-step. TokenSim's latency model adds a fixed cost for all-reduces and kernel
-launches, 7.2\,ms of an 8.4\,ms step at batch 1. Halving the bandwidth thus
-lengthens the step only 1.15 times. Adding a fixed 7.8\,ms per step to the
-snapshot lowers its ratio to 1.18 times, and removing the fixed part from our
-fork raises ours to 1.95 times. These snapshot runs are not archived.
+% team rewrites
+The paper's snapshot, TokenSim-HBF commit \texttt{0b8d751}, charges a decode
+step almost only for its memory
+traffic, so halving the bandwidth nearly doubles the step. TokenSim's latency
+model adds a fixed cost for all-reduces and kernel launches,
+\FIXEDTOKENSIM{}\,ms of an \STEPTOKENSIM{}\,ms step at batch 1. Halving the
+bandwidth thus lengthens the step only \HALFONETOKENSIM{} times.
 
 \begin{table}[t]
 \centering
@@ -98,7 +98,7 @@ fork raises ours to 1.95 times. These snapshot runs are not archived.
 \caption{The decode step and SLO capacity under each fixed-cost model. The
 step columns give a batch-1 step on full HBM, its fixed part and the
 half-HBM step over the full one. Capacity is the change relative to
-\textsf{8H+SSD4} with the same model under drop-in writes, a geometric mean
+\textsf{8H+SSD4} with the same model and background writes, a geometric mean
 over traceA and traceB. HBF-2 gives its mean latency over SSD12's on traceA.
 One launch is our runs with the profiles' launch count.}
 \label{tab:fixed}
@@ -109,10 +109,10 @@ One launch is our runs with the profiles' launch count.}
 Model & All & Fixed & Half & \textsf{4H+SSD4} & \textsf{4H+4F} & \textsf{8H+4F} & HBF-2 \\
 \midrule
 TokenSim & \STEPTOKENSIM & \FIXEDTOKENSIM & \HALFONETOKENSIM & -- & -- & -- & -- \\
-Our runs & \STEPOURS & \FIXEDOURS & \HALFONEOURS & \PKGABOURS & \HBFTWOABOURS & \MEDIAABOURS & \PAPERRATIOOURS \\
-One launch & \STEPRAGGED & \FIXEDRAGGED & \HALFONERAGGED & \PKGABRAGGED & \HBFTWOABRAGGED & \MEDIAABRAGGED & \PAPERRATIORAGGED \\
-Practice & \STEPPRACTICE & \FIXEDPRACTICE & \HALFONEPRACTICE & \PKGABPRACTICE & \HBFTWOABPRACTICE & \MEDIAABPRACTICE & \PAPERRATIOPRACTICE \\
-SOTA & \STEPSOTA & \FIXEDSOTA & \HALFONESOTA & \PKGABSOTA & \HBFTWOABSOTA & \MEDIAABSOTA & \PAPERRATIOSOTA \\
+Our runs & \STEPOURS & \FIXEDOURS & \HALFONEOURS & \ASYNCPKGABOURS & \ASYNCHBFTWOABOURS & \ASYNCMEDIAABOURS & \PAPERRATIOOURS \\
+One launch & \STEPRAGGED & \FIXEDRAGGED & \HALFONERAGGED & \ASYNCPKGABRAGGED & \ASYNCHBFTWOABRAGGED & \ASYNCMEDIAABRAGGED & \PAPERRATIORAGGED \\
+Practice & \STEPPRACTICE & \FIXEDPRACTICE & \HALFONEPRACTICE & \ASYNCPKGABPRACTICE & \ASYNCHBFTWOABPRACTICE & \ASYNCMEDIAABPRACTICE & \PAPERRATIOPRACTICE \\
+SOTA & \STEPSOTA & \FIXEDSOTA & \HALFONESOTA & \ASYNCPKGABSOTA & \ASYNCHBFTWOABSOTA & \ASYNCMEDIAABSOTA & \PAPERRATIOSOTA \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -143,14 +143,22 @@ and \HALFONESOTA{} under SOTA. HBF-2's mean latency rises to \PAPERRATIOPRACTICE
 \PAPERRATIOSOTA{} times SSD12's, against \PAPERRATIORAGGED{} under the control.
 All stay below the paper's factor of two. Large batches near capacity spread
 the fixed cost, so capacity moves less. On traceA and traceB, halving HBM costs
-\PKGLOSSABPRACTICE{} and \PKGLOSSABSOTA{} of SLO capacity, against
-\PKGLOSSABRAGGED{} under the control and \PKGLOSSABOURS{} in our runs. The
-launch count alone causes this rise. Real engines pay more fixed cost than
+\PKGLOSSABPRACTICE{} and \PKGLOSSABSOTA{} of SLO capacity under drop-in
+writes, against
+\PKGLOSSABRAGGED{} under the control and \PKGLOSSABOURS{} in our runs.
+% team rewrites
+Launch count alone causes the control's rise.
+% team rewrites
+With background writes, halving HBM changes capacity by \ASYNCPKGABOURS{} in
+our runs, \ASYNCPKGABRAGGED{} under the control, \ASYNCPKGABPRACTICE{} under
+practice and \ASYNCPKGABSOTA{} under SOTA (Table~\ref{tab:fixed}).
+Real engines pay more fixed cost than
 practice. On four B200s at batch 1, SGLang and vLLM take 6.5 and 7.3\,ms per
 token~\cite{eventtensor}, against practice's 4.9\,ms.
 
+% team rewrites
 The three corrections of Section~\ref{sec:fixes} nearly cancel, and the traceA
-ratio ends at \COMPAREFIXED{}. Once I/O is batched, a 3.75 times faster flash
+ratio ends at \COMPAREFIXED{}, against \PAPERTRACEA{} as printed. Once I/O is batched, a 3.75 times faster flash
 medium changes latency by under 1\% on every trace, against
 \MEDIAASPRINTED{} without batching, so C1 fails as the paper found.
 
@@ -159,16 +167,40 @@ medium changes latency by under 1\% on every trace, against
 
 HBF-2 halves the HBM and replaces the SSDs with HBF at once. \textsf{4H+SSD4}
 and \textsf{8H+4F} separate these changes (Figure~\ref{fig:capacity}).
-Halving the HBM while keeping the SSDs costs \PKGLOSS{} of SLO capacity, as a
-geometric mean over the four traces. Adding HBF beside full HBM gains
-\MEDIAGAIN{} (\RANGETRACES{} across the traces), more than the
-\SSDSIXTEENGAIN{} that sixteen SSDs gain. \textsf{4H+4F}, which makes both
-changes, loses \HBFTWOLOSS{} and sustains 14\% less than \textsf{8H+4F}, so
-halving HBM costs 14 to 16\% with either flash tier. HBF-2 therefore loses
-only because it gives up HBM. Under drop-in writes, \textsf{7H+1F},
+Under drop-in writes, halving the HBM while keeping the SSDs costs \PKGLOSS{}
+of SLO capacity, as a geometric mean over the four traces at tensor-parallel
+width eight. At width one, where each GPU serves its own copy of the model
+with an eighth of the SSDs, it costs \WIDTHLOSS{} on traceA and coder, or
+\ASYNCWIDTHLOSS{} with background writes.
+Adding HBF beside full HBM gains \MEDIAGAIN{} (\RANGETRACES{} across the
+traces), more than the \SSDSIXTEENGAIN{} that sixteen SSDs gain and as much
+as a node with no offload tier (Section~\ref{sec:writes}). \textsf{4H+4F},
+which makes both changes, loses \HBFTWOLOSS{}, or \ASYNCHBFTWOLOSS{} with
+background writes, and sustains \ASYNCHALFHBF{} less than \textsf{8H+4F}, so
+halving HBM costs \HALFHBMLOSS{} with either flash tier. HBF-2 therefore loses
+only because it gives up HBM.
+% team rewrites
+In the five traceA windows at the recorded load under drop-in writes,
+\textsf{4H+4F}'s mean latency averages \WINFOURFOUR{} above \textsf{8H+SSD4}'s
+in the same window, and \textsf{8H+4F}'s averages \WINEIGHTFOUR{} below it.
+% Placeholder for the team to rewrite: the ROOMBW split of the half-HBM loss.
+On traceA at width eight under drop-in writes, halving only the HBM bandwidth
+loses \BWONLYLOSS{} of SLO capacity and halving only the KV room loses
+\ROOMONLYLOSS{}, against \ROOMBWPKGLOSS{} when both halve.
+% team rewrites
+This differs from \hbfsucks, which locates the loss in the near tier's room to
+admit requests.
+Today's B200 package has no room for
+\textsf{8H+4F}, so HBF must replace some HBM. Under drop-in writes,
+\textsf{7H+1F},
 \textsf{6H+2F}, \textsf{5H+3F} and \textsf{3H+5F} sustain \SPLITSEVENCAP{},
 \SPLITSIXCAP{}, \SPLITFIVECAP{} and \SPLITTHREECAP{} times the baseline's load,
 and with background writes every split falls below it.
+% team rewrites
+With background writes, \textsf{7H+1F} keeps \SPLITSEVENASYNC{} of the
+baseline's load and changes cost per token by \SPLITSEVENASYNCCOST{}, breaking
+even at an HBF price of \SPLITSEVENASYNCBREAKEVEN{} per GB, and every larger
+split costs more per token than the baseline.
 
 \begin{figure*}[t]
 \centering
@@ -178,12 +210,13 @@ timing. Each line runs from the lowest to the highest of the four Bailian
 traces. Open dots mark the traces, and the filled dot marks their geometric
 mean, the first number in each row. Under drop-in writes, \textsf{8H+SSD4}
 sustains \BASECAPS{} requests per second on traceA, traceB, coder and
-thinking. The shaded band marks changes of 5\% or less, which our load grid
-cannot resolve.}
+thinking. The shaded band marks changes of 5\% or less. The load grid alone
+allows \textsf{8H+4F} \GRIDMEDIA{} times and \textsf{4H+SSD4} \GRIDPKG{} times
+the baseline.}
 \label{fig:capacity}
 \end{figure*}
 
-\subsection{H3. HBF Wins When Writes Block or Reads Are Frequent}
+\subsection{H3. Write Timing Decides the Full-HBM Comparison}
 \label{sec:writes}
 
 Under drop-in, each step waits for its flash writes, and SSDs write more slowly
@@ -192,9 +225,12 @@ write buffer then holds steps for at most 2.3\,s in two hours. Under drop-in,
 flash returns at most 0.7 bytes read per byte written, so C2 fails as the paper
 found. With reads this rare and writes off the critical path,
 \textsf{8H+SSD4} sustains \ASYNCBASEGAIN{} more load than under drop-in, and
-\textsf{8H+4F} and sixteen SSDs match it within 1\%. Holding
-\textsf{8H+SSD4}'s writes to its five-year rating also removes most of the
-drop-in stalls, and \textsf{8H+4F} then leads it by only \BUDGETMEDIAGAIN{}.
+\textsf{8H+4F} and sixteen SSDs match it within 1\%.
+A node with no offload tier gains \NOTIERGAIN{} too, so HBF's drop-in gain
+is the SSD write wait it removes,
+% team rewrites
+a wait that exists because drop-in blocks each step on SSD writes, which none
+of the engine write paths we read does.
 
 Host DRAM behaves the same way. Replacing the four SSDs with 1 or 2\,TiB of
 host DRAM, or with eight CXL memory expanders, gains \DRAMTIERGAIN{} under
@@ -230,11 +266,7 @@ Coding agents in closed loop behave differently. WEKA prompts average 46K
 tokens, against 0.9K to 5.7K on the Bailian traces, and 91\% of their blocks
 repeat. With dozens of sessions open at once, their KV spills to flash. Beside
 full HBM, HBF then sustains \AGXGAIN{} times the baseline's sessions under
-drop-in and \AGXGAINASYNC{} times with background writes. Near saturation,
-loads wait about 100 times longer on four SSDs than on HBF. Long prompts also
-favor HBF. On Mooncake's conversation trace, \textsf{4H+4F} sustains 23\% more
-load than \textsf{8H+SSD4} despite half the HBM, because drop-in writes each
-12K-token prompt through a rank's share of four SSDs.
+drop-in and \AGXGAINASYNC{} times with background writes.
 
 \subsection{H4. Writing Only Reused Blocks Makes Flash Last}
 \label{sec:endurance}
@@ -245,25 +277,23 @@ block leaves the GPU. The reuse-aware policies cut flash writes by
 writes 17 to 366\,TB of KV per node per day (Table~\ref{tab:endurance}). At the
 middle load, four SSDs then last 1.3 years on the median trace, and SLC HBF
 lasts over a decade. TLC HBF lasts about a year on the median trace and under
-half a year on the worst. The reuse-aware policies extend every medium's life
-fourfold. The snapshot behind \hbfsucks counts each flash write twice, so
-the paper's 48 to 140\,TB per day may be twice the true volume.
+half a year on the worst.
+% team rewrites
+As \hbfsucks found for C3, where HBF lasts 0.56 times as long as the SSDs, TLC
+HBF wears out before them under every policy, and SLC HBF outlasts them.
+The reuse-aware policies extend every medium's life
+fourfold.
 
 \begin{table}[t]
 \centering
 \footnotesize
 \setlength{\tabcolsep}{3pt}
 \caption{Node flash writes per day, the median over the four traces, and life
-in years on the worst trace, both at the middle load.}
+in years on the worst trace, both at the middle load. HBF life is that of
+\textsf{4H+4F} at the P/E counts we assume.}
 \label{tab:endurance}
 \input{tables/t_endurance_compact.tex}
 \end{table}
-
-When flash is scarce, admission matters more than eviction. With 32 or
-128\,GiB of HBF per GPU for KV, 92 to 100\% of blocks evicted from flash were
-never read, and second-hit admission cuts writes by 63 to 77\%. FIFO with
-second-hit admission then serves within 15\% of the most tokens any policy
-serves from flash, with no write amplification.
 
 \subsection{H5. The Results Are Robust}
 \label{sec:sensitivity}
@@ -275,53 +305,13 @@ at a time on \textsf{4H+4F} at the middle load. Read bandwidth from 25 to
 traceA), because drop-in writes block the step. Five whole HBF parameter sets
 move the gain of \textsf{8H+4F} over \textsf{8H+SSD4} by at most
 \RANGEPARAMS{} points. The write timing, the SSD write budget and the
-latency model move it by \RANGEFACTORS{} points. Kernel latencies measured
+latency model move it by \RANGEFACTORS{} points.
+% team rewrites
+When both tiers must meet a five-year write budget, the drop-in gain falls
+from \MEDIAGAIN{} to \BUDGETMEDIAGAIN{}.
+Kernel latencies measured
 with vLLM on a stock B200 halve the full-HBM systems' capacity but keep their
 order, and 128- or 512-token blocks move capacity by under 3\%. Against a real
 vLLM server on one L40S GPU, the analytical model came within 4\% of the median
 time per output token. Its median time to first token was 35 to 37\% low, and one GPU
 leaves the all-reduce untested.
-
-\subsection{MoE Weights and Cost}
-\label{sec:cost}
-
-Qwen3-235B-A22B has 128 experts per MoE layer, and each token uses 8. Four
-HBFSim stacks give a GPU 1.05\,TB/s, a quarter of \textsf{4H+4F}'s HBM
-bandwidth. On these stacks, moving each GPU's 8 least-used experts changes
-capacity by under 1\%, and moving all 17 loses 43\%. On four 1\,TB/s
-consensus stacks, moving all experts raises capacity \MOECONSHBM{} times, but
-reading that fast wears them out in under three years through read
-reclaim~\cite{readreclaim}.
-
-We price each part at what it costs to own (Table~\ref{tab:cost}), following
-the HBF cost study~\cite{hbfcost}. A B200 costs \$1.73 per
-GPU-hour~\cite{semianalysistco}, HBM \$12.40/GB~\cite{hbmprice} and SSDs
-\$0.75/GB~\cite{ssdprice}. HBF has no price yet, so we assume one eighth of
-HBM's cost per bit~\cite{sandiskhbf}, \$1.55/GB. GPU time dominates, so cost
-per token tracks capacity. Under drop-in, \textsf{8H+4F} costs less per token
-than the baseline at HBF prices up to \BREAKEVEN{} per GB. With background
-writes, its capacity gain disappears, but sparing the node four SSDs, which
-wear out after a median of 1.6 years, pays for HBF up to \BREAKEVENEQUAL{} per
-GB. Today's B200 package has no room for \textsf{8H+4F}, so HBF must replace
-some HBM. Under drop-in, \textsf{4H+4F} pays off only below
-\SPLITFOURBREAKEVEN{} per GB, and \textsf{7H+1F} up to
-\SPLITSEVENBREAKEVEN{} per GB.
-
-\begin{table}[t]
-\centering
-\footnotesize
-\setlength{\tabcolsep}{3pt}
-\caption{Cost relative to \textsf{8H+SSD4} under drop-in writes. Capacity is
-relative, flash life is the median in years over all loads, break-even is in
-\$/GB, and token cost assumes HBF at \$1.55/GB.}
-\label{tab:cost}
-\input{tables/t_cost.tex}
-\end{table}
-
-Server DRAM now costs \DRAMPRICE{} per GB~\cite{dramprice}, more than HBM,
-but a DGX B200 already holds 2\,TB of it~\cite{dgxb200}. Using 1\,TiB of that
-memory in place of the SSDs cuts cost per token by \DRAMHELDPCT{} under
-drop-in, against \MEDIACOSTPCT{} for \textsf{8H+4F}. Bought at today's price,
-it cuts cost by \DRAMBOUGHTPCT{} and breaks even up to \DRAMBREAKEVEN{} per
-GB, or \DRAMBREAKEVENASYNC{} with background writes. HBF's advantage over DRAM, 16\,TiB per node at
-a projected \$1.55/GB, matters only once reused KV outgrows host memory.

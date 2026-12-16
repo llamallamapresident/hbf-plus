@@ -44,7 +44,7 @@ sys.path.insert(0, str(ROOT / "examples/storage/hbf"))
 sys.path.insert(0, str(ROOT))
 
 import matrix  # noqa: E402
-from systems import cluster_config, kv_transfer_config, topology_for  # noqa: E402
+from systems import GPUS, cluster_config, kv_transfer_config, topology_for  # noqa: E402
 
 RESULTS = ROOT / "experiments/results"
 CODE_VERSION = ROOT / "CODE_VERSION"  # written by aws/launch.py into its package
@@ -117,6 +117,25 @@ def trace_path(cell: dict) -> Path:
     return ROOT / f"dataset/windows/{cell['trace']}_w{cell['window']}.jsonl"
 
 
+def replica_trace(src: Path, replicas: int, replica: int, dst: Path) -> Path:
+    """Write to ``dst`` the requests of ``src`` that one of ``replicas`` replicas serves.
+
+    Sessions (a first turn and every turn reached through parent_chat_id) are
+    dealt round robin in the order of their first turn. Timestamps are kept,
+    so a load is the same node-wide request rate at every width.
+    """
+    lines = Path(src).read_text().splitlines()
+    records = [json.loads(line) for line in lines]
+    root, order = {}, {}
+    for r in records:
+        parent = r["parent_chat_id"]
+        root[r["chat_id"]] = root[parent] if parent != -1 and parent in root else r["chat_id"]
+        order.setdefault(root[r["chat_id"]], len(order))
+    keep = [x for x, r in zip(lines, records) if order[root[r["chat_id"]]] % replicas == replica]
+    dst.write_text("\n".join(keep) + "\n")
+    return dst
+
+
 def prepare(cell: dict, results: Path = RESULTS) -> list[str]:
     out = cell_dir(cell, results)
     out.mkdir(parents=True, exist_ok=True)
@@ -126,6 +145,7 @@ def prepare(cell: dict, results: Path = RESULTS) -> list[str]:
         model_is_moe=is_moe,
         hbf_weights=cell.get("hbf_weights"),
         topology=topology_for(cell.get("extra_args", [])),
+        tp=cell.get("tp", GPUS),
     )
     kv = kv_transfer_config(cell["system"], cell["policy"])
     (out / "cluster.json").write_text(json.dumps(cluster, indent=1))
@@ -139,6 +159,8 @@ def prepare(cell: dict, results: Path = RESULTS) -> list[str]:
     meta["code_version"] = code_version()
     (out / "cell.json").write_text(json.dumps(meta, indent=1, default=str))
     trace = trace_path(cell)
+    if "replica" in cell:
+        trace = replica_trace(trace, GPUS // cell["tp"], cell["replica"], out / "trace.jsonl")
     args = [
         sys.executable,
         str(ROOT / "benchmark.py"),

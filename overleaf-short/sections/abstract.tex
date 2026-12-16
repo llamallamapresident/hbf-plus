@@ -7,19 +7,31 @@ version of the study's simulator, TokenSim. It adds a flash device model from
 four HBF simulators, plus write and cache policies from SGLang, vLLM and
 Mooncake. It also corrects three modeling errors and adds the fixed per-step
 costs of real serving engines. Each addition is an option that defaults to
-TokenSim's behavior. Within the latency target, the study's half-HBM design is
-only \PAPERTRACEA{} times slower than its SSD baseline. The reported twofold
-slowdown comes from a latency model without fixed per-step costs. With today's
+TokenSim's behavior.
+% team rewrites
+On traceA within the latency target, the study's half-HBM design is
+\PAPERTRACEA{} times slower than its SSD baseline.
+% team rewrites
+Halving HBM lengthens a decode step more as the step's fixed part falls,
+\HALFONETOKENSIM{} times with TokenSim's \FIXEDTOKENSIM\,ms and
+\HALFONEOURS{} times with our runs' \FIXEDOURS\,ms. With today's
 fastest engine, halving HBM lengthens a decode step \HALFONEPRACTICE{} times.
 With the best published kernels combined, the step lengthens
-\HALFONESOTA{} times and the design's latency \PAPERRATIOSOTA{} times, still
-below twofold. Halving HBM costs \PKGLOSSABOURS{} to
-\PKGLOSSABRAGGED{} of capacity across our latency models, and flash plays no
-part in this loss. In a package larger than today's, HBF beside full HBM
-raises capacity by \MEDIAGAIN{} over SSDs when writes block each step. Host
-DRAM in place of the SSDs gains as much and, if already in the server, costs
-less than HBF. A five-year write budget on the SSDs cuts HBF's gain to
-\BUDGETMEDIAGAIN{}. Single-level-cell HBF that stores only reused blocks outlasts
-SSDs by an order of magnitude. Our code and results are at
+\HALFONESOTA{} times and the design's latency \PAPERRATIOSOTA{} times on traceA, still
+below twofold.
+% team rewrites
+With all eight GPUs in one tensor-parallel group, halving HBM costs
+\PKGLOSSABOURS{} to \PKGLOSSABRAGGED{} of capacity on traceA and traceB across our latency models
+under drop-in writes, and with one GPU per model copy it costs \WIDTHLOSS{}.
+On the production traces flash causes none of this loss. In a package larger than
+today's, HBF beside full HBM raises capacity by \MEDIAGAIN{} over SSDs when
+writes block each step. A node with no offload tier gains as much, so
+the gain is the SSD write wait it removes.
+% team rewrites
+With background writes, four SSDs match it on the production traces.
+% team rewrites
+Host DRAM in their place gains as much there.
+Single-level-cell HBF that stores only reused blocks outlasts
+SSDs by an order of magnitude at the P/E count we assume. Our code and results are at
 \href{https://github.com/llamallamapresident/hbf-plus}{\nolinkurl{github.com/llamallamapresident/hbf-plus}}.
 \end{abstract}

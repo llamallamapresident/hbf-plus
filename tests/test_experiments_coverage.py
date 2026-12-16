@@ -282,5 +282,40 @@ class SmokeTest(unittest.TestCase):
             self.assertEqual(c["eplb"], "eplb" in c["extra_args"])
 
 
+class WidthTest(unittest.TestCase):
+    def test_width_runs_three_replicas_at_two_loads_per_arm(self):
+        cells = check_cells(self, "WIDTH", 48)
+        self.assertTrue(all(c["tp"] == 1 and c["replica"] in (0, 1, 2) for c in cells))
+        arm = [c for c in cells if c["trace"] == "traceA" and c["system"].name == "8H+SSD4"
+               and c["policy_name"] == "dropin"]
+        self.assertEqual(sorted((c["load"], c["replica"]) for c in arm),
+                         [(x, r) for x in (3.9731, 4.0462) for r in range(3)])
+
+    def test_cluster_config_sets_the_width(self):
+        from systems import cluster_config
+
+        one = cluster_config(DEFAULT["8H+SSD4"], model_is_moe=False, tp=1)
+        self.assertEqual(one["num_workers"], 1)
+        self.assertEqual(one["worker_groups"][0]["num_workers"], 1)
+        self.assertEqual(one["parallel_config"]["tensor_parallel_size"], 1)
+        full = cluster_config(DEFAULT["8H+SSD4"], model_is_moe=False)
+        self.assertEqual(full["parallel_config"]["tensor_parallel_size"], GPUS)
+
+    def test_replica_trace_deals_whole_sessions_round_robin(self):
+        import run
+
+        # Sessions by first turn: {1, 3, 5}, {2}, {4}. Two replicas: 0 serves
+        # the first and third sessions, 1 the second.
+        parents = {1: -1, 2: -1, 3: 1, 4: -1, 5: 3}
+        lines = [json.dumps({"chat_id": c, "parent_chat_id": p}) for c, p in parents.items()]
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "t.jsonl"
+            src.write_text("\n".join(lines) + "\n")
+            for replica, chats in ((0, [1, 3, 4, 5]), (1, [2])):
+                dst = run.replica_trace(src, 2, replica, Path(tmp) / f"r{replica}.jsonl")
+                got = [json.loads(x)["chat_id"] for x in dst.read_text().splitlines()]
+                self.assertEqual(got, chats)
+
+
 if __name__ == "__main__":
     unittest.main()
