@@ -1,16 +1,12 @@
-"""Run experiment cells in parallel; each cell folder keeps its inputs in settings/ and its outputs beside them.
+"""Run experiment cells in parallel: cells -> TokenSim -> one folder per cell (the step before summarize.py).
 
     python experiments/run.py --list                      # experiments and cell counts
     python experiments/run.py E2 E3 --workers 12          # run (skips finished cells)
     python experiments/run.py E2 --shard 0/2              # half of E2 (for a second machine)
     python experiments/run.py E2 --match coder_wfull_x0.5 # only cells whose id contains this
 
-A cell folder experiments/results/<experiment>/<cell>/ holds settings/ (cluster.json and
-kv_transfer.json, TokenSim's inputs; cell.json, the cell's settings and code revision; cmd.txt, the
-TokenSim command), then log.txt, status.json and result.json (TokenSim's result), plus
-missing_shapes.json when an operator-table backend met shapes its tables lack. Cells run before
-settings/ existed keep the four input files at the folder's top. A cell is finished when
-result.json exists.
+A cell folder results/<experiment>/<cell>/ holds settings/ (cell.json, cluster.json, kv_transfer.json,
+cmd.txt), log.txt, status.json and result.json; older cells keep the settings files at the top.
 """
 
 from __future__ import annotations
@@ -44,11 +40,9 @@ MODELS = {
     "qwen3-32b": ("data/models/qwen3-32b.yaml", False),
     "qwen3-235b": ("data/models/qwen3-235b-a22b.yaml", True),
 }
-# Held fixed in every cell (only the named knob changes between arms): TokenSim's analytical
-# rooflines (the only backend that sees a change of HBM bandwidth, with the measured all-reduce of
-# the hgx_b200_8x_xdr_measured node), the same scheduler limits, and
-# open-loop arrivals at the trace's own timestamps scaled by the load. The robustness cells of
-# matrix_robust.py override the latency model or the workload through extra arguments after these.
+# Held fixed in every cell: the analytical rooflines (the only backend that sees HBM bandwidth; measured all-reduce
+# via hgx_b200_8x_xdr_measured), the scheduler limits, and open-loop arrivals at the trace's timestamps / load.
+# matrix_robust.py's cells override the latency model or workload with extra arguments after these.
 COMMON_ARGS = [
     "--batching",
     "paged-attn",
@@ -91,10 +85,8 @@ def git_version(root: Path = ROOT) -> dict | None:
 
 @functools.cache
 def code_version() -> dict:
-    """The code revision recorded in every cell.json.
-
-    The git commit and whether files outside the results differ (``dirty``), or, in a checkout
-    without .git, the CODE_VERSION file that experiments/aws/launch.py writes into its package.
+    """The code revision recorded in every cell.json: git commit and ``dirty`` flag.
+    Without .git, the CODE_VERSION file that aws/launch.py writes into its package.
     """
     version = git_version()
     if version is None and CODE_VERSION.exists():
@@ -229,6 +221,7 @@ def run_cell(cell: dict, results: Path = RESULTS) -> tuple[str, str, float]:
 
 
 def main():
+    """Parse the command line and run the chosen experiments' unfinished cells, longest first."""
     parser = argparse.ArgumentParser()
     parser.add_argument("experiments", nargs="*")
     parser.add_argument(

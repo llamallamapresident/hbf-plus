@@ -1,32 +1,6 @@
-"""Named hardware systems for the experiments (one 8-GPU B200 node, TP8).
-
-Naming rule, always HBM first and always per GPU:
-
-    "<h>H+<f>F"      h HBM3e stacks and f HBF stacks on each GPU's package
-    "<h>H+SSD<d>"    h HBM3e stacks per GPU and d SSDs shared by the node
-    "<h>H+CXL<d>"    h HBM3e stacks per GPU and d CXL memory expanders
-                     shared by the node
-    "<h>H+DRAM<t>T"  h HBM3e stacks per GPU and a host-DRAM tier of t TiB
-                     per node, alone or above a flash tier ("8H+DRAM1T+SSD4")
-
-A B200 package has 8 memory sites. "4H+4F" gives half of them to HBF;
-"8H+4F" keeps all 8 HBM stacks and adds 4 HBF stacks on sites beyond the
-B200's 8 (a hypothetical larger package), which isolates the flash tier from
-the loss of HBM.
-
-Units are explicit: capacities in bytes, bandwidths in bytes per second.
-Per-stack values live in the presets (examples/storage/hbf/tokensim_hbf/
-presets.py) and in data/devices/hbfplus/*.yaml (24 GiB, 1.0 TB/s per HBM3e
-stack). This module only multiplies device counts.
-
-One rank stands for the TP group. TokenSim simulates a tensor-parallel group
-through its rank 0 (``LLMEngine._is_schedulable_worker``): only rank 0 runs
-the scheduler and the KV connector, and the store holds rank 0's 1/8 shard
-of each KV block. So the tier the simulated rank sees must be its own share:
-its GPU's HBF stacks, or 1/8 of a node SSD pool. Node-level write volumes are
-8x the simulated rank's (experiments/summarize.py). The paper's
-configurations give rank 0 the whole node tier; ``as_printed`` keeps that
-for the reproduction, and the ``-rank`` variants correct it.
+"""Named hardware systems (one 8-GPU B200 node, TP8) and the TokenSim configs each cell gets.
+Names put HBM first, per GPU: <h>H+<f>F (HBF on the package), <h>H+SSD<d>, <h>H+CXL<d> and <h>H+DRAM<t>T
+(per node). 8H+4F adds 4 HBF stacks beyond the B200's 8 memory sites, isolating the tier from the loss of HBM.
 """
 
 from __future__ import annotations
@@ -34,11 +8,11 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field, replace
 
+# TokenSim simulates the TP group through rank 0, which holds 1/8 of each KV block: its tier is its own share
+# (its GPU's HBF stacks, or 1/8 of a node SSD pool), and node write volume is 8x its own (summarize.py).
 GPUS = 8  # one HGX B200 node, TP8
-# The analytical cells price the all-reduce from the stock B200's measured
-# vLLM custom all-reduce, everything else as upstream (docs/operator-latency-model.md,
-# "B200 custom all-reduce fit"). Cells that read the measured tables keep
-# upstream's node, whose formula only prices sizes the tables lack.
+# Analytical cells price the all-reduce from the stock B200's measured vLLM custom all-reduce
+# (docs/operator-latency-model.md); cells that read the measured tables keep upstream's node.
 TOPOLOGY = "hgx_b200_8x_xdr_measured"
 UPSTREAM_TOPOLOGY = "hgx_b200_8x_xdr"
 HBM_DEVICE = {h: f"b200_sxm_{h}hbm" for h in (8, 7, 6, 5, 4, 3, 2)}
@@ -84,6 +58,7 @@ class System:
 
     @property
     def gpu_device(self) -> str:
+        """The device file of the GPU: an explicit one or the B200 with this many HBM stacks."""
         return self.device_id or HBM_DEVICE[self.hbm_stacks]
 
     @property
@@ -95,6 +70,7 @@ class System:
 
 
 def _name(hbm: int, tier: str, devices: float) -> str:
+    """The system name for ``hbm`` stacks and ``devices`` of a tier."""
     if tier == "hbf":
         return f"{hbm}H+{devices:g}F"
     if tier == "ssd":
@@ -105,11 +81,8 @@ def _name(hbm: int, tier: str, devices: float) -> str:
 
 
 def _planes_for(preset: str, overrides: dict) -> dict:
-    """Keep a sensitivity override to one knob.
-
-    A preset's planes sustain its program rate (rate = planes x page / tPROG).
-    A faster array, or slower programs at the same rate, needs more planes, or
-    the plane model would cap the program rate below the override.
+    """Raise a preset's plane count so a sensitivity override changes only its knob.
+    Planes sustain the program rate (planes x page / tPROG); faster arrays or slower programs need more of them.
     """
     from tokensim_hbf.presets import PRESETS
 
@@ -127,6 +100,7 @@ def _planes_for(preset: str, overrides: dict) -> dict:
 
 
 def hbf(hbm: int, stacks_per_gpu: float, preset="hbfsim_mbzuai", **overrides) -> System:
+    """A system with ``stacks_per_gpu`` HBF stacks of ``preset`` beside ``hbm`` HBM stacks on each package."""
     overrides = _planes_for(preset, overrides)
     return System(
         name=_name(hbm, "hbf", stacks_per_gpu),
@@ -139,6 +113,7 @@ def hbf(hbm: int, stacks_per_gpu: float, preset="hbfsim_mbzuai", **overrides) ->
 
 
 def ssd(hbm: int, drives_per_node: int, preset="kioxia_cm7v", **overrides) -> System:
+    """A system with ``drives_per_node`` SSDs of ``preset`` shared by the node beside ``hbm`` HBM stacks per GPU."""
     return System(
         name=_name(hbm, "ssd", drives_per_node),
         hbm_stacks=hbm,
@@ -164,9 +139,7 @@ def cxl(hbm: int, expanders_per_node: int, preset="cxl_dram") -> System:
 
 def dram(hbm: int, tib_per_node: float, below: System | None = None) -> System:
     """A host-DRAM tier of ``tib_per_node`` TiB per node, above ``below`` if given.
-
-    Rank 0 holds its 1/GPUS share of the pool, as it holds its share of a
-    node SSD pool. Without a flash tier the pool is the only store tier.
+    Rank 0 holds its 1/GPUS share of the pool; without a flash tier the pool is the only store tier.
     """
     base = below or System(name="", hbm_stacks=hbm, tier="none")
     if base.hbm_stacks != hbm:
@@ -200,13 +173,9 @@ SPLITS = {s.name: s for s in (hbf(7, 1), hbf(6, 2), hbf(5, 3), hbf(3, 5))}
 # check that an HBF win is not just a win over too few SSDs.
 STRONG_SSD = {s.name: s for s in (ssd(8, 16), ssd(4, 16))}
 
-# The paper's own configurations (HBF Sucks? Table 3(c)) as printed: HBF-2 on
-# B200 has HBM3e at 4.0 TB/s per GPU with a 24 TB, 1.2 TB/s HBF tier shared
-# by the node, against 4 CM7-V SSDs (12 TB). The paper prints the HBM as
-# "96 GB", and its TokenSim snapshot (0b8d751) implements it as 96 GiB
-# (capacity_gib_per_card, _GB = 1 << 30), which this tier keeps
-# (data/devices/hbf/b200_sxm_hbf2.yaml). Rank 0 sees the whole tier, every
-# block pays its own I/O latency, and there is no media queue.
+# HBF Sucks? Table 3(c) as printed: HBF-2 (HBM3e at 4.0 TB/s, printed "96 GB", 96 GiB in its snapshot 0b8d751)
+# with a node-shared 24 TB, 1.2 TB/s HBF tier, against SSD12 (4 CM7-V, 12 TB). Rank 0 sees the whole tier,
+# every block pays its own I/O latency, and there is no media queue.
 PAPER = {
     "paper-SSD12": System(
         name="paper-SSD12",
@@ -235,11 +204,9 @@ PAPER = {
     ),
 }
 
-# The same two systems with each fix applied in turn, one change per step:
-# rank 0 sees its 1/8 share of the tier ("-rank"), a request's blocks form one
-# I/O ("-batch"), each tier sits on its real access path ("-path"), and the
-# rest of the device model is on ("-device", which also turns on the media
-# queue).
+# The same two systems with each fix applied in turn: rank 0 sees its 1/8 share ("-rank"), a request's blocks
+# form one I/O ("-batch"), each tier sits on its real access path ("-path"), the full device model and media
+# queue ("-device").
 PAPER_FIXED = {}
 for _base in PAPER.values():
     _rank = replace(_base, name=f"{_base.name}-rank", as_printed=False)
@@ -339,11 +306,8 @@ def kv_transfer_config(system: System, policy: dict) -> dict:
 
 
 def topology_for(extra_args: list[str]) -> str:
-    """The node topology of a cell, from the TokenSim arguments it adds.
-
-    run.py's common arguments select the analytical backend; a cell that
-    switches to another backend (``--latency_backend X`` or
-    ``--latency_backend=X``, the last one counting) reads the measured tables.
+    """The node topology of a cell: the measured all-reduce for the analytical backend, upstream's otherwise.
+    ``extra_args`` may switch backend (``--latency_backend X`` or ``=X``; the last one counts).
     """
     backend = "analytical"
     for index, arg in enumerate(extra_args):
@@ -361,6 +325,7 @@ def cluster_config(
     hbf_weights: dict | None = None,
     topology: str = TOPOLOGY,
 ) -> dict:
+    """TokenSim's cluster.json for ``system``: one TP8 group of GPUs on the chosen topology, weights in HBF if given."""
     group = {
         "role": "hybrid",
         "hardware": system.gpu_device,

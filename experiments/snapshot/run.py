@@ -1,11 +1,8 @@
 """Run one cell of HBF Sucks?'s TokenSim snapshot (0b8d751) on 1,200 traceA requests at 1 request a second.
+--fixed_ms adds X ms to every decode step, the fixed cost the snapshot's roofline leaves out.
+Writes snapshot/runs/<kv>_fixed<X>/timing.json: mean request latency, decode step count and total time.
 
     python experiments/snapshot/run.py <hbf2|ssd12> [--fixed_ms X]
-
-hbf2 is half HBM with HBF behind it, ssd12 full HBM with four SSDs, both with the snapshot's own 8-B200 cluster and
-Qwen3-32B files at TP 8. --fixed_ms adds X ms to every decode step, the fixed cost (all-reduces and kernel launches)
-the snapshot's roofline leaves out. Writes experiments/snapshot/runs/<kv>_fixed<X>/timing.json with the mean request
-latency and the decode steps' count and total time.
 """
 
 import argparse
@@ -58,6 +55,7 @@ _step = roofline.RooflineLatencyBackend.estimate_step_latency
 
 
 def step(self, requests):
+    """The snapshot's step time plus the fixed cost on decode steps, counted in OBS."""
     v = _step(self, requests)
     build = bool(requests) and (requests[0].is_prefill or getattr(requests[0], "needs_recompute", False))
     if requests and not build and v > 0:

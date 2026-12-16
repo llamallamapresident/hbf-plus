@@ -1,28 +1,7 @@
-"""Filter the raw WEKA trace trees for closed-loop AgentX replay at 16-token blocks.
+"""Filter the raw WEKA trees for closed-loop AgentX replay (AGX): 128K context cap, 64- to 16-token blocks.
+Each kept tree is checked with TokenSim's AgentX parser; the rules are in experiments/traces/README.md.
 
     python -I experiments/traces/weka_closed.py weka_062126
-
-TokenSim replays the raw trees with ``--workload_type agentx_weka``
-(docs/agentx.md), which keeps each tree's dependencies: a request waits for its
-predecessors and then for the recorded gap before it. The replay needs two
-changes to the raw file for this study, and this script writes them to
-``dataset/external/<name>/<name>_closed_ctx128k_blksz_16.jsonl``.
-
-  * Context cap: requests whose input plus output exceeds ``--max-context``
-    (default 131,072, Qwen3 with YaRN) are dropped, the same rule as weka.py.
-    A dropped request's time stays in the gap before the stream's next kept
-    request, so the replay waits as long as the recording did. A subagent
-    without kept requests, or without a kept main-stream request before it
-    (the turn that spawns it), is dropped. A tree without kept main-stream
-    requests is dropped.
-  * Block size: the trees hash 64-token blocks, and TokenSim's AgentX replay
-    accepts an engine block only as a multiple of the trace block. Each
-    64-token hash ``h`` becomes the 16-token hashes ``4h .. 4h+3`` and the tree
-    declares ``block_size`` 16 (trace_common.engine_ids, the open-loop rule).
-    Hash scope stays local to the tree, and the replay salts every tree play.
-
-Every kept tree is checked with TokenSim's AgentX parser. Raw downloads are
-untrusted data, so run this script with ``python -I``.
 """
 
 from __future__ import annotations
@@ -48,10 +27,12 @@ ENGINE_BLOCK = 16
 
 
 def fits(row: dict, max_context: int) -> bool:
+    """Whether a request fits ``max_context`` (0 keeps everything)."""
     return not max_context or row["in"] + row["out"] <= max_context
 
 
 def convert_row(row: dict, pad: PadIds) -> dict:
+    """A request with its 64-token hashes expanded to 16-token ids."""
     ids = engine_ids(row["hash_ids"], TRACE_BLOCK, row["in"], pad)
     return {**row, "hash_ids": ids}
 
@@ -87,6 +68,7 @@ def filter_tree(tree: dict, max_context: int, pad: PadIds) -> tuple[dict | None,
 
 
 def main() -> None:
+    """Filter, rehash and check every tree, and write the closed-loop file."""
     from TokenSim.errors import WorkloadValidationError
     from TokenSim.workload.agentx_support.parser import parse_trace_graph
 

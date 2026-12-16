@@ -1,19 +1,7 @@
-"""Request sets for the calibration loads (experiments/calibration/README.md).
+"""Request sets for the calibration loads: the requests whose scaled arrival (timestamp / load) falls in the first
+``minutes`` of a window; replay.py and simulate.py read the same files (README.md here, "Workload").
 
-A load is a multiplier on the window's own arrival rate, as in experiments/run.py:
-arrival times are the window's timestamps, counted from its first request and
-divided by the load (TokenSim's ``--trace_timestamp_scale 1/load``). Each load
-replays the requests whose scaled arrival falls in the first ``minutes``. The
-measured replay (replay.py) and the simulator (simulate.py) read the same subset
-file, so both sides see the same requests in the same order.
-
-    python experiments/calibration/loads.py \
-      --window dataset/windows/traceA_w0.jsonl \
-      --loads 0.05 0.1 0.15 0.2 \
-      --out dataset/windows/calibration
-
-The subsets go under dataset/windows/, which git ignores, because traces stay
-out of the repository.
+    python experiments/calibration/loads.py --window dataset/windows/traceA_w0.jsonl --loads 0.05 0.1 0.15 0.2 --out dataset/windows/calibration
 """
 
 from __future__ import annotations
@@ -30,11 +18,13 @@ MINUTES = 10.0
 
 
 def read_rows(path: Path) -> list[dict]:
+    """The JSONL rows of a trace file."""
     with open(path) as handle:
         return [json.loads(line) for line in handle if line.strip()]
 
 
 def fits(row: dict, max_context: int = MAX_CONTEXT) -> bool:
+    """Whether a request's input plus output fits the served context."""
     return int(row["input_length"]) + int(row["output_length"]) <= max_context
 
 
@@ -72,6 +62,7 @@ def offered_rate(rows: list[dict], load: float) -> float:
 
 
 def subset_name(window: Path, load: float) -> str:
+    """The request-set file name of a window at a load."""
     return f"{window.stem}_x{load:g}.jsonl"
 
 
@@ -104,6 +95,7 @@ def write_subsets(
 
 
 def main() -> None:
+    """Write each load's request set and the manifest."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--window", type=Path, required=True)
     parser.add_argument("--loads", type=float, nargs="+", required=True)

@@ -1,11 +1,5 @@
-"""Measure the BF16 all-reduce between the instance's GPUs (README.md here).
-
-vLLM 0.24.0 turns its custom all-reduce off on more than two GPUs without NVLink
-and all-reduces with NCCL. This script times NCCL all-reduces through
-torch.distributed, the same NCCL library the vLLM install loads, from 1 MiB to
-1 GiB, and reports bus bandwidth as nccl-tests defines it (8 KiB to 1 GiB):
-busbw = 2 (n - 1) / n x bytes / time. simulate.py's ``link`` arm takes the
-largest message's bus bandwidth.
+"""Measure the BF16 NCCL all-reduce between the instance's GPUs, 1 MiB to 1 GiB, as nccl-tests' bus bandwidth.
+vLLM 0.24.0 uses NCCL on more than two GPUs without NVLink; simulate.py's ``link`` arm takes the largest message's.
 
     torchrun --nproc_per_node 4 allreduce.py --out allreduce.json
 """
@@ -27,10 +21,12 @@ WARMUP, ITERS = 5, 20
 
 
 def bus_bandwidth(nbytes: int, seconds: float, ranks: int) -> float:
+    """nccl-tests' all-reduce bus bandwidth: 2 (n - 1) / n x bytes / seconds."""
     return 2 * (ranks - 1) / ranks * nbytes / seconds
 
 
 def main() -> None:
+    """Time all-reduces of each size on every rank and write rank 0's bus bandwidths to ``--out``."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", default="allreduce.json")
     args = parser.parse_args()

@@ -338,7 +338,7 @@ The two figures that the top-level README shows also get a PNG copy, and the tab
 ## Public traces
 
 `experiments/traces/` converts public traces to TokenSim's JSONL with 16-token hash ids under `dataset/external/`, which git ignores.
-Each script's docstring gives the source, revision, license, download command and conversion rule.
+[traces/README.md](traces/README.md) gives each converter's source, revision, license, download command and conversion rule.
 [references/README.md](../references/README.md#traces) lists every trace with its revision and license.
 The converters need the `experiments` extra (`orjson`, `zstandard` and the `hf` command of `huggingface_hub`).
 `cap_context.py` drops requests above 128K tokens, and `coarsen.py` builds the BLOCK traces.

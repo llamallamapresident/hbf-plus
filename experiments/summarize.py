@@ -1,4 +1,4 @@
-"""Turn every finished cell folder into one row of experiments/results/summary.csv.
+"""Turn every finished cell folder into one row of experiments/results/summary.csv (input of analyze.py).
 
     python experiments/summarize.py
     python experiments/summarize.py --only FIXED   # replace one experiment's rows
@@ -38,6 +38,7 @@ def settings_file(folder: Path, name: str) -> Path:
 
 
 def pct(values, q):
+    """The nearest-rank ``q``-th percentile of ``values`` (NaN when empty)."""
     if not values:
         return math.nan
     ordered = sorted(values)
@@ -46,17 +47,14 @@ def pct(values, q):
 
 
 def flash_profile(result):
+    """The first offload tier's profile in TokenSim's result ({} without a tier)."""
     profiles = result.get("mooncake_offload_profiles") or []
     return profiles[0] if profiles else {}
 
 
 def dwpd_pe_cycles(dwpd_rating, capacity_bytes, rated_capacity_bytes=None):
-    """P/E cycles of ``capacity_bytes`` that a 5-year DWPD rating allows.
-
-    The rating allows ``dwpd_rating`` writes of ``rated_capacity_bytes`` a day
-    for 5 years, dwpd x rated x 365 x 5 bytes. Spread over the modeled
-    capacity, that is dwpd x 365 x 5 x rated / modeled cycles. Without a rated
-    capacity, the rating is stated on the modeled capacity.
+    """P/E cycles of ``capacity_bytes`` that a 5-year DWPD rating allows: dwpd x 365 x 5 x rated / modeled.
+    Without a rated capacity, the rating is stated on the modeled capacity.
     """
     cycles = dwpd_rating * 365 * DWPD_RATING_YEARS
     if rated_capacity_bytes is None:
@@ -65,11 +63,8 @@ def dwpd_pe_cycles(dwpd_rating, capacity_bytes, rated_capacity_bytes=None):
 
 
 def rated_capacity_bytes(media):
-    """Bytes the DWPD rating is stated on, for the devices the rank sees.
-
-    Results written before offload profiles carried ``dwpd_capacity_bytes``
-    take it from the preset, scaled by ``stacks`` as the backend scales it.
-    None means the rating is stated on the modeled capacity.
+    """Bytes the DWPD rating is stated on, for the devices the rank sees (None: the modeled capacity).
+    Older results lack ``dwpd_capacity_bytes`` and take it from the preset, times ``stacks``.
     """
     rated = media.get("dwpd_capacity_bytes")
     if rated is None and media.get("preset"):
@@ -146,10 +141,8 @@ def rank_metrics(result):
 
 
 def pe_rating(cell, media, profile, capacity, share):
-    """P/E cycles of the modeled capacity: the HBF preset's (100,000 for SLC), or an SSD's DWPD.
-
-    An SSD's 5-year rating is stated on its rated capacity (3.2 TB for the CM7-V) and spread over
-    the modeled capacity (3 TB per drive), so pe_cycles x capacity is the rated write budget.
+    """P/E cycles of the modeled capacity: the HBF preset's (100,000 for SLC), or an SSD's 5-year DWPD rating
+    on its rated capacity (3.2 TB CM7-V) spread over the modeled one (3 TB a drive), giving the rated write budget.
     """
     pe = media.get("pe_cycles")
     dwpd_rating = media.get("dwpd_rating")
@@ -164,12 +157,8 @@ def pe_rating(cell, media, profile, capacity, share):
 
 
 def flash_fields(cell, result, metrics) -> dict:
-    """Node-level flash traffic, wear life, power and store counters.
-
-    Only TP rank 0 runs the connector, so node volume = GPUs x the rank's; a rank-scoped tier
-    holds 1/GPUs of the node's flash, an as-printed tier the whole node's. Physical writes add
-    the preset's write amplification, reclaim copies and read-disturb rewrites;
-    life_years = P/E x capacity / (bytes written per day x 365).
+    """Node-level flash traffic, wear life, power and store counters (rank 0's counters x GPUs).
+    Physical writes = host writes x write amplification + reclaim copies + read-disturb rewrites.
     """
     duration = result["duration"]
     profile = flash_profile(result)
@@ -270,10 +259,8 @@ def moe_fields(result) -> dict:
 
 
 def run_fields(folder, cell) -> dict:
-    """Wall time of the run and the code version run.py recorded in cell.json.
-
-    The version is the git commit and whether files other than results differed; both are
-    empty for cells run before run.py recorded it, so readers must accept an empty value.
+    """Wall time of the run and the code version from cell.json.
+    Both version fields are empty for cells run before run.py recorded them.
     """
     fields = {}
     status = folder / "status.json"
@@ -304,11 +291,8 @@ def row_for(folder: Path) -> dict | None:
 
 
 def merged_rows(out: Path, experiments: list[str]) -> list[dict]:
-    """The existing summary's rows of every other experiment, then these ones.
-
-    Rows of other experiments keep their text and order, so a checkout that
-    holds only some cell folders can add an experiment without rebuilding
-    the rows it cannot summarize.
+    """The existing summary's rows of every other experiment, unchanged, then these experiments' new rows.
+    Lets a checkout holding only some cell folders add an experiment without rebuilding the rest.
     """
     if not out.exists():
         raise SystemExit(f"{out} does not exist; run summarize.py without --only")
@@ -342,6 +326,7 @@ def write_summary(rows, out: Path) -> None:
 
 
 def main(argv=None):
+    """Rebuild summary.csv from every cell folder, or replace only the ``--only`` experiments' rows."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--only",

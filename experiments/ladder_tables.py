@@ -1,9 +1,4 @@
-"""Measured B200 kernel tables for the kernel optimization ladder.
-
-The three B200 packages under data/operator_data/b200_sxm (vLLM 0.24.0,
-SGLang 0.5.14 and TensorRT-LLM 1.3.0rc20, AIConfigurator imports) measure the
-same shapes on the stock B200 (7.7 TB/s). This module reads them for the
-ladder in kernel_ladder.py:
+"""Measured B200 kernel tables (vLLM, SGLang and TensorRT-LLM, under data/operator_data/b200_sxm) for kernel_ladder.py.
 
     kernel_floor        the shortest measured GEMM or attention kernel
     fastest             the fastest engine for one table query
@@ -56,6 +51,7 @@ def cached(function):
     """Remember a table scan per hardware context (the tables do not change)."""
 
     def wrapper(hw, *args):
+        """The cached result for this hardware context and arguments."""
         key = (function.__name__, id(hw), args)
         if key not in _CACHE or _CACHE[key][0] is not hw:
             _CACHE[key] = (hw, function(hw, *args))
@@ -67,10 +63,12 @@ def cached(function):
 
 
 def packages(hw) -> dict:
+    """Each engine's B200 operator package."""
     return {engine: hw.operator_package(DEVICE, engine) for engine in ENGINES}
 
 
 def lookups(hw) -> dict:
+    """Each engine's operator lookup."""
     return {engine: OperatorLookup(package) for engine, package in packages(hw).items()}
 
 
@@ -132,12 +130,14 @@ def _envelope(hw, table: str, keep) -> dict:
 
 
 def _decode_gemm(row):
+    """A bf16 decode GEMM row's (m, n, k), or None for other rows."""
     if row["dtype"] != "bf16" or row["m"] > FIT_MAX_GEMM_ROWS:
         return None
     return (row["m"], row["n"], row["k"])
 
 
 def _decode_attention(row):
+    """A bf16 decode-attention row of the Qwen3-32B TP8 shape as (batch, context), or None."""
     shape = {name: row[name] for name in ATTENTION_SHAPE}
     if shape != ATTENTION_SHAPE or row["window_size"]:
         return None
@@ -148,10 +148,8 @@ def _decode_attention(row):
 
 @cached
 def efficiency_fit(hw, table: str) -> EfficiencyFit:
-    """HBM efficiency of the fastest engine on HBM-bound decode rows of ``table``.
-
-    gemm: bf16 rows with m <= 64; generation_attention: the Qwen3-32B TP8
-    shape in bf16. Rows below FIT_MIN_BYTES are left out.
+    """HBM efficiency of the fastest engine on HBM-bound decode rows of ``table`` of at least FIT_MIN_BYTES.
+    gemm: bf16 rows with m <= 64; generation_attention: the Qwen3-32B TP8 shape in bf16.
     """
     keep = _decode_gemm if table == "gemm" else _decode_attention
     peak = hw.device(DEVICE).memory_bandwidth_bytes_per_s.value

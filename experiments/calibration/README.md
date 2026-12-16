@@ -31,6 +31,8 @@ No request in window 0 exceeds 40,960 tokens.
 The replay builds each prompt from the trace's 16-token hash ids, one block of token ids per id, so requests that share a prefix in the trace share it on the server and requests whose prefixes differ stay different.
 Each block's tokens come from the SHA-256 digest of its id, and a test checks that ids 0 to 299,999 give 300,000 different blocks (the window's largest id is 298,295).
 Every load starts with an empty prefix cache on both sides.
+No chat template is applied, because the trace's hashes were taken after one, and each output has the trace's exact length (`ignore_eos`), so decode work matches.
+`replay.py` counts TTFT from the scheduled arrival, as TokenSim counts it from `arrival_time`, and TBT as (last - first token time) / (tokens - 1), TokenSim's `decode_time_sum / (steps - 1)`, with 0 for one-token outputs as in `TokenSim/llm/request_time.py`.
 On the server, vLLM's reset endpoint returns success without checking that the engine reset, so `on_instance.sh` checks the server log for vLLM's failed-reset warning after each reset and restarts the server when it appears.
 `resets.txt` records what happened before each load, and the prefix-cache counters before and after each load go into `metrics_before_*.txt` and `metrics_after_*.txt`.
 

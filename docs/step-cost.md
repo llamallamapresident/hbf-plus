@@ -97,6 +97,17 @@ A measured kernel therefore includes the launch, ramp and drain that remain once
 `practice` comes within 2% of the measured-kernel rung of the kernel ladder (`step_breakdown.py --ladder`, rung 5) at batch 1, 3.78 against 3.84 ms.
 The rung keeps the two norm kernels that the all-reduce fusion removes.
 
+The ladder (`experiments/kernel_ladder.py`) adds one production optimization per rung and prices the decode step on the full-HBM (8 TB/s) and half-HBM (4 TB/s) packages: 0 as upstream (`hgx_b200_8x_xdr`, analytical model); 1 the measured all-reduce (`hgx_b200_8x_xdr_measured`); 2 CUDA graphs (the 3 µs per-kernel launch becomes the shortest measured kernel); 3 production fusion (the kernels TensorRT-LLM launches per layer, each charged one floor); 4 the fastest of the measured vLLM, SGLang and TensorRT-LLM tables for GEMMs, attention and all-reduce; 5 rung 4 with the HBM efficiency the tables imply; 6 speed of light (bytes / peak HBM bandwidth, no fixed cost).
+Rungs 0 and 1 are the backend's own step; the others reuse its operators and bytes.
+A measured kernel's time on the stock B200 (7.7 TB/s) splits into its HBM time, bytes / (7.7 TB/s × e), and a fixed rest; on a package of bandwidth B it takes the same fixed rest plus bytes / (B × e).
+Rung 4 uses the analytical model's e (0.8), rung 5 the fitted one; the elementwise kernels have no measured tables and keep the analytical bytes at their 0.7 efficiency.
+
+Assumptions a reader should check:
+
+- Fusion (rung 3) changes the kernel count only; every rung moves the bytes of the analytical model's operators, so fused kernels keep their inputs' and outputs' traffic.
+- A measured attention row times both kernels TensorRT-LLM launches for it (the KV-cache write and the decode kernel); if it times only the decode kernel, rungs 4 and 5 miss one floor per layer.
+- The half-HBM package exists in no table: rungs 4 and 5 scale only the HBM part of each measured kernel.
+
 Two outside measurements bear on `practice`.
 KernelSight-LM ([arXiv 2606.28565](https://arxiv.org/abs/2606.28565)) finds that AIConfigurator, calibrated on device with measured GEMM and attention tables, predicts vLLM's decode time per output token on GB200 within a 5% median error at TP up to 4.
 The same paper finds the closed form that our runs apply to every kernel, bytes / (0.8 × bandwidth) + 3 µs, 29 to 64% off for single elementwise kernels.

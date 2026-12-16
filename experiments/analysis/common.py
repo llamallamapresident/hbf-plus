@@ -123,9 +123,7 @@ def select(rows, **conditions):
 
 def slo_capacity(points, share=SLO_SHARE):
     """Largest load with >= ``share``% of requests in SLO, interpolated between grid points.
-
-    In: [(load, slo_pct)]. Out: (load, censored), censored "low" when even the lowest
-    load fails, "high" when the highest passes, "" otherwise.
+    In: [(load, slo_pct)]. Out: (load, censored): "low" if the lowest load fails, "high" if the highest passes.
     """
     points = sorted(points)
     if not points:
@@ -171,6 +169,7 @@ def capacity_table(
 
 
 def geometric_mean(values):
+    """The geometric mean of positive ``values``."""
     return math.exp(statistics.fmean(math.log(v) for v in values))
 
 

@@ -1,18 +1,8 @@
-"""Cut each Bailian trace into non-overlapping windows with timestamps rebased to 0.
-
-The WINDOWS experiment replays the five traceA windows to give results an
-interval across workload samples (the simulator itself is deterministic, so
-the workload is the source of variance). Every other Bailian cell replays
-the full trace. The SMOKE experiment replays the first 400 requests of
-traceA's first window, written as ``smoke_w0.jsonl``.
+"""Cut each Bailian trace into non-overlapping 20-minute windows with timestamps rebased to 0 (WINDOWS, calibration).
+In: dataset/bailian/qwen_<trace>_blksz_16.jsonl (revision and sha256 in experiments/README.md). Out:
+dataset/windows/<trace>_w<index>.jsonl, smoke_w0.jsonl (traceA's first 400 requests) and windows.json.
 
     python experiments/traces/prepare_windows.py     # 5 windows of 20 min per trace
-
-Inputs: dataset/bailian/qwen_<trace>_blksz_16.jsonl from
-https://github.com/alibaba-edu/qwen-bailian-usagetraces-anon at commit
-5f7439c51ec248a0c585f7d90a41a6f57773b912 (sha256 values in experiments/README.md).
-Outputs: dataset/windows/<trace>_w<index>.jsonl, smoke_w0.jsonl and
-windows.json (requests and mean lengths per window).
 """
 
 from __future__ import annotations
@@ -23,10 +13,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TRACES = ("traceA", "traceB", "coder", "thinking")
-SMOKE_REQUESTS = 400  # the SMOKE experiment's window: traceA window 0
+SMOKE_REQUESTS = 400  # smoke_w0.jsonl, the quick-start input of docs/hbf-plus.md: traceA window 0
 
 
 def cut(trace: str, windows: int, minutes: float, out: Path) -> list[dict]:
+    """Write ``windows`` windows of ``minutes`` spread evenly over one trace; return their statistics."""
     source = ROOT / f"dataset/bailian/qwen_{trace}_blksz_16.jsonl"
     rows = [json.loads(line) for line in source.open()]
     rows.sort(key=lambda r: r["timestamp"])
@@ -72,6 +63,7 @@ def write_smoke(out: Path) -> None:
 
 
 def main():
+    """Cut every trace and write windows.json."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--windows", type=int, default=5)
     parser.add_argument("--minutes", type=float, default=20.0)

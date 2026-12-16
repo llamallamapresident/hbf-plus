@@ -1,22 +1,6 @@
-"""The experiment matrix. Each function returns the cells of one experiment.
-
-Every comparison changes one knob against a named control. Main experiments
-replay the full two-hour Bailian traces, as HBF Sucks? does, because flash
-only matters once reuse outlives the GPU's KV cache. Load is a multiplier on
-the trace's own arrival rate (timestamps divided by the load). Each trace's
-load grid brackets its saturation load, past which the systems stop meeting
-the SLO (see LOADS). EXTRA adds coder loads for the systems that saturate
-above coder's grid and files its cells under E1, E1C, E2 and E2B.
-WINDOWS repeats the headline comparison on five non-overlapping 20-minute
-windows of traceA to give intervals across workload samples. BLOCK and ABL
-extend the study to block sizes and the device model, CALX, X1 and X2
-(matrix_public.py) to public traces, and SCEN and TORNADO
-(matrix_scenarios.py) to the range of HBF device parameters.
-matrix_coverage.py holds the coverage experiments, which run built
-mechanisms that no earlier experiment ran.
-
-``EXPERIMENTS`` at the end of this file maps each experiment name to its
-function, in the order ``run.py --list`` prints them.
+"""The experiment matrix: each function returns one experiment's cells, and EXPERIMENTS maps names to them.
+Main experiments replay the full two-hour Bailian traces; load multiplies the trace's own arrival rate.
+Other experiments live in matrix_coverage, _fixed, _moe, _public, _robust and _scenarios.
 """
 
 from __future__ import annotations
@@ -96,12 +80,8 @@ def E1C():
 
 
 def E1M():
-    """The media-latency sweep on the corrected paper tier and on 4H+4F.
-
-    The paper sweeps its HBF read and write latencies from 8/80 us to 30/300
-    us, a factor k = 30 / 8 = 3.75. The 4H+4F arm scales the HBFSim stack's
-    4/75 us by the same k, so HBF Sucks? Eq. 7 gives the fraction of media
-    latency exposed in end-to-end time from either pair (analysis/paper.py).
+    """The media-latency sweep, 8/80 us to 30/300 us (k = 3.75), on the corrected paper tier and on 4H+4F.
+    The 4H+4F arm scales HBFSim's 4/75 us by the same k, so HBF Sucks? Eq. 7 applies to either pair.
     """
     cells = []
     for base in (

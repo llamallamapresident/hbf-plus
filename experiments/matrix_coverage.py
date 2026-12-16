@@ -1,15 +1,6 @@
-"""Experiments for built mechanisms that no earlier experiment ran.
-
-Each reuses the systems, traces and loads of the closest earlier experiment,
-whose cells serve as its control, so only the new arm runs. Experiments that
-measure SLO capacity run E2's or E3C's load grid (capacity_loads).
-
-* DRAM: CXL memory expanders and host-DRAM tiers against SSDs and HBF at
-  the same HBM; controls E2 (drop-in) and E3C (asynchronous saves).
-* BUDGET: SLO capacity under the DWPD write budget, holding SSD and HBF
-  writes to a five-year life; controls E2 with EXTRA (drop-in), and SCEN's
-  base arms on traceA and coder (write-back with reuse).
-* NOTIER: a node with no offload tier (admission "never"); control E2.
+"""Experiments that run built mechanisms no earlier experiment ran, each against an earlier control.
+DRAM: CXL and host-DRAM tiers (controls E2, E3C); BUDGET: capacity under a DWPD write budget (controls E2
+with EXTRA, SCEN base); NOTIER: a node with no offload tier (control E2).
 """
 
 from __future__ import annotations
@@ -21,10 +12,8 @@ FULL_HBM_CODER = (0.9, 1.0, 1.2)  # as EXTRA and E3C give full-HBM systems
 
 
 def capacity_loads(trace: str, system, policy: str) -> tuple:
-    """The load grid E2 with EXTRA (drop-in) or E3C (async) gives a system.
-
-    ``policy`` names a systems.POLICIES entry. Every policy with asynchronous
-    saves, the write-back ones included, gets E3C's grid.
+    """The load grid a system gets: E2 with EXTRA (drop-in) or E3C (any asynchronous policy).
+    ``policy`` names a systems.POLICIES entry.
     """
     from matrix import LOADS  # matrix imports this module
 
@@ -37,13 +26,8 @@ def capacity_loads(trace: str, system, policy: str) -> tuple:
 
 
 def dram_systems():
-    """The DRAM arms at 8 and at 4 HBM stacks per GPU.
-
-    CXL8 is 8 expanders of 256 GiB per node, as much as DRAM2T. DRAM1T is
-    half of a DGX B200's 2 TB of host memory, and DRAM2T all of it (the 4 TB
-    option leaves room for the host). DRAM1T above SSD4 is the hierarchy of
-    Mooncake and SGLang HiCache; above 4F it asks whether HBF still helps
-    behind host DRAM.
+    """The DRAM arms at 8 and 4 HBM stacks per GPU: CXL8 (8 x 256 GiB), DRAM1T and DRAM2T, alone or above a flash tier.
+    DRAM2T is a DGX B200's 2 TB of host memory; DRAM1T above SSD4 is the Mooncake and SGLang HiCache hierarchy.
     """
     systems = []
     for hbm in (8, 4):
@@ -58,13 +42,8 @@ def dram_systems():
 
 
 def DRAM():
-    """DRAM as a competitor: CXL expanders and host DRAM against SSDs and HBF.
-
-    The experiments size host DRAM at one block (memory_capacity_blocks 1 in
-    systems.kv_transfer_config), as HBF Sucks? does, so KV moves between the
-    GPU and flash. These arms give the store a real host-memory tier or a CXL
-    tier instead. Drop-in and asynchronous saves over E2's and E3C's grids;
-    the SSD4 and 4F systems of E2 and E3C are the controls.
+    """DRAM as a competitor: CXL expanders and host DRAM against SSDs and HBF, drop-in and async.
+    The main runs size host DRAM at one block, as HBF Sucks? does; these arms give the store a real memory tier.
     """
     from matrix import TRACES
 
@@ -82,13 +61,8 @@ TLC_PE = 3_300  # the hbf_sucks preset's TLC endurance (HBF Sucks? Table 3(c))
 
 
 def budget_arms():
-    """(system, DWPD budget) pairs that hold each tier to LIFE_YEARS.
-
-    The CM7-V's 3 DWPD rating covers 5 years of its rated 3.2 TB, so the
-    budget is the rating scaled to LIFE_YEARS (the store states it on the
-    rated capacity). HBF has no DWPD rating: P/E cycles over LIFE_YEARS give
-    the drive writes per day of the modeled capacity, 100,000 / 1,825 = 54.8
-    for the SLC stack and 3,300 / 1,825 = 1.81 for a TLC stack.
+    """(system, DWPD budget) pairs that hold each tier to LIFE_YEARS of writes.
+    SSD: the CM7-V's 3 DWPD over 5 years, rescaled; HBF: P/E / (365 x LIFE_YEARS), 54.8 for SLC and 1.81 for TLC.
     """
     from tokensim_hbf.presets import PRESETS
 
@@ -104,17 +78,7 @@ def budget_arms():
 
 def BUDGET():
     """DWPD write budget: what SLO capacity remains when flash writes must last five years?
-
-    E3's systems with drop-in saves over E2's grid with EXTRA, and with
-    write-back with reuse over E3C's grid (capacity_loads), so each arm gives
-    an SLO capacity under its budget. MID lies past SLO capacity in 12 of the
-    20 E2 cells, where a budget would only move a collapsed queue. E2 with
-    EXTRA is the drop-in control. Write-back with reuse has an unbudgeted
-    capacity control on traceA and coder only, in SCEN's base and 8H+SSD4
-    arms; E3 runs it at LOW and MID. The SLC HBF budget lies above every HBF
-    write rate of E2's committed cells (at most 23.6 DWPD, 8H+4F on traceB at
-    2x), so it checks that a loose budget changes nothing. The SSD budget and
-    the TLC budget lie below most of them and bind.
+    The SLC budget lies above every E2 HBF write rate (at most 23.6 DWPD), so it should change nothing; SSD and TLC bind.
     """
     from matrix import TRACES
 
@@ -148,11 +112,8 @@ NOTIER_LOADS = {
 
 
 def NOTIER():
-    """A node with no offload tier: 8 HBM stacks, at E2's loads around its crossings.
-
-    The store admits no block (policy "off": admission_policy "never"), so no
-    step saves or loads KV and the GPU's prefix cache is the only cache. E2's
-    8H+SSD4 and 8H+4F are the controls.
+    """A node with no offload tier (8 HBM stacks, admission "never") at E2's loads around its crossings.
+    The GPU prefix cache is the only cache; E2's 8H+SSD4 and 8H+4F are the controls.
     """
     from matrix import TRACES
 

@@ -1,38 +1,6 @@
-"""Kernel optimization ladder for one Qwen3-32B TP8 decode step on the B200.
-
-    python experiments/step_breakdown.py --ladder
-
-Each rung adds one production optimization to the one before it and prices
-the decode step on the full-HBM (8 TB/s) and half-HBM (4 TB/s) packages:
-
-    0  as upstream          hgx_b200_8x_xdr and the analytical model
-    1  measured all-reduce  hgx_b200_8x_xdr_measured (vLLM's measured table)
-    2  CUDA graphs          the 3 us per-kernel launch becomes the shortest
-                            measured kernel (ladder_tables.kernel_floor)
-    3  production fusion    the kernels TensorRT-LLM launches per layer
-                            (LAYER_KERNELS), each charged one floor
-    4  fastest engine       GEMMs, attention and all-reduce at the fastest of
-                            the measured vLLM, SGLang and TensorRT-LLM tables
-    5  measured efficiency  rung 4 with the HBM efficiency the tables imply
-    6  speed of light       bytes / peak HBM bandwidth, no fixed cost
-
-Rungs 0 and 1 are the backend's own step (step_breakdown.step_parts). The
-other rungs reuse its operators and bytes. A measured kernel's time on the
-stock B200 (7.7 TB/s) splits into its HBM time, bytes / (7.7 TB/s x e), and a
-fixed rest; on a package of bandwidth B it takes the same fixed rest plus
-bytes / (B x e). Rung 4 uses the analytical model's e (0.8), rung 5 the
-fitted one. The elementwise kernels have no measured tables and keep the
-analytical bytes at their 0.7 efficiency.
-
-Assumptions a reader should check:
-- Fusion (rung 3) changes the kernel count only; every rung moves the bytes
-  of the analytical model's operators, so fused kernels keep their inputs'
-  and outputs' traffic.
-- A measured attention row times both kernels TensorRT-LLM launches for it
-  (the KV-cache write and the decode kernel); if it times only the decode
-  kernel, rungs 4 and 5 miss one floor per layer.
-- The half-HBM package exists in no table: rungs 4 and 5 scale only the HBM
-  part of each measured kernel.
+"""Kernel optimization ladder for one Qwen3-32B TP8 decode step on the B200 (printed by step_breakdown.py --ladder).
+Each rung adds one production optimization and prices the step on the full- and half-HBM packages; the rungs,
+the measured-kernel split and the assumptions to check are in docs/step-cost.md.
 """
 
 from __future__ import annotations
@@ -107,6 +75,7 @@ class Rung:
 
     @property
     def fixed_us(self) -> float:
+        """The step time outside HBM traffic."""
         return self.total_us - self.hbm_us
 
 
@@ -143,6 +112,7 @@ class Ladder:
     # -- per package --------------------------------------------------------
 
     def _rungs(self, package: str) -> list[Rung]:
+        """Every rung on one package, from as-upstream to speed of light."""
         upstream = step_breakdown.decode_backend(self.hw, "upstream", package)
         fitted = step_breakdown.decode_backend(self.hw, "opt-in", package)
         ops = self.operators(fitted)
@@ -178,6 +148,7 @@ class Ladder:
         return rungs
 
     def _backend_rung(self, backend) -> Rung:
+        """A rung that is the backend's own step (rungs 0 and 1)."""
         parts = step_breakdown.step_parts(backend, self.batch, self.context)
         hbm = sum(parts[name] for name in step_breakdown.HBM_PARTS)
         kernels = sum(op[0] for op in step_breakdown.operators(backend, 1, 0))
@@ -191,11 +162,13 @@ class Ladder:
 
     @staticmethod
     def _rung(analytical, hbm, kernels, floors, allreduce, label) -> Rung:
+        """A rung from analytical compute plus kernel floors and all-reduce."""
         parts = {label: floors, "all-reduces": allreduce}
         parts["compute above HBM"] = analytical - hbm
         return Rung(analytical + floors + allreduce, hbm, kernels, parts)
 
     def operators(self, backend) -> list[Op]:
+        """The decode step's operators with their analytical bytes and HBM time on ``backend``'s package."""
         bandwidth = backend.device.memory_bandwidth_bytes_per_s.value * 1e-6
         result = []
         for count, table, key, name in step_breakdown.operators(
@@ -219,6 +192,7 @@ class Ladder:
         return result
 
     def fitted_efficiencies(self) -> dict:
+        """The HBM efficiency fitted to the GEMM and decode-attention tables."""
         return {
             "gemm": self.fits["gemm"].efficiency,
             "generation_attention": self.fits["generation_attention"].efficiency,
@@ -240,6 +214,7 @@ class Ladder:
     def _measured_rung(
         self, ops, bandwidth, efficiencies, layers, calls, message
     ) -> Rung:
+        """A rung priced from the fastest measured kernels, scaled to the package's bandwidth at ``efficiencies``."""
         hbm = 0.0
         fixed = {"GEMM": 0.0, "attention": 0.0, "compute above HBM": 0.0}
         for op in ops:
@@ -285,6 +260,7 @@ def gap(rung: Rung, light: Rung) -> dict:
 
 
 def format_ladder(ladder: Ladder) -> list[str]:
+    """Printed lines of the ladder: each rung's step on both packages and its fixed parts."""
     full, half = ladder.rungs["full"], ladder.rungs["half"]
     reference, light = full[REFERENCE_RUNG], full[-1]
     lines = [
@@ -312,6 +288,7 @@ def format_ladder(ladder: Ladder) -> list[str]:
 
 
 def format_sources(ladder: Ladder) -> list[str]:
+    """Printed lines naming the kernel floor and the engine each measured operator came from."""
     floor = ladder.floor
     row = {k: v for k, v in floor.row.items() if k in ("dtype", "m", "n", "k")}
     lines = [

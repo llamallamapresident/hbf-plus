@@ -140,6 +140,7 @@ T95 = {2: 12.71, 3: 4.30, 4: 3.18, 5: 2.78, 6: 2.57}
 
 
 def mean_ci(values):
+    """Mean of the non-NaN ``values`` and its 95% t-interval half-width (NaN below two values)."""
     values = [v for v in values if not math.isnan(v)]
     if len(values) < 2:
         return (values[0] if values else math.nan), math.nan
@@ -192,10 +193,8 @@ def split_capacities(rows):
 
 
 def split_cost(system, ratio, life, base_life, base_cost):
-    """(cost per token over 8H+SSD4's, break-even $/GB) of a split at a capacity ratio.
-
-    Flash lives come from the drop-in runs for both write timings: background
-    writes change when blocks are written, not which.
+    """(cost per token over 8H+SSD4's, break-even $/GB) of an HBM/HBF split at a capacity ratio.
+    Flash lives come from the drop-in runs for both write timings: background writes change when blocks are written, not which.
     """
     hbm, hbf = split_layout(system)
     node = prices.node_usd_per_hour(
@@ -296,6 +295,7 @@ class Span(NamedTuple):
 
 
 def tier_color(system: str) -> str:
+    """The plot color of a system's offload tier: HBF or SSD."""
     return HBF_COLOR if "F" in system.split("+", 1)[1] else SSD_COLOR
 
 
@@ -343,6 +343,7 @@ def dot_range(ax, y, values, color, center=math.nan):
 
 
 def tidy(ax, labels, top=0.4):
+    """Format a horizontal-range panel: one labeled row per entry, top to bottom, no left spine."""
     n = len(labels)
     ax.set_ylim(-0.6, n - 1 + top)
     ax.set_yticks(range(n), labels[::-1])
@@ -360,6 +361,7 @@ def column(ax, x, labels, header):
 
 
 def fig_ranges_capacity(spans):
+    """Figure 1: each package's capacity range over 8H+SSD4, drop-in and asynchronous panels."""
     if not spans:
         return
     panels = (
@@ -410,7 +412,7 @@ def fig_ranges_capacity(spans):
 
 
 def table_ranges(spans, factors):
-    """t_ranges: floor, ceiling and center of every row in the three figures."""
+    """t_ranges: floor, ceiling and center of Figure 1's rows, then the driver rows."""
     out = []
     order = {k: i for i, k in enumerate(CAPACITY_ROWS)}
     for (policy, system), found in sorted(
@@ -442,6 +444,7 @@ def table_ranges(spans, factors):
 
 
 def cells(found, fmt):
+    """A Span as table cells: floor and where, ceiling and where, and the center."""
     center = "n/a" if math.isnan(found.center) else fmt.format(found.center)
     return [
         fmt.format(found.floor),

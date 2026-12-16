@@ -1,5 +1,4 @@
-"""Known-answer tests for the capacity ratios (analysis/common.py) and DRAM tiers (analysis/cost.py,
-weights.py and scenario_sets.py)."""
+"""Known-answer tests for the capacity ratios (analysis/common.py) and DRAM tiers (analysis/cost.py)."""
 
 import importlib.util
 import sys

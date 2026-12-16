@@ -502,6 +502,7 @@ python experiments/validation/validate_policies.py compare
 ```
 
 The policy steps keep their request streams and miss ratios in a scratch directory under the system's temporary directory.
+The streams are two Zipf streams (alpha 0.8 and 1.0, 20,000 objects, 200,000 requests, seed 0) and the first 4,000 requests of Bailian traceA as KV block accesses (each prompt's 16-token block ids, prefix-chained as TokenSim keys), replayed into caches of unit-size objects.
 Pass the same `--work <dir>` to every step when `lcs` runs on another system, such as Windows Subsystem for Linux (WSL).
 `experiments/validation/` keeps the outputs.
 The fork matches upstream TokenSim on all 108 compared result fields, for the dense model (`regression.txt`) and, with `--moe`, for Qwen3-235B-A22B with expert parallelism 8 (`regression_moe.txt`).

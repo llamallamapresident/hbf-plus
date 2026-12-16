@@ -1,10 +1,5 @@
-"""Experiment cells on the public traces: CALX and X1.
-
-The traces are converted by experiments/traces/ into dataset/external/ and
-capped to a 128K context. Each is a different kind of serving: chat with
-documents (Mooncake conversation), a tool-using agent (Mooncake toolagent),
-human-driven coding agents (FreeInference) and Claude Code with subagents
-(WEKA). These cells use the long-context SLO (experiments/summarize.py).
+"""CALX and X1: cells on the public traces (converted by experiments/traces/ into dataset/external/, 128K context).
+Mooncake conversation and toolagent, FreeInference coding agents and WEKA Claude Code, under the long-context SLO.
 """
 
 from __future__ import annotations

@@ -39,6 +39,7 @@ BUDGET_POLICIES = ("dropin", "writeback-reuse")
 
 
 def policy_cell(rows, system, policy, trace, load):
+    """One system's row under a policy at a trace and load: E2 for drop-in, E3 otherwise."""
     experiment = "E2" if policy == "dropin" else "E3"
     cells = select(
         rows,
@@ -280,9 +281,7 @@ def denied_blocks(budget, system):
 
 def table_budget(rows):
     """t_budget: capacity under a five-year write budget over the same system without one.
-
-    A TLC arm's control is its SLC system. Out: ratios by (system, policy), and by
-    (system, policy, "vs 8H+SSD4") against the budgeted 8H+SSD4.
+    A TLC arm's control is its SLC system; also returns each ratio against the budgeted 8H+SSD4.
     """
     budget, plain = budget_capacities(rows)
     out, found = [], {}

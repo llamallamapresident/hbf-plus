@@ -1,17 +1,11 @@
-"""Run experiment shards on AWS spot instances and collect the results.
+"""Run experiment shards on AWS spot instances and collect the results into experiments/results.
+Each instance runs ``run.py --shard i/n``, syncs results to S3 every two minutes, writes DONE and terminates;
+``--cap-min`` is a hard shutdown timer. The package adds CODE_VERSION, which run.py copies into cell.json.
 
     python experiments/aws/launch.py up E1 E2 --machines 3     # package code, launch 3 shards
     python experiments/aws/launch.py status                    # DONE markers and cell counts
     python experiments/aws/launch.py pull                      # copy results into experiments/results
     python experiments/aws/launch.py data                      # upload dataset/external traces
-
-Credentials come from the AWS CLI's usual configuration (set
-AWS_SHARED_CREDENTIALS_FILE and AWS_PROFILE). Each instance runs one shard
-(``run.py --shard i/n``), syncs experiments/results to S3 every two minutes,
-writes a DONE marker and terminates itself. A hard shutdown timer
-(``--cap-min``) bounds the cost if anything hangs. Nothing here needs SSH.
-The code package leaves out .git, so ``package`` adds a CODE_VERSION file
-with the local commit and dirty flag, which run.py copies into every cell.json.
 """
 
 from __future__ import annotations
@@ -46,6 +40,7 @@ EXCLUDE = (
 
 
 def aws(*args, capture=False):
+    """Run an AWS CLI command; with ``capture``, return its output and stop on failure."""
     command = ["aws", *args]
     if capture:
         done = subprocess.run(command, capture_output=True, text=True)
@@ -67,6 +62,7 @@ def package() -> Path:
     print("code version", version)
 
     def keep(info):
+        """The tar entry, or None for paths under EXCLUDE."""
         name = info.name
         return None if any(f"/{part}" in f"/{name}" for part in EXCLUDE) else info
 
@@ -129,6 +125,7 @@ shutdown -h now
 
 
 def up(args):
+    """Upload the code package and launch one spot instance per shard."""
     if not args.indices:
         code = package()
         aws("s3", "cp", str(code), f"{PREFIX}/code.tar.gz")
@@ -207,6 +204,7 @@ def up(args):
 
 
 def status(_args):
+    """Print the project's instances and each shard's DONE marker and cell count."""
     print(
         aws(
             "ec2",
@@ -233,6 +231,7 @@ def status(_args):
 
 
 def pull(_args):
+    """Copy the shards' results from S3 into experiments/results."""
     aws(
         "s3",
         "sync",
@@ -290,6 +289,7 @@ def load_setup() -> None:
 
 
 def main():
+    """Run the subcommand named on the command line."""
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("data").set_defaults(func=data)

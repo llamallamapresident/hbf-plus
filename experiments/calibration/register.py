@@ -1,31 +1,6 @@
-"""Freeze the full run's loads and request sets before it starts (README.md here).
-
-The smoke probe measures capacity on each box. One rule, fixed before the smoke,
-turns it into the full run's loads, and launch.sh checks before every upload that
-the request sets on disk are the registered ones.
-
-- Capacity C is the largest probe load such that it and every lower probe load
-  kept up under the registered rule (compare.py ``keeps_up``) with a usable run.
-- The full run's loads are C x 0.25, 0.5, 0.75 and 1.0, rounded to four decimals.
-  When even the lowest probe load did not keep up, they are that load x the same
-  factors.
-- A probe is unusable when any request failed or came back short (compare.py
-  ``valid_request``) or the p99 send lag passed 50 ms.
-
-    # 1. capacity, loads and logged KV room from a collected smoke run
-    python experiments/calibration/register.py choose \
-      --smoke experiments/calibration/measured/<date>-smoke/4gpu
-    # 2. after loads.py wrote one manifest covering both boxes' loads
-    python experiments/calibration/register.py write \
-      --manifest dataset/windows/calibration/traceA_w0_manifest.json \
-      --box 1gpu --capacity C --kv-tokens N --loads ... \
-      --box 4gpu --capacity C --kv-tokens N --loads ...
-    # 3. launch.sh, before any upload (the full run also checks registration.json)
-    python experiments/calibration/register.py verify \
-      --manifest dataset/windows/calibration/traceA_w0_manifest.json \
-      --box 4gpu --loads 0.0625 0.125 0.1875 0.25 --registration
-    # on the instance, after each probe: exit 0 keeps up, 1 saturated, 2 unusable
-    python3 register.py probe probe_x0.1.json
+"""Freeze the full run's loads and request sets before it starts (README.md here, "Frozen load selection").
+Capacity C is the largest probe load that, with every lower one, kept up; the full loads are C x 0.25 to 1.0.
+Subcommands: probe (on the instance), choose, write and verify.
 """
 
 from __future__ import annotations
@@ -64,6 +39,7 @@ def capacity(verdicts: dict[float, str]) -> float | None:
 
 
 def full_loads(cap: float | None, probe_loads: list[float]) -> list[float]:
+    """The full run's loads: capacity (or the lowest probe load when none kept up) times FACTORS."""
     base = cap if cap is not None else min(probe_loads)
     return [round(base * f, 4) for f in FACTORS]
 
@@ -75,6 +51,7 @@ def kv_tokens(server_kv: str) -> int | None:
 
 
 def choose(smoke: Path) -> dict:
+    """Capacity, loads and logged KV room from a collected smoke run."""
     runs = {
         float(p.stem.removeprefix("probe_x")): json.loads(p.read_text())
         for p in smoke.glob("probe_x*.json")
@@ -93,6 +70,7 @@ def choose(smoke: Path) -> dict:
 
 
 def sha256(path: Path) -> str:
+    """A file's SHA-256 hex digest."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
@@ -147,6 +125,7 @@ def write(manifest: Path, boxes: list[dict], out: Path = REGISTRATION) -> dict:
 
 
 def main() -> None:
+    """Run the subcommand named on the command line."""
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("probe")

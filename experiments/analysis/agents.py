@@ -54,6 +54,7 @@ def closed_loop_capacity(rows):
 
 
 def capacity_text(cap) -> str:
+    """A capacity as table text: the load to one decimal and a mark when the grid censors it."""
     if not cap:
         return "n/a"
     return f"{cap[0]:.1f}" + BOUND.get(cap[1], "")

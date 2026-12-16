@@ -8,6 +8,7 @@ RUNS = Path(__file__).resolve().parent / "runs"
 
 
 def mean(name):
+    """The mean request latency of one snapshot run."""
     return json.loads((RUNS / name / "timing.json").read_text())["mean_request_s"]
 
 

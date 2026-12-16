@@ -239,6 +239,7 @@ def dram_tier_numbers(rows, dram):
 
 
 def percent(relative: float) -> str:
+    """A relative change as a signed whole percent, e.g. +12%."""
     return f"{100 * relative:+.0f}%"
 
 

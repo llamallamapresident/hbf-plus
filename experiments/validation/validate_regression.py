@@ -1,12 +1,8 @@
-"""Check that hbf-plus with default options reproduces upstream TokenSim exactly.
+"""Check that hbf-plus with default options reproduces upstream TokenSim (``ca65c0c``) exactly.
+Runs 400 traceA requests with a GPU KV cache small enough to evict to the HBF tier and read back through
+both, compares every shared result field, and writes experiments/validation/regression.txt.
 
     python experiments/validation/validate_regression.py --upstream PATH/TO/TokenSim@ca65c0c --upstream-python PY
-
-Runs the same configuration through upstream TokenSim (branch ``hbf`` at
-``ca65c0c``, with its HBF example plugin installed) and through this fork, on
-400 traceA requests with a GPU KV cache small enough to evict and to read
-back from the HBF tier, then compares every shared result field.
-Writes experiments/validation/regression.txt.
 """
 
 from __future__ import annotations
@@ -69,6 +65,7 @@ CLUSTER = {
 
 
 def run(python, cwd, work, tag):
+    """Run the regression configuration with ``python`` in ``cwd``; return its result dictionary."""
     args = [
         python,
         "benchmark.py",
@@ -118,6 +115,7 @@ def same_values(upstream, fork) -> bool:
 
 
 def main():
+    """Run both checkouts, compare their shared result fields and write the report."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--upstream", required=True)
     parser.add_argument("--upstream-python", required=True)

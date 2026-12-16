@@ -1,42 +1,18 @@
-"""Print the parts of one decode step of Qwen3-32B on one 8-GPU B200 node (TP8).
+"""The parts of one Qwen3-32B TP8 decode step on the full- and half-HBM packages (the step-cost tables' source).
+Settings change only the all-reduce: upstream, opt-in (the matrix's measured topology) and measured; compute stays
+analytical. The parts below add up to the backend's step, or the script stops (docs/step-cost.md).
 
     python experiments/step_breakdown.py
     python experiments/step_breakdown.py --batches 1 16 64 --contexts 1024
     python experiments/step_breakdown.py --ladder     # kernel_ladder.py
 
-Each block prices one decode step with the analytical compute model the main
-cells use (``--latency_backend analytical``) on the full-HBM package (8 stacks,
-8 TB/s) and the half-HBM package (4 stacks, 4 TB/s), under three all-reduce
-settings:
-
-    upstream  topology hgx_b200_8x_xdr as upstream TokenSim has it: link
-              nvlink5 (1 us per round, 4 MiB half-bandwidth point, efficiency
-              0.4), ring or tree, and the device's 10 us collective launch
-    opt-in    topology hgx_b200_8x_xdr_measured, which the analytical cells of
-              the matrix use: all-reduce from the measured table below, the
-              fit to it (nvlink5_hgx) only outside the table's sizes
-    measured  the stock B200's measured vLLM custom all-reduce
-              (data/operator_data/b200_sxm/vllm), as the MEAS cells read it
-
-Only the all-reduce changes between settings. The measured GEMM and attention
-tables come from the stock B200 alone, so they cannot price a package with
-half the HBM bandwidth, and every setting keeps the analytical compute.
-
-A sequence has ``context`` tokens in its KV cache before the step, so the step
-attends to context + 1 keys, bucketed up to a multiple of 128 as the backend
-does. The parts add up to the step the backend charges, and the script stops
-if they do not:
-
     weight reads        GEMM weight bytes / (HBM bandwidth x efficiency)
-    KV reads            attention KV bytes, the same way
+    KV reads            attention KV bytes (context + 1 keys, bucketed to 128), the same way
     activation traffic  every operator's activation bytes, the same way
     compute above HBM   compute time beyond the HBM time (compute-bound kernels)
     kernel launches     the per-kernel launch cost (kernel_launch_us)
     all-reduces         two per layer, hidden size x batch x 2 bytes each
     step overhead       the device's step_overhead_us
-
-The HBM parts scale with 1 / HBM bandwidth; the rest is the fixed cost of a
-step, which the half-HBM package pays unchanged.
 """
 
 from __future__ import annotations
@@ -96,9 +72,7 @@ def collectives(
     hw: HardwareContext, setting: str, device_id: str, profile=None, tp: int = TP
 ):
     """The collective model and topology one TP worker uses under a setting.
-
-    ``profile`` (a step-cost profile id) replaces the topology's all-reduce
-    pricing and the device's launch costs, as ``--step_cost_profile`` does.
+    ``profile`` (a step-cost profile id) replaces the all-reduce pricing and launch costs, as ``--step_cost_profile`` does.
     """
     if setting not in TOPOLOGIES:
         raise ValueError(f"unknown setting {setting!r}; expected one of {SETTINGS}")
@@ -126,10 +100,8 @@ def collectives(
 def decode_backend(
     hw: HardwareContext, setting: str, package: str, profile=None, tp: int = TP
 ):
-    """The analytical latency backend of TP rank 0 with one all-reduce setting.
-
-    ``profile`` applies a step-cost profile (data/step_costs) on top of the
-    setting's topology, and ``tp`` sets the tensor-parallel degree.
+    """The analytical latency backend of TP rank 0 under one all-reduce setting and package.
+    ``profile`` applies a step-cost profile (data/step_costs); ``tp`` sets the tensor-parallel degree.
     """
     device_id = PACKAGES[package]
     device = hw.device(device_id)
@@ -178,9 +150,7 @@ def decode_requests(batch: int, context: int) -> list[SimpleNamespace]:
 
 def operators(backend, batch: int, context: int) -> list[tuple[int, str, dict, str]]:
     """(count per step, table, key, name) of every kernel in a dense decode step.
-
-    Mirrors StepComposition._compose for a dense model with standard
-    attention; step_parts checks the result against the backend's total.
+    Mirrors StepComposition._compose for a dense model with standard attention; step_parts checks the total.
     """
     b, model = backend, backend.model
     if model.is_moe or model.components or b.native_attention:
@@ -188,10 +158,12 @@ def operators(backend, batch: int, context: int) -> list[tuple[int, str, dict, s
     h = model.hidden_size
 
     def gemm(name, m, n, k, dtype=None):
+        """A GEMM's (table, key, name)."""
         key = {"dtype": dtype or model.dtype, "m": m, "n": n, "k": k}
         return "gemm", key, name
 
     def elementwise(op, rows, width):
+        """An elementwise kernel's (table, key, name)."""
         key = {"op_name": op, "dtype": model.activation_dtype}
         return "elementwise", {**key, "num_tokens": rows, "hidden_size": width}, op
 
@@ -283,6 +255,7 @@ def breakdown(hw: HardwareContext, batch: int, context: int) -> dict:
 
 
 def format_block(batch: int, context: int, results: dict) -> list[str]:
+    """Printed lines of one batch and context: each part under every setting and package."""
     columns = [(s, p) for s in SETTINGS for p in PACKAGES]
     message = int(results[columns[0]]["message_bytes"])
     lines = [
@@ -293,6 +266,7 @@ def format_block(batch: int, context: int, results: dict) -> list[str]:
     ]
 
     def row(label, values, fmt="{:>11,.1f}"):
+        """Append one labeled row of values."""
         lines.append(f"{label:30}" + "".join(fmt.format(v) for v in values))
 
     for name, label in PARTS.items():
@@ -330,6 +304,7 @@ def profile_parts(hw: HardwareContext, batch: int, context: int, tp: int = TP):
 
 
 def format_profiles(batch: int, context: int, results: dict, tp: int = TP) -> list:
+    """Printed lines of one batch and context: each step-cost profile's step, fixed cost and parts."""
     lines = [
         f"Batch {batch}, {context:,} cached tokens per sequence, TP{tp}. "
         "Times in ms on the full-HBM package unless marked.",
@@ -367,6 +342,7 @@ def print_ladder(hw: HardwareContext, batches, contexts) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Print the breakdown, the profiles or the kernel ladder for the chosen batches and contexts."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--batches", type=int, nargs="+", default=[1, 64])
     parser.add_argument("--contexts", type=int, nargs="+", default=[1024, 4096])

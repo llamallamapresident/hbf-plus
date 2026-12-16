@@ -34,10 +34,8 @@ EXPERTS = {"weights in HBM": "none", "half the experts in HBF": "half", "all exp
 
 
 def weights_reclaim_life(row, pages_per_block=256, threshold=1e6):
-    """Years until read-disturb reclaim alone wears out a GPU's HBF.
-
-    Each block of ``pages_per_block`` pages is rewritten after ``threshold``
-    page reads (Choi et al.), so reclaim writes are read bytes x N / T.
+    """Years until read-disturb reclaim alone wears out a GPU's HBF holding weights.
+    A block of ``pages_per_block`` pages is rewritten after ``threshold`` page reads (Choi et al.): writes = reads x N / T.
     """
     read = num(row.get("hbf_weight_read_bytes_per_gpu", "nan"))
     duration = num(row.get("duration_s", "nan"))
@@ -120,6 +118,7 @@ def moe_macros(rows):
     fine = [r for r in moe_rows(rows, ("E6", "E6F")) if r["system"] == "4H+4F"]
 
     def cap(cells, system, label):
+        """The arm's SLO capacity, or NaN when it has none."""
         found = arm_capacity(cells, system, label)
         return found[0] if found else math.nan
 

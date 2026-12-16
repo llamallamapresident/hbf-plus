@@ -1,10 +1,7 @@
-"""The paper's HBF-2 and SSD12 in our fork on the snapshot's input, with and without the fixed per-step cost.
+"""The paper's HBF-2 and SSD12 in our fork on the snapshot's input (1,200 traceA requests at 1 request a second),
+with the default latency model and the `nofixed` step-cost profile; prints mean latencies and HBF-2 over SSD12.
 
     python experiments/snapshot/fork.py
-
-Runs paper-HBF2 and paper-SSD12 (experiments/systems.py) on the first 1,200 traceA requests at 1 request a second,
-the input of experiments/snapshot/run.py, once with the default latency model and once with the `nofixed` step-cost
-profile (no launch time, no exposed all-reduce). Prints each cell's mean latency and HBF-2 over SSD12.
 """
 
 import json
@@ -26,6 +23,7 @@ OUT = S / ("runs_fork" if WINDOW is None else f"runs_fork_w{WINDOW}")
 
 
 def args_for(c, profile):
+    """The cell's TokenSim command on the snapshot's input, with the step-cost profile if given."""
     args = run.prepare(c, OUT)
     i = args.index("--dataset_path")
     args[i + 1] = str(TRACE)
@@ -53,6 +51,7 @@ for cid, p in procs.items():
 
 
 def mean_e2e(cid):
+    """The mean end-to-end latency of a finished fork cell."""
     result = next((OUT / "SNAPFORK" / cid / "res").rglob("*.json"))
     return statistics.fmean(json.loads(result.read_text())["hbfplus_request_latencies"]["e2e_s"])
 

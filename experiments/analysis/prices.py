@@ -60,10 +60,8 @@ def break_even_hbf_price(
     ssd_usd_per_gb: float = SSD_USD_PER_GB,
     hbm_usd_per_gb: float = HBM3E_USD_PER_GB,
 ) -> float:
-    """HBF $/GB at which an HBF node costs the same per token as 8H+SSD baseline.
-
-    In: the HBF node's capacity over the baseline's. Negative means no price breaks even.
-    Both sides are ownership costs, as in the HBF cost study (arXiv 2611.11036, Eq. 1).
+    """HBF $/GB at which an HBF node costs the same per token as the 8H+SSD baseline (negative: none does).
+    In: the HBF node's capacity over the baseline's; ownership costs as in arXiv 2611.11036, Eq. 1.
     """
     prices = {
         "gpu_hour_usd": gpu_hour_usd,

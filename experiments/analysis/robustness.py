@@ -125,6 +125,7 @@ def measured_capacity(rows, experiment, label):
 
 
 def ratio_cell(caps, system, trace) -> str:
+    """A system's capacity over 8H+SSD4's on one trace as text, starred when either is censored."""
     a, b = caps.get((system, trace)), caps.get(("8H+SSD4", trace))
     if not a or not b or b[0] <= 0:
         return "n/a"
@@ -196,14 +197,13 @@ def one_trace(caps, system, trace, base=BASELINE):
 
 
 def driver_rows(rows, caps, async_caps):
-    """[(factor, Span, labeled)] of 8H+4F's capacity over 8H+SSD4, one row each.
-
-    ``labeled`` rows name the levels at their floor and ceiling. The parameter
-    rows ran on one trace each and center on the Base set.
+    """[(factor, Span, labeled)]: the range of 8H+4F's capacity over 8H+SSD4 under each driver.
+    ``labeled`` rows name the levels at floor and ceiling; parameter rows ran on one trace and center on Base.
     """
     system = "8H+4F"
 
     def mean(arm):
+        """The geometric mean over traces of the arm's ratio."""
         values = trace_ratios(arm, system)
         return geometric_mean(values.values()) if values else math.nan
 
@@ -238,19 +238,17 @@ def driver_rows(rows, caps, async_caps):
 
 
 def gain(ratio: float) -> float:
+    """A capacity ratio as a gain in percent."""
     return 100 * (ratio - 1)
 
 
 def range_numbers(factors):
-    """The report's macros for the drivers and break-even figures.
-
-    A swing is the ceiling minus the floor of 8H+4F's gain, in percentage
-    points.
-    """
+    """The RANGE* macros: each driver's swing, ceiling minus floor of 8H+4F's gain in percentage points."""
     values = {}
     rows = {name: found for name, found, _ in factors}
 
     def swing(found):
+        """Ceiling minus floor of the gain, in percentage points."""
         return gain(found.ceiling) - gain(found.floor)
 
     workload = rows.get("Workload (4 traces)")

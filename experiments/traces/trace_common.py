@@ -1,26 +1,5 @@
-"""Shared helpers for converting public LLM serving traces to TokenSim JSONL.
-
-Every converter in this directory writes the open-loop format that
-``TokenSim/workload/loaders.py`` reads with ``--workload_type qwen_jsonl``: one
-JSON object per line, sorted by ``timestamp`` (seconds from trace start), with
-``chat_id``, ``parent_chat_id`` (-1 for none), ``input_length``,
-``output_length``, ``type`` ("text"), ``turn`` and ``hash_ids``.
-``hash_ids`` holds exactly one id per full 16-token block of the input, and two
-requests share a block id only when the trace says their prefixes are
-identical up to and including that block.
-
-Expansion rule for a trace whose hash ids cover ``B`` tokens, ``B`` a multiple
-of 16: trace block ``g`` (a dense, collision-free integer for the trace's id)
-becomes the ``k = B // 16`` engine ids ``g * k + i`` for ``i`` in ``0..k-1``.
-Only ids of full 16-token blocks within ``input_length`` are kept, so sharing
-is preserved exactly at the trace's granularity. Engine blocks the trace does
-not cover (an input tail shorter than ``B``) get fresh ids from ``PAD_BASE``
-upwards, which never repeat.
-
-TokenSim requires positive input and output lengths, so rows clamp a zero
-length to 1 token; the statistics keep the raw lengths and count those rows.
-
-Raw downloads are untrusted data, so run these scripts with ``python -I``.
+"""Shared helpers for the trace converters: block-id expansion to 16-token ids, statistics and output.
+The output format and the expansion rule are in experiments/traces/README.md.
 """
 
 from __future__ import annotations
@@ -44,6 +23,7 @@ CONTEXT_LIMITS = (32768, 40960, 131072)
 
 
 def sha256_file(path: Path) -> str:
+    """A file's SHA-256 hex digest, read in chunks."""
     digest = hashlib.sha256()
     with path.open("rb") as stream:
         for chunk in iter(lambda: stream.read(1 << 22), b""):
@@ -72,6 +52,7 @@ class PadIds:
         self.next = PAD_BASE
 
     def take(self, count: int) -> list[int]:
+        """``count`` fresh pad ids."""
         start = self.next
         self.next += count
         return list(range(start, start + count))
@@ -89,6 +70,7 @@ def percentile(sorted_values: list[float], q: float) -> float:
 
 
 def summarize(values: list[int]) -> dict:
+    """Mean, p50, p99 and max of ``values``."""
     ordered = sorted(values)
     return {
         "mean": round(sum(ordered) / len(ordered), 1),
@@ -116,6 +98,7 @@ class TraceStats:
     reused_blocks: int = 0
 
     def add(self, timestamp, input_length, output_length, session, blocks, reused):
+        """Count one request."""
         self.timestamps.append(float(timestamp))
         self.inputs.append(int(input_length))
         self.outputs.append(int(output_length))
@@ -124,6 +107,7 @@ class TraceStats:
         self.reused_blocks += reused
 
     def to_dict(self, sessions_known: bool = True) -> dict:
+        """The trace statistics: requests, duration, rates, lengths, reuse and over-context counts."""
         count = len(self.timestamps)
         start, end = min(self.timestamps), max(self.timestamps)
         duration = end - start
@@ -154,6 +138,7 @@ class TraceStats:
 
 
 def write_row(stream, row: dict) -> None:
+    """Write one compact JSON row."""
     stream.write(json.dumps(row, separators=(",", ":")) + "\n")
 
 
@@ -172,6 +157,7 @@ def make_row(chat_id, parent, timestamp, input_length, output_length, turn, ids)
 
 
 def write_stats(path: Path, stats: dict) -> None:
+    """Write the statistics file."""
     path.write_text(json.dumps(stats, indent=1) + "\n")
     print(f"wrote {path}", file=sys.stderr)
 

@@ -1,14 +1,5 @@
-"""Device parameter scenarios at SLO capacity (experiments/scenarios.csv).
-
-The HBF stack's parameters come from sources that disagree, so these
-experiments ask how far the package comparison moves across their range.
-SCEN runs whole parameter sets, and TORNADO changes one parameter at a time.
-Both run 4H+4F and 8H+4F with drop-in saves and with write-back with reuse,
-on traceA and coder, over E2's load grid for those traces (with EXTRA's coder
-loads for the full-HBM systems), so each arm gives an SLO capacity.
-
-8H+SSD4 runs once, under SCEN, because the scenarios change only the HBF
-stack. TORNADO's center is SCEN's ``base`` arm, which it does not repeat.
+"""SCEN: whole HBF device parameter sets from experiments/scenarios.csv, at SLO capacity.
+4H+4F and 8H+4F with drop-in and write-back with reuse on traceA and coder over E2's grid; 8H+SSD4 is the baseline.
 """
 
 from __future__ import annotations
@@ -24,13 +15,9 @@ POLICIES = ("dropin", "writeback-reuse")
 TRACES = ("traceA", "coder")
 BASELINE = "8H+SSD4"
 
-# Whole sets that run: every column of scenarios.csv. Max is a stress set of
-# range ends (scenarios.STRESS_SETS): its power budget sustains 426.7 GB/s of
-# reads at 30 pJ/bit against 1,600 GB/s stated, and its cells record what it
-# delivers. Pessimistic is the slow corner, whose 112.5 GB/s is what its 20 W
-# sustain at 20 pJ/bit. HELD_SETS lists a device set whose stated rates a
-# bound caps (whole_set raises for it) until its values deliver them;
-# tests/test_experiments_scenarios.py checks both lists against the table.
+# Every column of scenarios.csv. Max (a stress set) sustains 426.7 GB/s of reads at 30 pJ/bit against 1,600
+# stated; Pessimistic's 20 W sustain 112.5 GB/s at 20 pJ/bit. HELD_SETS: sets whose stated rates a bound caps
+# (whole_set raises for them); tests/test_experiments_scenarios.py checks both lists.
 SCEN_SETS = ("base", "min", "max", "optimistic", "pessimistic")
 HELD_SETS = ()
 
@@ -52,6 +39,7 @@ def scenario_systems(name: str, overrides: dict) -> list:
 
 
 def grid_cells(experiment: str, systems: list) -> list[dict]:
+    """Cells for every system, policy, trace and load of the grid."""
     return [
         cell(experiment, system, policy, trace=trace, load=load)
         for system in systems
@@ -63,10 +51,7 @@ def grid_cells(experiment: str, systems: list) -> list[dict]:
 
 def SCEN():
     """Whole HBF device sets from scenarios.csv: how far each package's SLO capacity moves.
-
-    Each set in SCEN_SETS is a full column of scenarios.csv. Max is a stress
-    set that runs with the rates the bounds leave it, and the others deliver
-    their stated rates. 8H+SSD4 is the baseline the capacity ratios divide by.
+    Max is a stress set that runs at the rates its bounds leave it; the others deliver their stated rates.
     """
     systems = [DEFAULT[BASELINE]]
     for name in SCEN_SETS:

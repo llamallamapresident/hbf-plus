@@ -1,11 +1,6 @@
-"""MoE experiments (Qwen3-235B-A22B): expert placement and weights held in HBF.
-
-Routing follows a measured expert-popularity profile of Qwen3-30B-A3B, which
-also sends each token to 8 of 128 experts (``data/moe_routing/README.md``),
-with the expert order whose 8-way load imbalance matches the traces' median.
-The analytical operator counts the distinct experts a step touches
-(``--moe_expert_count expected``). A small placement comparison repeats the
-EPLB arms under Zipf routing with exponent 1, the assumption of earlier runs.
+"""MoE experiments on Qwen3-235B-A22B: expert placement (E6), weights held in HBF (E6B), fine loads (E6F).
+Routing follows a measured Qwen3-30B-A3B expert-popularity profile (data/moe_routing/README.md); the analytical
+operator counts the distinct experts a step touches, and E6 repeats its EPLB arms under Zipf routing (exponent 1).
 """
 
 from __future__ import annotations
@@ -34,6 +29,7 @@ EPLB = ["--expert_placement_strategy", "eplb", "--eplb_redundant_experts", "8"]
 
 
 def weights_in_hbf(system, fraction):
+    """The hbf_weights cell field: the share of weights held in HBF and the GPU's HBF read bandwidth."""
     if fraction is None:
         return None
     return {
@@ -120,9 +116,7 @@ FINE_LOADS = {None: (0.525,), 0.5: (0.525,), 1.0: (0.45, 0.475)}
 
 def E6F():
     """E6's 4H+4F arms at loads 0.025 apart around their 95% crossings.
-
-    The analysis adds these loads to E6's for the same arm, so each crossing
-    lies in a bracket 0.025 wide.
+    The analysis merges them with E6's loads, so each crossing lies in a bracket 0.025 wide.
     """
     system = DEFAULT["4H+4F"]
     return [
