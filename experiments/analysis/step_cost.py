@@ -61,7 +61,10 @@ def step_numbers():
 
 
 def profile_rows(rows, profile):
-    """The rows a profile's comparisons read, relabeled as the main runs'."""
+    """The rows a profile's comparisons read, relabeled as the main runs'.
+    A profile's FIXED rows get ``label=""`` so the functions written for the main runs, such as
+    ``in_slo_e2e_ratios``, select them unchanged; their ``experiment`` stays "FIXED".
+    """
     if profile is None:
         return [r for r in rows if r["experiment"] != "FIXED"]
     return [
