@@ -161,9 +161,7 @@ class EraseUnitLog:
 
     def _collect(self, group, now, op, channel=None, force=False) -> None:
         """Reclaim the closed unit with the fewest live blocks, dropping or copying."""
-        closed = self._closed[group]
-        victim = min(closed, key=self._seg_valid.__getitem__)
-        closed.remove(victim)
+        victim = self._pick_victim(group)
         op.gc_segments += 1
         # A fully live victim frees nothing by copying, so it is dropped.
         drop = self.gc == "drop" or self._seg_valid[victim] >= self.seg_blocks
@@ -185,6 +183,13 @@ class EraseUnitLog:
             op.gc_copied += blocks
             self._relocate(key, blocks, now, channel, group)
         self._free[group].append(victim)
+
+    def _pick_victim(self, group) -> int:
+        """Remove and return the closed unit of ``group`` with the fewest live blocks."""
+        closed = self._closed[group]
+        victim = min(closed, key=self._seg_valid.__getitem__)
+        closed.remove(victim)
+        return victim
 
     def _relocate(self, key, blocks, now, channel, group) -> None:
         """Copy a live key: read it, then program it into the open unit.
