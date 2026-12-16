@@ -264,8 +264,10 @@ Under Zipf routing with exponent 1 or more, `moe_imbalance` (the busiest expert 
 
 NOTIER is `8H` with no offload tier: the store policy `off` (`admission_policy: never`) admits no block, so no step saves or loads KV and the GPU's prefix cache is the only cache.
 E2's `8H+SSD4` and `8H+4F` are its controls, and on each Bailian trace it runs only the two loads of E2's grid with EXTRA on either side of its 95% crossing.
-E6F (`matrix_moe.py`) adds loads 0.025 apart to E6's three 4H+4F arms next to their crossings, and the analysis merges them with E6's loads for the same arm.
-Its cells use EPLB placement, so they need PyTorch (the `eplb` extra).
+E6F (`matrix_moe.py`) adds loads 0.025 apart to E6's three 4H+4F arms next to their crossings.
+The analysis merges them with E6's loads for the same arm in both `t_moe` and `t_moe_long` (`table_moe`) and in the `MOEFINE*` macros (`moe_macros`); `MOEPKG`, `MOEPKGSSD`, `MOECONSHBM` and `MOECONSBASE` use E6 and E6B alone.
+So `t_moe`'s 4H+4F row with no experts in HBF reads 3.04 req/s, where `MOEPKG` (34%) and `MOECONSHBM` (1.25) use E6's 3.06; with 3.04 they would read 34% and 1.26.
+E6F's cells use EPLB placement, so they need PyTorch (the `eplb` extra).
 
 ## Figures and tables
 

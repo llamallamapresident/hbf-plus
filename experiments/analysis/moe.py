@@ -71,8 +71,10 @@ def arm_capacity(cells, system, label):
 
 
 def table_moe(rows):
-    """t_moe_long (with KV room, HBF weights and read-reclaim life) and t_moe."""
-    cells = moe_rows(rows)
+    """t_moe_long (with KV room, HBF weights and read-reclaim life) and t_moe.
+    E6F holds only 4H+4F cells, so its finer loads join E6's for the 4H+4F arms, as in ``moe_macros``.
+    """
+    cells = moe_rows(rows, ("E6", "E6B", "E6F"))
     table = []
     for system, label, weights in ARMS:
         found = arm_capacity(cells, system, label)
