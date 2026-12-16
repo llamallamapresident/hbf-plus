@@ -32,3 +32,7 @@ __pycache__/
 /overleaf*/*.fls
 /overleaf*/*.out
 /overleaf*/*.synctex.gz
+/experiments/snapshot/ts_snap/
+/experiments/snapshot/.venv/
+/experiments/snapshot/runs/
+/experiments/snapshot/runs_fork/

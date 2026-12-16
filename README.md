@@ -52,7 +52,7 @@ A load is sustained when 95% of requests meet the service-level objective (SLO),
 
 ![Flash writes of each write policy on 4H+4F relative to drop-in, at the low load](experiments/figures/f4_policies.png)
 
-`python experiments/analyze.py` regenerates both figures and the numbers above from `experiments/results/summary.csv`, except the snapshot comparison in the first item, which comes from separate runs of the paper's TokenSim snapshot (`0b8d751`).
+`python experiments/analyze.py` regenerates both figures and the numbers above from `experiments/results/summary.csv`, except the snapshot comparison in the first item, which [experiments/snapshot/](experiments/snapshot/README.md) reruns from the paper's TokenSim snapshot (`0b8d751`) and our fork in under two minutes.
 [experiments/README.md](experiments/README.md#figures-and-tables) lists the experiment behind each figure and table.
 
 ## Repository map
