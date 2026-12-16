@@ -6,7 +6,7 @@ It holds the launch, ramp and drain of every kernel, the synchronization between
 The fixed part decides how much halving HBM bandwidth slows a step, which is the change HBF Sucks?'s HBF-2 package makes.
 With no fixed part a step at half bandwidth takes twice as long, and a large fixed part hides most of the difference.
 
-This page describes the three latency models the report compares, how hbf-plus implements them, where each value comes from, and how they were checked.
+This page describes the three latency models the paper compares, how hbf-plus implements them, where each value comes from, and how they were checked.
 `python experiments/step_breakdown.py --profiles` prints the step times in the tables below, and `--ladder` prints the kernel fits and the kernel counts of the first two models.
 
 ## The latency models
@@ -24,7 +24,7 @@ The kernel count includes the 128 all-reduces, two per layer over 64 layers.
 `practice`'s 577 are the 834 less the 257 norm and residual kernels that its fusion removes, four per layer and the final norm.
 At batch 64 the half-HBM step takes 1.28 times as long under our runs, 1.29 times under `practice` and 1.39 times under `sota`.
 
-"TokenSim formula" is upstream TokenSim on topology `hgx_b200_8x_xdr`, which the report's comparison with the HBF Sucks? snapshot uses.
+"TokenSim formula" is upstream TokenSim on topology `hgx_b200_8x_xdr`, which the paper's comparison with the HBF Sucks? snapshot uses.
 "Our runs" is the model of every analytical cell in `experiments/results/summary.csv`: topology `hgx_b200_8x_xdr_measured` with the device's AIConfigurator calibration.
 `practice` and `sota` are step-cost profiles in `data/step_costs/`.
 

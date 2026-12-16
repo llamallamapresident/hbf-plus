@@ -1,7 +1,7 @@
-# Where the report's changes live
+# Where the paper's changes live
 
-The two reports, the long one in `overleaf/` and the six-page one in `overleaf-short/`, describe what hbf-plus changes in TokenSim and what the experiments found.
-This page maps each change the reports name to the option that turns it on, the code that implements it, the tests that check it and the experiments that use it.
+The paper, in `overleaf-short/`, describes what hbf-plus changes in TokenSim and what the experiments found.
+This page maps each change the paper names to the option that turns it on, the code that implements it, the tests that check it and the experiments that use it.
 The last column links to the page that explains the change in full.
 
 Every option defaults to upstream TokenSim's behavior, and `experiments/validation/validate_regression.py` checks that a dense and an MoE run with every option off match upstream on all 108 result fields.
@@ -9,7 +9,7 @@ Changes inside existing TokenSim files carry an `hbf-plus` comment, which `git g
 
 ## Flash device model
 
-The reports' table of mechanisms lists these under the offload tier.
+The paper's table of mechanisms lists these under the offload tier.
 
 | Change | Option | Code | Tests | Details |
 |---|---|---|---|---|
@@ -58,13 +58,14 @@ The reports' table of mechanisms lists these under the offload tier.
 |---|---|---|---|
 | SLO capacity, interpolated between simulated loads | `experiments/analysis/common.py` (`slo_capacity`) | `test_experiments_dram_cost.py` | [limitations](limitations.md) |
 | Flash life on the drive's rated capacity | `experiments/summarize.py` | `test_experiments_endurance.py` | [Devices and units](hbf-plus.md#devices-and-units) |
-| Cost per token and the HBF break-even price | `experiments/analysis/cost.py`, `token_cost.py` | `test_experiments_robust.py` | docstring of `cost.py` |
-| Host DRAM priced in the server or bought at $40.89/GB | `experiments/analysis/cost.py`, `dram_cost.py` | `test_experiments_dram_cost.py` | docstring of `dram_cost.py` |
+| Cost per token and the HBF break-even price | `experiments/analysis/cost.py`, `prices.py` | `test_experiments_robust.py` | docstring of `prices.py` |
+| Host DRAM priced in the server or bought at $40.89/GB | `experiments/analysis/cost.py` (`table_dram_cost`), `prices.py` | `test_experiments_dram_cost.py` | docstring of `prices.py` |
 | Capacity under each step-cost profile | `experiments/analysis/step_cost.py` | `test_experiments_dram_cost.py` | [Fixed per-step cost](step-cost.md#request-level-runs) |
 | The simulator against a real vLLM server on one L40S | `experiments/calibration/` | `test_calibration_*.py` | [calibration README](../experiments/calibration/README.md) |
 
 ## Experiments
 
 `experiments/README.md` lists every experiment, its cells and its control.
-The reports' results come from `experiments/results/summary.csv` through `experiments/analyze.py`, which writes the tables, the figures and `experiments/tables/numbers.tex`.
-The reports' `tables/` and `figures/` folders hold copies of those outputs, and their numbers come from `numbers.tex` macros.
+The paper's results come from `experiments/results/summary.csv` through `experiments/analyze.py`, which writes the tables, Figure 1 and `experiments/tables/numbers.tex`.
+The paper's `tables/` and `figures/` folders hold copies of those outputs, and its numbers come from `numbers.tex` macros.
+[WALKTHROUGH.md](../WALKTHROUGH.md) follows one number through these steps.

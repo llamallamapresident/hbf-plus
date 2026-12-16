@@ -21,15 +21,15 @@ The step takes the base latency backend's estimate plus this sum (`estimate_step
 - `fraction` is the share of the FFN weights, or of the rank's routed experts, held in HBF.
   Experts move coldest first under the routing distribution (lines 136-147).
 - `read_bandwidth_bytes_per_s` is `BW_hbf` per GPU.
-  The experiments set it to the stacks per GPU times the per-stack bound (`hbf_read_bandwidth_per_gpu` in `experiments/systems.py`, lines 344-356).
+  The experiments set it to the stacks per GPU times the per-stack bound (`hbf_read_bandwidth_per_gpu` in `experiments/systems.py`, lines 359-371).
 - `read_latency_us` (default 4.0) is added once per HBF-resident layer when `prefetch` is off (lines 266-267), and it is the first-byte latency of the lane booking under `share_stacks` (line 233).
 - `prefetch` (default `true`) is described in the next section.
 - `derate` (default `false`) multiplies `BW_hbf` by `memory_efficiency` (lines 199-201).
 - `share_stacks` (default `false`) reserves the weight bytes on the KV tier and books each step's weight reads in the tier's read lane (`TokenSim/hbfplus/shared_stacks.py`).
   A wait for the lane adds to the step (lines 230-235).
 
-The MoE weight arms set `fraction` and `read_bandwidth_bytes_per_s` (`weights_in_hbf` in `experiments/matrix_moe.py`, lines 36-42).
-`cluster_config` adds `derate: true`, and `share_stacks: true` on HBF systems (`experiments/systems.py`, lines 320-327).
+The MoE weight arms set `fraction` and `read_bandwidth_bytes_per_s` (`weights_in_hbf` in `experiments/matrix_moe.py`, lines 31-38).
+`cluster_config` adds `derate: true`, and `share_stacks: true` on HBF systems (`experiments/systems.py`, lines 336-340).
 `read_latency_us` and `prefetch` keep their defaults.
 
 ### Prefetch on and off
@@ -71,7 +71,7 @@ Three pieces of code decide the bytes of an MoE layer.
 The overlay ignores the option and always uses its expected count.
 With `pairs`, the default, the base charges `min(E_local, pairs)` experts while the overlay subtracts the HBM time of the expected count, so the step keeps HBM time for experts the overlay does not read.
 At 16 tokens the base charges all 16 local experts and the overlay subtracts 10.3 (worked example below).
-The experiments use `expected` (`experiments/matrix_moe.py`, lines 23-32), which matches the two counts under uniform routing.
+The experiments use `expected` (`EXPECTED` in `experiments/matrix_moe.py`, line 18), which matches the two counts under uniform routing.
 Under skewed routing, the base counts the mean rank and the busiest rank (`_routed_active_experts` in `TokenSim/latency/operator_table/queries.py`, lines 211-251), while the overlay counts the simulated rank's own experts.
 
 The simulated rank is tensor-parallel (TP) rank 0 (`LLMEngine._is_schedulable_worker` in `TokenSim/llm/engine/core.py`, line 296), which is EP rank 0 in the experiments.
@@ -158,7 +158,7 @@ EOF
   The only HBM residency is static: with `fraction` below 1, the rank's hottest experts stay in HBM.
 - Routing and placement stay fixed for the run, and EPLB runs once on the expected shares without rebalancing.
 - Weight reads count toward read disturb (`read_bytes`, line 261) but enter neither the KV tier's reclaim writes nor `life_years`.
-  `weights_reclaim_life` in `experiments/analysis/moe.py` (lines 21-34) reports that wear separately.
+  `weights_reclaim_life` in `experiments/analysis/moe.py` (lines 36-47) reports that wear separately.
 - Weight reads carry no energy in the reported HBF power (see [HBF power](#hbf-power)).
 
 ## What each metric can and cannot show
@@ -170,12 +170,12 @@ TokenSim's analytical latency model times every cell except the measured arms of
 
 ### SLO capacity
 
-A request meets the service-level objective (SLO) when its time to first token (TTFT) is at most 2 s and its mean time between tokens (TBT) is at most 0.2 s (the limits in `experiments/summarize.py`, lines 43-44, the per-request test in `row_for` at line 119 and the attained share at line 143).
-`slo_capacity` in `experiments/analysis/common.py` (lines 196-210) returns the largest load with at least 95% of requests in the SLO, interpolated linearly between the two grid loads around the 95% crossing.
-`capacity_table` (lines 218-244) converts the load to requests per second with each trace's native rate.
-`capacity_ratios` and `geometric_mean` in `experiments/analysis/package.py` (lines 26-37) divide by 8H+SSD4 per trace and average the ratios geometrically.
+A request meets the service-level objective (SLO) when its time to first token (TTFT) is at most 2 s and its mean time between tokens (TBT) is at most 0.2 s (the limits in `experiments/summarize.py`, lines 24-25, the per-request test in `latency_fields` at line 97 and the attained share at line 121).
+`slo_capacity` in `experiments/analysis/common.py` (lines 124-136) returns the largest load with at least 95% of requests in the SLO, interpolated linearly between the two grid loads around the 95% crossing.
+`capacity_table` (lines 139-168) converts the load to requests per second with each trace's native rate.
+`capacity_ratios` and `geometric_mean` in `experiments/analysis/common.py` (lines 171-183) divide by 8H+SSD4 per trace and average the ratios geometrically.
 
-- The load grid sets the resolution (`LOADS` in `experiments/matrix.py`, lines 46-53).
+- The load grid sets the resolution (`LOADS` in `experiments/matrix.py`, lines 29-36).
   Its steps are 0.25x above 1.0x on traceA and traceB, 0.05x to 0.15x on coder and 0.1x to 0.25x on thinking, and `EXTRA` adds coder at 0.9x, 1.0x and 1.2x for the full-HBM systems (lines 332-348).
 - In the committed E2 and E2B cells, each capacity lies in a grid step 12% to 40% as wide as the load at its middle.
   Attainment falls steeply across that step, for example from 98.6% at 1.5x to 69.1% at 1.75x for 8H+SSD4 on traceA, and the interpolation assumes a straight line across the drop.
@@ -188,7 +188,7 @@ A request meets the service-level objective (SLO) when its time to first token (
 ### TTFT and TBT percentiles
 
 TTFT runs from a request's arrival to its first token, and TBT is the request's mean gap between output tokens (`Request.step` in `TokenSim/llm/llm_request.py`, lines 414-427, and `RequestTime.decode_time` in `TokenSim/llm/request_time.py`, lines 74-79).
-`pct` in `experiments/summarize.py` (lines 53-58) takes the nearest-rank percentile over the finished requests, without interpolation.
+`pct` in `experiments/summarize.py` (lines 40-46) takes the nearest-rank percentile over the finished requests, without interpolation.
 Every committed cell finished all of its requests (`unfinished` is 0 in `summary.csv`).
 
 - `tbt_p99_s` is the 99th percentile of per-request means, so it cannot show a stall inside one answer.
@@ -201,10 +201,10 @@ Every committed cell finished all of its requests (`unfinished` is 0 in `summary
 
 ### Flash endurance
 
-`row_for` (`experiments/summarize.py`, lines 162-184) scales the simulated rank's flash writes to the node's 8 GPUs and adds the preset's write amplification, the erase-unit copies and the read-reclaim rewrites.
+`flash_fields` (`experiments/summarize.py`, lines 159-210) scales the simulated rank's flash writes to the node's 8 GPUs and adds the preset's write amplification, the erase-unit copies and the read-reclaim rewrites.
 It divides these physical bytes by the simulated duration and multiplies by 86,400 s to get bytes written per day.
 Drive writes per day (DWPD) divides that by the tier's capacity, and `life_years` is program/erase (P/E) cycles times capacity over one year of writes.
-The endurance tables use each trace's MID load (`fig_endurance` in `experiments/analysis/policies.py`, lines 178-258, and `MID` in `experiments/matrix.py`, lines 60-65).
+The endurance tables use each trace's MID load (`table_endurance` in `experiments/analysis/writes.py`, lines 136-174, and `MID` in `experiments/matrix.py`, lines 44-49).
 
 - The duration runs until the last request finishes (`duration = env.now` in `TokenSim/cli/run.py`, line 275).
   At MID, arrivals span 1.33 h on traceA and traceB at 1.5x, 4 h on coder at 0.5x and 2 h on thinking at 1.0x, and the E2 runs last 1.34 to 4.88 h with their drain.
@@ -215,22 +215,22 @@ The endurance tables use each trace's MID load (`fig_endurance` in `experiments/
   At 1.5x, traceA is above the capacity of 2H+6F, 4H+4F and 4H+SSD4, and traceB is above that of 2H+6F, 4H+SSD4 and 8H+SSD4, with 54% to 93% of requests in the SLO.
 - The P/E rating is an assumption.
   HBFSim fixes none, and the preset uses 100,000, the single-level cell (SLC) value (`examples/storage/hbf/tokensim_hbf/presets.py`, line 51).
-  SSDs turn their DWPD rating over 5 years, stated on the drive's rated capacity, into P/E cycles of the modeled capacity (`dwpd_pe_cycles` in `summarize.py`, lines 66-78, used at lines 187-195).
+  SSDs turn their DWPD rating over 5 years, stated on the drive's rated capacity, into P/E cycles of the modeled capacity (`dwpd_pe_cycles` in `summarize.py`, lines 55-62, used by `pe_rating` at lines 143-156).
 - `life_years` assumes writes spread evenly over the KV tier's capacity, which excludes the bytes reserved for weights.
 - Under `gc_mode: drop`, the default systems' setting, reclaim drops live blocks without copying them, so those blocks add no write amplification.
 - Read disturb from weight reads stays outside `life_years`.
-- The cost model amortizes flash over the median `life_years` of the E2 and E2B cells at every grid load (`median_life` in `experiments/analysis/token_cost.py`, lines 30-38), whose runs last 1.0 to 20 h.
+- The cost model amortizes flash over the median `life_years` of the E2 and E2B cells at every grid load (`median_life` in `experiments/analysis/cost.py`, lines 49-57), whose runs last 1.0 to 20 h.
 
 ### Cost per token
 
-`node_usd_per_hour` in `experiments/analysis/cost.py` (lines 46-70) prices one 8-GPU node per hour.
+`node_usd_per_hour` in `experiments/analysis/prices.py` (lines 28-49) prices one 8-GPU node per hour.
 It starts from the GPU-hour, credits the HBM stacks a package gives up over 5 years, and adds flash at its purchase price over the shorter of 5 years and its wear-out life.
-`fig_cost` in `experiments/analysis/token_cost.py` (lines 41-135) divides each node's cost by its capacity ratio over 8H+SSD4 and reports the result relative to 8H+SSD4.
-`break_even_hbf_price` (`cost.py`, lines 79-111) solves for the HBF price per GB that gives the same cost per token as 8H+SSD4.
+`table_cost` in `experiments/analysis/cost.py` (lines 104-134) divides each node's cost by its capacity ratio over 8H+SSD4 and reports the result relative to 8H+SSD4.
+`break_even_hbf_price` (`prices.py`, lines 52-83) solves for the HBF price per GB that gives the same cost per token as 8H+SSD4.
 
-The prices carry their sources and dates in `cost.py` (lines 6-44).
+The prices carry their sources and dates in `prices.py` (lines 6-26).
 
-- GPU time costs $1.73 per GPU-hour to own a B200 with its 8 HBM3e stacks (SemiAnalysis), and the sensitivity table also uses $3.70 retail and $14.24 on demand at AWS.
+- GPU time costs $1.73 per GPU-hour to own a B200 with its 8 HBM3e stacks (SemiAnalysis), and `t_cost` also gives the break-even price at AWS's $14.24 on-demand rate.
 - HBM3e costs $12.40 per GB, and an enterprise triple-level cell (TLC) SSD costs $0.753 per GB.
 - No HBF part is on sale and no HBF price is published.
   The central price, $1.55 per GB, is this project's estimate: the HBM3e price divided by 8, after the one-eighth cost ratio in Sandisk's HBF announcement.
@@ -240,16 +240,15 @@ The prices carry their sources and dates in `cost.py` (lines 6-44).
 What the number cannot show:
 
 - The cost is per request served at SLO capacity, which equals cost per token only as a ratio between systems on the same traces.
-  `usd_per_million_tokens` (lines 73-76) exists, and no figure or table calls it.
 - It inherits the grid, the interpolation and the censoring of SLO capacity.
 - The HBF price is an assumption, so the break-even price is the result to read.
-- 8H+4F needs 12 memory sites, a package larger than the B200's 8 (`experiments/systems.py`, lines 8-11), and the model prices only the flash bits, with no package, power or cooling cost.
+- 8H+4F needs 12 memory sites, a package larger than the B200's 8 (`experiments/systems.py`, line 3), and the model prices only the flash bits, with no package, power or cooling cost.
 - Flash and SSD power are not priced, while the GPU-hour includes the GPU's power.
 - Flash life enters through a median over all grid loads, including loads above capacity.
 
 ### HBF power
 
-`row_for` (`experiments/summarize.py`, lines 196-220) multiplies the tier's read bytes and physical write bytes by the preset's energy per bit, averages over the simulated duration and the node's devices, and adds the preset's idle power.
+`power_per_device` (`experiments/summarize.py`, lines 213-222) multiplies the tier's read bytes and physical write bytes by the preset's energy per bit, averages over the simulated duration and the node's devices, and adds the preset's idle power.
 The HBFSim preset uses 8 pJ/bit for reads, 150 pJ/bit for programs and 2 W of idle power per stack (`presets.py`, lines 52-54).
 
 - The column is one average per run, with no peaks or time series.

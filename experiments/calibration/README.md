@@ -6,7 +6,7 @@ It matches only the measured machine's physical facts: the key/value (KV) cache 
 No high-bandwidth flash (HBF) hardware exists, so this check covers the serving step and the scheduler that every hbf-plus result rests on.
 It does not test any flash or SSD tier.
 
-Status: 1gpu smoke and full runs done 12/12/2026, with the result in `results/2026-12-12-1gpu.md`, and 4gpu not run.
+The 1gpu smoke and full runs are done, with the result in `results/2026-12-12-1gpu.md`; the 4gpu box was not run.
 The registration below was written before any measured run, and version 2 after the 1gpu smoke and before its full run.
 
 ## Two measured runs
@@ -211,9 +211,9 @@ python experiments/calibration/compare.py \
 - B200 GPUs and NVLink, which the hbf-plus experiments model, and tensor parallelism over eight GPUs.
   This check runs on L40S GPUs because of budget and quota.
   An 8 × B200 instance (p6-b200.48xlarge) costs about 82 dollars an hour as an AWS Capacity Block and about 114 on demand, so a run of this length (about 4 hours) would cost about 330 to 460 dollars against this run's 50.
-  It also needs 192 vCPUs of P-instance quota, which the account used here has not requested.
+  It also needs 192 vCPUs of P-instance quota.
   The L40S runs test the simulator code the B200 cells share (the scheduler, batching, prefix caching and the step formula), not the B200's own rates or its NVLink all-reduce.
-  A B200 run can follow once the team clears the cost and the quota.
+  A B200 run would need its own cost and GPU quota.
 - Caching of generated tokens.
   The traces carry no hashes for outputs, so TokenSim never registers output blocks for reuse, while vLLM caches them.
   How much this moves the comparison is not measured.

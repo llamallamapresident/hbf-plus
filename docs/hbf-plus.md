@@ -60,7 +60,7 @@ The vendored EPLB code runs on PyTorch, which the `eplb` extra installs (`pip in
 The device-model options make flash timing follow the device instead of TokenSim's per-block store transfer.
 Each default keeps TokenSim's timing.
 `experiments/systems.py` names pieces of the device model and maps them to these options (`device_options` and `device_tier_options`), as the following table shows.
-Its default systems turn every piece on, the paper's systems as printed turn none on, and the E1C and ABL experiments add pieces one at a time.
+Its default systems turn every piece on, the paper's systems as printed turn none on, and the E1C experiment adds pieces one at a time.
 
 | Piece in `systems.py` | HBF tier | SSD tier |
 | --- | --- | --- |
@@ -257,7 +257,7 @@ Systems are named per GPU, HBM first.
 
 ## Device scenarios
 
-`experiments/scenarios.csv` holds the per-stack HBF parameters that the SCEN and TORNADO experiments vary, one row per parameter and one column per parameter set.
+`experiments/scenarios.csv` holds the per-stack HBF parameters that the SCEN experiment varies, one row per parameter and one column per parameter set.
 `base` is the default stack (preset `hbfsim_mbzuai`), and a test checks that every base value equals the preset.
 `min` and `max` give each parameter's range in the sources, and `optimistic` and `pessimistic` are whole sets that favour or disfavour HBF.
 `max` also runs as a whole set, a stress set of range ends that no single device states together (see below).
@@ -292,34 +292,19 @@ Its other values deliver as stated: 8 GB/s of programs sit under the 15 GB/s tha
 Min's read rate is 112.5 GB/s as well, so every set lies within its row's min and max.
 Max keeps each row's largest value, the end of the range in the literature, and these ends do not describe one device.
 `STRESS_SETS` in `experiments/scenarios.py` marks it as a stress set, which `whole_set` passes as written.
-Its 104.4 W sustain 426.7 GB/s of reads at 30 pJ/bit against the 1,600 GB/s it states, so its cells run at the rate the power bound leaves, as the tornado's capped settings do.
+Its 104.4 W sustain 426.7 GB/s of reads at 30 pJ/bit against the 1,600 GB/s it states, so its cells run at the rate the power bound leaves.
 Its 56 GB/s of programs stay under the 85.3 GB/s its power budget sustains at 150 pJ/bit.
 Each cell's offload profile records the delivered rates and the binding bound (`binding_bounds`).
 SCEN runs all five sets, and `HELD_SETS` in `experiments/matrix_scenarios.py` is empty.
 It lists a device set whose stated rates a bound caps, until its values deliver them.
 
-The tornado sets one parameter to its min or its max and keeps the others at base.
-It skips the ends equal to base, the grade-2 link and 150 pJ/bit programs, which leaves 16 settings.
-Power budget and energy per bit change the simulation only through the power bound, so a tornado setting may lower a delivered rate.
-Four settings do, and every setting records what the stack delivers and which bound binds.
-
-| Setting | Delivered per stack | Binding bound |
-|---|---|---|
-| `read_bandwidth` at 1,600 GB/s | 281.3 GB/s of reads | power, 18 W at 8 pJ/bit |
-| `write_bandwidth` at 56 GB/s | 15.0 GB/s of programs | power, 18 W at 150 pJ/bit |
-| `read_energy_pj_per_bit` at 30 | 75.0 GB/s of reads | power, 18 W at 30 pJ/bit |
-| `power_budget_w` at 10 W | 125.0 GB/s of reads and 6.7 GB/s of programs | power, 8 W |
-
-Six settings leave every delivered rate and latency at base: both endurance settings, read and program energy at their min, the 104.4 W budget and the grade-3 link.
-Their simulations match base, and only the endurance and energy that `summarize.py` derives from them differ.
-`python experiments/scenarios.py` prints the table and what each set and setting delivers.
+`python experiments/scenarios.py` prints the table and what each set delivers.
 
 To change a value, edit its cell and its `source` in `scenarios.csv`.
 Then run `python experiments/scenarios.py` and `tests/test_experiments_scenarios.py`, which check the units, ranges, couplings and the order Optimistic, Base, Pessimistic.
-A changed min or max moves the tornado with it.
 To add a scenario, add a column before `source` with a value for every row, and add its name to `SCEN_SETS` in `experiments/matrix_scenarios.py`.
 A set of range ends that no device delivers together also goes in `STRESS_SETS`, and its cells then record what it delivers.
-A new value outside a row's min and max needs that range widened, so the tornado still spans every set.
+A new value outside a row's min and max needs that range widened, because every set must lie within its row's range.
 
 ## Tensor parallelism and tier sizing
 
@@ -436,7 +421,7 @@ The repository tracks the 4H+4F system of the experiments (E2, drop-in policy) a
 
 `memory_capacity_blocks: 1` leaves a one-block host-memory tier, as in the paper's configurations, so KV moves between the GPU and flash.
 The DRAM experiment replaces it with `global_segment_size_gb`, rank 0's share of a node's host-DRAM pool ([experiments/README.md](../experiments/README.md#coverage-experiments)).
-The following command replays the 400-request window of the SMOKE experiment through these files with the experiments' scheduler settings.
+The following command replays `smoke_w0.jsonl`, the first 400 requests of traceA's first window, through these files with the experiments' scheduler settings.
 It needs the HBF plugin (`pip install -e examples/storage/hbf`) and `dataset/windows/smoke_w0.jsonl` from [experiments/README.md](../experiments/README.md#setup).
 
 ```bash

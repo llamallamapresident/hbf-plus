@@ -1,9 +1,9 @@
 # The snapshot comparison
 
-These scripts rerun the comparison in the report's Section 3.2: HBF-2 against SSD12 in the HBF Sucks? paper's own
+These scripts rerun the comparison in the paper's Section 3.2: HBF-2 against SSD12 in the HBF Sucks? paper's own
 TokenSim snapshot (commit `0b8d751`, in this repository's history) and in our fork, each with and without a fixed
 per-step cost. Every cell replays the first 1,200 requests of traceA at 1 request a second. That is 20 minutes of
-traffic. The report's runs used a 20-minute window of traceA that was not archived, so the ratios below differ from the
+traffic. The paper's runs used a 20-minute window of traceA that was not archived, so the ratios below differ from the
 printed ones by 0.01 to 0.04.
 
 ## Run
@@ -24,7 +24,7 @@ milliseconds to every decode step of the snapshot. `fork.py` runs `paper-HBF2` a
 `experiments/systems.py` with the default latency model and with the `nofixed` step-cost profile
 (`data/step_costs/nofixed.yaml`: no launch time and no all-reduce time), and prints each ratio.
 
-## Results (Apple M4 Pro, Dec 16, 2026)
+## Results (Apple M4 Pro)
 
 | Simulator | Fixed per-step cost | HBF-2 mean (s) | SSD12 mean (s) | HBF-2 / SSD12 | Report |
 |---|---|---|---|---|---|
@@ -44,5 +44,5 @@ windows (`experiments/traces/prepare_windows.py`), about 4 minutes.
 | hbf-plus, default | 1.278 | 1.275 | 1.276 | 1.277 | 1.272 | |
 | hbf-plus, `nofixed` | 1.938 | 1.923 | 1.927 | 1.921 | 1.911 | 1.95 |
 
-No window gives the report's numbers exactly; each is 0.01 to 0.06 lower, so the report's runs differed in some
+No window gives the paper's numbers exactly; each is 0.01 to 0.06 lower, so the paper's runs differed in some
 input that was not recorded.

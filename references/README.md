@@ -26,10 +26,10 @@ The IEEE Computer Architecture Letters (CAL, `lca26-*.pdf`) are paywalled and mu
 
 | Trace | Source (revision) | License | Used |
 |---|---|---|---|
-| traceA, traceB, coder, thinking | [alibaba-edu/qwen-bailian-usagetraces-anon](https://github.com/alibaba-edu/qwen-bailian-usagetraces-anon) (`5f7439c5`) | Apache-2.0 | all experiments except CALX, X1 and X2 |
-| conversation, toolagent | Mooncake `FAST25-release/traces` (`1d0e4c7`) | Apache-2.0 | CALX, X1, X2 |
-| freeinference | [harvardMadsys/freeinference_agentic_trace](https://huggingface.co/datasets/harvardMadsys/freeinference_agentic_trace) (`bb26cf7`) | CC BY 4.0 | CALX, X1, X2 |
-| weka | [semianalysisai/cc-traces-weka-062126](https://huggingface.co/datasets/semianalysisai/cc-traces-weka-062126) (`23f152f`) | Apache-2.0 | CALX, X1, X2 |
+| traceA, traceB, coder, thinking | [alibaba-edu/qwen-bailian-usagetraces-anon](https://github.com/alibaba-edu/qwen-bailian-usagetraces-anon) (`5f7439c5`) | Apache-2.0 | all experiments except CALX, X1 and AGX |
+| conversation, toolagent | Mooncake `FAST25-release/traces` (`1d0e4c7`) | Apache-2.0 | CALX, X1 |
+| freeinference | [harvardMadsys/freeinference_agentic_trace](https://huggingface.co/datasets/harvardMadsys/freeinference_agentic_trace) (`bb26cf7`) | CC BY 4.0 | CALX, X1 |
+| weka | [semianalysisai/cc-traces-weka-062126](https://huggingface.co/datasets/semianalysisai/cc-traces-weka-062126) (`23f152f`) | Apache-2.0 | CALX, X1, AGX |
 
 The Bailian traces are Git Large File Storage (LFS) objects, so [experiments/README.md](../experiments/README.md#setup) downloads them with curl.
 `experiments/traces/` converts the other traces, and each converter's docstring gives its download command.
