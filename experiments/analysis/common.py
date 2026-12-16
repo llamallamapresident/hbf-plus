@@ -38,7 +38,7 @@ NATIVE_QPS = {
 INK = "#191919"
 MUTED = "#666666"
 GRID = "#e6e6e6"
-# Tables the paper source (overleaf-short/) inputs as LaTeX; the rest are CSV only.
+# Tables the paper inputs as LaTeX; the rest are CSV only.
 REPORT_TABLES = {"t_cost", "t_endurance_compact"}
 # Names set in sans serif in the LaTeX tables.
 SYSTEM_NAMES = {

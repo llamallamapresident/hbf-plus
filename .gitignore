@@ -24,14 +24,6 @@ __pycache__/
 /references/papers/
 /dataset/external
 
-# LaTeX build outputs of the two report sources
-/overleaf*/*.aux
-/overleaf*/*.bbl
-/overleaf*/*.blg
-/overleaf*/*.fdb_latexmk
-/overleaf*/*.fls
-/overleaf*/*.out
-/overleaf*/*.synctex.gz
 /experiments/snapshot/ts_snap/
 /experiments/snapshot/.venv/
 /experiments/snapshot/runs/

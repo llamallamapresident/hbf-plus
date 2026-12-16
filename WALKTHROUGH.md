@@ -1,6 +1,6 @@
 # Walkthrough
 
-This page explains how the simulator works, what hbf-plus adds to it, and how a number in the paper (`overleaf-short/main.pdf`) is made and checked.
+This page explains how the simulator works, what hbf-plus adds to it, and how a number in the paper ("HBF Might Not Suck") is made and checked.
 [README.md](README.md) has the setup and the commands; [experiments/README.md](experiments/README.md) has every experiment's design.
 
 ## How TokenSim works
@@ -52,7 +52,7 @@ matrix*.py -> cells -> run.py -> results/<exp>/<cell>/ -> summarize.py -> summar
 3. **Summarize.** `experiments/summarize.py` turns each folder into one row of `experiments/results/summary.csv` (4,081 rows): latency means and percentiles, the share of requests in SLO (`slo_pct`), and node-level flash traffic, wear life and power.
    Only rank 0 runs the KV connector, so node write volume is 8 times rank 0's.
 4. **Analyze.** `experiments/analyze.py` reads `summary.csv` and runs one module of `experiments/analysis/` per result category; each writes its tables and returns its macros, and `numbers.tex` collects them as `\newcommand{\NAME}{value}`.
-5. **Paper.** `overleaf-short/` inputs a copy of `numbers.tex`, so the text quotes macros, not typed numbers.
+5. **Paper.** `experiments/tables/numbers.tex` holds every number the analysis computes, and [docs/report-map.md](docs/report-map.md#where-each-paper-number-comes-from) maps the paper's numbers to its macros or to the table that holds them, including the numbers the paper typed by hand.
 
 A request meets the SLO when its TTFT is at most 2 s and its mean time between tokens at most 0.2 s (MLPerf's Llama-2-70B server limits); the public traces use 6 s and 0.175 s.
 A load is sustained when 95% of requests meet it (90% on the public traces), and SLO capacity is the largest sustained load, interpolated linearly between grid loads (`slo_capacity` in `analysis/common.py`).

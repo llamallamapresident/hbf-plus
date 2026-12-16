@@ -34,7 +34,6 @@ EXCLUDE = (
     "dataset",
     "experiments/results",
     "references",
-    "overleaf",
     "__pycache__",
 )
 

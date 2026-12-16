@@ -1,6 +1,6 @@
 # Where the paper's changes live
 
-The paper, in `overleaf-short/`, describes what hbf-plus changes in TokenSim and what the experiments found.
+The paper describes what hbf-plus changes in TokenSim and what the experiments found.
 This page maps each change the paper names to the option that turns it on, the code that implements it, the tests that check it and the experiments that use it.
 The last column links to the page that explains the change in full.
 
@@ -67,5 +67,21 @@ The paper's table of mechanisms lists these under the offload tier.
 
 `experiments/README.md` lists every experiment, its cells and its control.
 The paper's results come from `experiments/results/summary.csv` through `experiments/analyze.py`, which writes the tables, Figure 1 and `experiments/tables/numbers.tex`.
-The paper's `tables/` and `figures/` folders hold copies of those outputs, and its numbers come from `numbers.tex` macros.
+
+### Where each paper number comes from
+
+`experiments/tables/numbers.tex` holds every number the analysis computes, one `\newcommand` per macro.
+Most numbers in the paper are those macros.
+The paper typed the following numbers by hand; each comes from a table the analysis writes, so a change to `summary.csv` does not update them:
+
+| Paper section | Typed number | Table and cells |
+| --- | --- | --- |
+| 1 (second finding), 3.3, 5 | halving HBM costs "14 to 16%" | `t_capacity.csv`: geometric mean over the four traces of 4H+4F over 8H+4F (14%) and 4H+SSD4 over 8H+SSD4 (16%, also `\PKGLOSS`) |
+| 3.2 | SSD12 sustains "1.14 to 1.21 times" HBF-2's capacity | `t_paper_fix.csv`, `as printed` rows: the inverse of the SLO capacity ratio on traceA, coder and thinking (0.88, 0.86, 0.83) |
+| 3.4 | WEKA's "46K-token prompts, against 0.9K to 5.7K for Bailian", "91% of their blocks repeat" | `t_trace_stats.csv`, columns `Input (K)` and `Repeated` |
+| 3.4 | "4H+4F only 0.57" of the baseline's agent sessions | `t_closed_loop_compact.csv`, the 4H+4F row |
+| 3.6 | a 3.5 GB/s program rate matters "4% on traceA" | `t_sensitivity.csv`, `wr3.5` against `base` under drop-in on traceA (13.33 and 12.80 s) |
+| 3.7 | cost per token "−11.8%", "−9.1%", "+1.4%", "+58.7%" | `t_cost.csv`, column `Cost per token` |
+
+The run counts and core-hours in Section 3.1 come from the paper's experiment list, not from a table; see [WALKTHROUGH.md](../WALKTHROUGH.md#paper-statements-this-repository-does-not-reproduce).
 [WALKTHROUGH.md](../WALKTHROUGH.md) follows one number through these steps.

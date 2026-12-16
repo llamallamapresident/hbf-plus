@@ -4,7 +4,7 @@ hbf-plus is a fork of [TokenSim](https://github.com/pku-lemonade/TokenSim)'s `hb
 It revisits "HBF Sucks?" (arXiv 2608.11668) with swappable cache policies, a device model drawn from the published HBF simulators, and public traces.
 Each addition cites the code or paper it follows.
 Every addition is an option whose default reproduces upstream TokenSim, for dense and mixture-of-experts (MoE) models alike ([docs/hbf-plus.md](docs/hbf-plus.md#validation)).
-The paper, "HBF Might Not Suck", is [`overleaf-short/main.pdf`](overleaf-short/main.pdf); [WALKTHROUGH.md](WALKTHROUGH.md) explains how the simulator works and how each of its numbers is made.
+The paper is "HBF Might Not Suck"; [WALKTHROUGH.md](WALKTHROUGH.md) explains how the simulator works and how each of its numbers is made.
 
 ## Repository layout
 
@@ -15,14 +15,13 @@ The paper, "HBF Might Not Suck", is [`overleaf-short/main.pdf`](overleaf-short/m
 | [`data/`](data/) | Models, devices, topologies, clusters, operator tables, KV-transfer configs and the step-cost profiles ([`data/step_costs/`](data/step_costs/)) |
 | [`experiments/`](experiments/) | The experiment pipeline: systems, experiment matrix, runner, summary and analysis ([README](experiments/README.md)) |
 | [`experiments/results/summary.csv`](experiments/results/summary.csv) | One row per simulated cell, the input of every table, figure and macro |
-| [`experiments/tables/`](experiments/tables/), [`experiments/figures/`](experiments/figures/) | The analysis outputs, including `numbers.tex`, the paper's macros |
+| [`experiments/tables/`](experiments/tables/), [`experiments/figures/`](experiments/figures/) | The analysis outputs, including `numbers.tex`, which holds every number the analysis computes as a macro |
 | [`experiments/snapshot/`](experiments/snapshot/README.md) | HBF Sucks?'s own TokenSim snapshot rerun beside our fork |
 | [`experiments/calibration/`](experiments/calibration/README.md) | The comparison of simulated with measured vLLM latency on L40S GPUs |
 | [`experiments/validation/`](experiments/validation/) | Checks against upstream TokenSim and libCacheSim, and their outputs |
 | [`docs/`](docs/) | [hbf-plus.md](docs/hbf-plus.md) (every option hbf-plus adds), [step-cost.md](docs/step-cost.md), [limitations.md](docs/limitations.md), [report-map.md](docs/report-map.md) and TokenSim's own guides |
 | [`tests/`](tests/) | Known-answer tests; `test_hbfplus*.py` for the simulator changes and `test_experiments_*.py` for the pipeline |
 | [`references/`](references/) | Sources for every mechanism, parameter and dataset ([README](references/README.md)) |
-| [`overleaf-short/`](overleaf-short/) | The paper's LaTeX source; `tables/numbers.tex` there is a copy of `experiments/tables/numbers.tex` |
 
 ## Setup
 
