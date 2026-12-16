@@ -145,8 +145,9 @@ All stay below the paper's factor of two. Large batches near capacity spread
 the fixed cost, so capacity moves less. On traceA and traceB, halving HBM costs
 \PKGLOSSABPRACTICE{} and \PKGLOSSABSOTA{} of SLO capacity under drop-in
 writes, against
-\PKGLOSSABRAGGED{} under the control and \PKGLOSSABOURS{} in our runs. The
-launch count alone causes this rise.
+\PKGLOSSABRAGGED{} under the control and \PKGLOSSABOURS{} in our runs.
+% team rewrites
+Launch count alone causes the control's rise.
 % team rewrites
 With background writes, halving HBM changes capacity by \ASYNCPKGABOURS{} in
 our runs, \ASYNCPKGABRAGGED{} under the control, \ASYNCPKGABPRACTICE{} under
@@ -155,8 +156,9 @@ Real engines pay more fixed cost than
 practice. On four B200s at batch 1, SGLang and vLLM take 6.5 and 7.3\,ms per
 token~\cite{eventtensor}, against practice's 4.9\,ms.
 
+% team rewrites
 The three corrections of Section~\ref{sec:fixes} nearly cancel, and the traceA
-ratio ends at \COMPAREFIXED{}. Once I/O is batched, a 3.75 times faster flash
+ratio ends at \COMPAREFIXED{}, against \PAPERTRACEA{} as printed. Once I/O is batched, a 3.75 times faster flash
 medium changes latency by under 1\% on every trace, against
 \MEDIAASPRINTED{} without batching, so C1 fails as the paper found.
 

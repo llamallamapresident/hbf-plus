@@ -18,8 +18,10 @@ Halving HBM lengthens a decode step more as the step's fixed part falls,
 fastest engine, halving HBM lengthens a decode step \HALFONEPRACTICE{} times.
 With the best published kernels combined, the step lengthens
 \HALFONESOTA{} times and the design's latency \PAPERRATIOSOTA{} times on traceA, still
-below twofold. With all eight GPUs in one tensor-parallel group, halving HBM costs
-\PKGLOSSABOURS{} to \PKGLOSSABRAGGED{} of capacity across our latency models
+below twofold.
+% team rewrites
+With all eight GPUs in one tensor-parallel group, halving HBM costs
+\PKGLOSSABOURS{} to \PKGLOSSABRAGGED{} of capacity on traceA and traceB across our latency models
 under drop-in writes, and with one GPU per model copy it costs \WIDTHLOSS{}.
 On the production traces flash causes none of this loss. In a package larger than
 today's, HBF beside full HBM raises capacity by \MEDIAGAIN{} over SSDs when

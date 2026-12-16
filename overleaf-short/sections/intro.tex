@@ -47,8 +47,10 @@ simulator. With today's fastest
 engine, halving HBM lengthens a decode step \HALFONEPRACTICE{} times, and with
 the best published kernels combined \HALFONESOTA{} times, where HBF-2's
 latency reaches \PAPERRATIOSOTA{} times SSD12's.
-\item HBF-2's loss comes from the package. Halving HBM costs \HALFHBMLOSS{} of
-capacity in our runs at tensor-parallel width eight and \WIDTHLOSS{} at
+\item HBF-2's loss comes from the package.
+% team rewrites
+Halving HBM costs \HALFHBMLOSS{} of
+capacity over the four traces at tensor-parallel width eight and \WIDTHLOSS{} at
 width one.
 HBF beside full HBM gains \MEDIAGAIN{} when each step waits for its flash
 writes, as much as a node with no offload tier, so the gain is the SSD write
