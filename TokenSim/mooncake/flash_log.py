@@ -113,7 +113,8 @@ class EraseUnitLog:
         """Empty units for every group, each with its first unit open."""
         self._seg_of: dict[str, int] = {}
         self._seg_valid = [0] * (self.groups * rows)
-        self._seg_keys: list[set[str]] = [set() for _ in range(self.groups * rows)]
+        # Keys per unit in write order: reclaim visits them the same way every run.
+        self._seg_keys: list[dict[str, None]] = [{} for _ in range(self.groups * rows)]
         self._free = [
             deque(range(g * rows + 1, (g + 1) * rows)) for g in range(self.groups)
         ]
@@ -147,7 +148,7 @@ class EraseUnitLog:
         unit = self._open[group]
         self._seg_of[key] = unit
         self._seg_valid[unit] += blocks
-        self._seg_keys[unit].add(key)
+        self._seg_keys[unit][key] = None
         self._fill[group] += blocks
 
     def _close_open(self, group) -> None:
@@ -173,7 +174,7 @@ class EraseUnitLog:
                 self._free[group]
             )
             self._seg_valid[victim] -= blocks
-            self._seg_keys[victim].discard(key)
+            self._seg_keys[victim].pop(key, None)
             del self._seg_of[key]
             if (drop and not pinned) or force or not fits:
                 op.gc_dropped += blocks
@@ -206,7 +207,7 @@ class EraseUnitLog:
         if unit is None:
             return
         self._seg_valid[unit] -= self._blocks.get(key, 0)
-        self._seg_keys[unit].discard(key)
+        self._seg_keys[unit].pop(key, None)
         group = unit // self.seg_rows
         if unit in self._closed[group] and self._seg_valid[unit] == 0:
             self._closed[group].remove(unit)
