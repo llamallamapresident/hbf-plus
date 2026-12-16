@@ -18,10 +18,8 @@ OPERATIONS = (
     "broadcast",
 )
 
-# ``auto`` and ``custom_allreduce`` choose among the others per level:
-# ``auto`` the faster of ring and tree (NCCL's tuner), ``custom_allreduce`` the
-# faster of one_shot and direct for all-reduce (the one-shot and two-shot
-# kernels of vLLM's and TensorRT-LLM's custom all-reduce) and auto otherwise.
+# Per level, ``auto`` takes the faster of ring and tree (NCCL's tuner);
+# ``custom_allreduce`` the faster of one_shot and direct (vLLM, TensorRT-LLM).
 ALGORITHMS = ("auto", "ring", "tree", "direct", "one_shot", "custom_allreduce")
 
 EP_ALL2ALL_MODE_SCALE = {

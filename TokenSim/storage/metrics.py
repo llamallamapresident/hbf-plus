@@ -20,9 +20,8 @@ class BackendMetrics:
     write_blocks: int = 0
     write_bytes: int = 0
     write_service_seconds: float = 0.0
-    # hbf-plus counters (TokenSim/hbfplus): blocks the admission rule or the
-    # write budget refused, blocks evicted (and of those never read back), and
-    # time operations waited for a busy medium when media_queue is enabled.
+    # hbf-plus counters: blocks refused by admission or budget, evicted (and
+    # never read back), and the time operations waited for a busy medium.
     admission_rejected_blocks: int = 0
     budget_denied_blocks: int = 0
     evicted_blocks: int = 0

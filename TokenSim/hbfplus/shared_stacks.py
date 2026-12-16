@@ -62,9 +62,8 @@ class KVTierReadLane:
         if seconds <= 0.0 or tier is None:
             return 0.0
         fixed = min(fixed_seconds, seconds)
-        # OffloadTier._queued is the lane model KV reads and writes use. A
-        # tier that books programs per plane takes the weights as one read
-        # striped over every plane.
+        # OffloadTier._queued is the KV lane model; a tier that books planes
+        # takes the weights as one read striped over every plane.
         if self._striped is None or self._striped[0] is not tier:
             self._striped = (tier, self._takes_planes(tier))
         striped = {"planes": "all"} if self._striped[1] else {}

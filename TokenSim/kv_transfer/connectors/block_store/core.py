@@ -79,11 +79,8 @@ class BlockStore(TransferPaths, BlockTransferPlans, SavePath, BaseKVConnector):
         self._pending_async_puts: set[int] = set()
         self._delayed_releases: dict[int, tuple[Request, list[int]]] = {}
         self._block_releaser: Any | None = None
-        # hbf-plus write policies (docs/hbf-plus.md). write_through is
-        # TokenSim's behavior: save a prompt's missing blocks when its prefill
-        # ends. write_back saves a block only when the GPU prefix cache evicts
-        # it, as SGLang HiCache's write_back policy and the demotion rule of
-        # "Characterizing HBF for LLM Serving" (arXiv 2609.39131) do.
+        # hbf-plus write policy: write_through (TokenSim) saves at prefill end;
+        # write_back saves on GPU eviction (SGLang HiCache, arXiv 2609.39131).
         self._write_back = self.options.write_policy == "write_back"
         self._gpu_to_pool: dict[Any, PoolKey] = {}
         self._gpu_hits: dict[Any, int] = {}
@@ -94,6 +91,9 @@ class BlockStore(TransferPaths, BlockTransferPlans, SavePath, BaseKVConnector):
             if self.options.save_async
             else None
         )
+        self._held_until: dict[str, float] = (
+            {}
+        )  # block -> when its async write frees it
 
     def _bind_service(self, world_size, owner=None, contributor=None):
         self.service = get_mooncake_service(
@@ -108,11 +108,13 @@ class BlockStore(TransferPaths, BlockTransferPlans, SavePath, BaseKVConnector):
         self.service.store.register_storage_stats(self.mooncake_stats)
 
     def attach_kv_cache_manager(self, manager) -> None:
+        """hbf-plus: under write_back, hear about GPU prefix-cache evictions."""
         self._kv_manager = manager
         if self._write_back:
             manager.on_evict = self._on_gpu_evict
 
     def _on_gpu_evict(self, gpu_key) -> None:
+        """Queue an evicted prompt block for demotion if it had enough GPU hits."""
         pool_key = self._gpu_to_pool.pop(gpu_key, None)
         hits = self._gpu_hits.pop(gpu_key, 0)
         if pool_key is None:
@@ -270,9 +272,8 @@ class BlockStore(TransferPaths, BlockTransferPlans, SavePath, BaseKVConnector):
 
     def start_load_kv(self) -> float:
         latency = 0.0
-        # hbf-plus overlap_loads: every load of the step is issued at once and
-        # the step waits for the slowest; the media queue still serializes
-        # bytes. Otherwise loads run one after another (TokenSim).
+        # hbf-plus overlap_loads issues every load at once and waits for the
+        # slowest; otherwise loads run one after another (TokenSim).
         overlap = self.options.overlap_loads
         for plan in self._own_plans(self._metadata.loads):
             keys = self._pool_keys_from_plan(plan)
@@ -288,29 +289,32 @@ class BlockStore(TransferPaths, BlockTransferPlans, SavePath, BaseKVConnector):
             before = latency
             latency = max(latency, done) if overlap else latency + done
             # The wait this load adds to the step (its whole latency in turn).
-            share = latency - before
-            self.stats.record_transfer(
-                blocks=plan.blocks,
-                bytes_=plan.bytes,
-                latency=done,
-                kind="load",
-                blocking_latency=share,
-            )
-            self.mooncake_stats.record_transfer(
-                bytes_=plan.bytes,
-                latency=done,
-                kind="store_load",
-                blocking_latency=(
-                    0.0
-                    if plan.async_transfer and self.options.transfer_overlap
-                    else share
-                ),
-            )
-            self.mooncake_stats.record_pool_keys(plan.keys)
+            self._record_plan(plan, done, latency - before, "load")
         if self.options.load_async and self.options.transfer_overlap:
             self.mooncake_stats.pending_async_jobs += len(self._metadata.loads)
             return 0.0
         return latency
+
+    def _record_plan(self, plan, latency: float, blocking_latency: float, kind: str):
+        """Record a load or save plan and its share of the step in both stats."""
+        self.stats.record_transfer(
+            blocks=plan.blocks,
+            bytes_=plan.bytes,
+            latency=latency,
+            kind=kind,
+            blocking_latency=blocking_latency,
+        )
+        self.mooncake_stats.record_transfer(
+            bytes_=plan.bytes,
+            latency=latency,
+            kind=f"store_{kind}",
+            blocking_latency=(
+                0.0
+                if plan.async_transfer and self.options.transfer_overlap
+                else blocking_latency
+            ),
+        )
+        self.mooncake_stats.record_pool_keys(plan.keys)
 
     def request_finished(
         self,

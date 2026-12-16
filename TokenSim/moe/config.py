@@ -20,9 +20,8 @@ class RoutingConfig:
     # hbf-plus: "empirical" routing reads a measured expert-popularity profile
     # (a JSON list of shares, assigned to experts in a seeded order).
     profile: str | None = None
-    # hbf-plus: how the analytical MoE operator counts the experts whose weights
-    # a step reads. "pairs" is upstream TokenSim's min(local experts, token-expert
-    # pairs); "expected" is the expected number of distinct experts touched.
+    # hbf-plus: experts whose weights an MoE step reads: "pairs" (upstream's
+    # min(local experts, token-expert pairs)) or "expected" distinct experts.
     expert_count: str = "pairs"
 
     def __post_init__(self) -> None:

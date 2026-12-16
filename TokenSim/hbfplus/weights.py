@@ -187,9 +187,8 @@ class HBFWeightStreamingBackend(LatencyBackend):
         self.steps = 0
         # Bytes read from HBF-resident weights, for read-disturb wear.
         self.read_bytes = 0.0
-        # With share_stacks: the KV tier's read lane (shared_stacks.py), set
-        # by the worker once its connector exists, and the time weight reads
-        # waited for it.
+        # share_stacks: the KV tier's read lane, set by the worker once its
+        # connector exists, and the time weight reads waited for it.
         self.lane = None
         self.lane_wait_seconds = 0.0
 

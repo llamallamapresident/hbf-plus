@@ -116,9 +116,8 @@ class EraseUnitLog:
         while len(self._free[group]) < self.reserve_segments:
             before = self._free_blocks(group)
             self._collect(group, now, op, channel, force=stalled)
-            # One-block keys always gain space. Multi-block keys can strand
-            # the tail of a unit, or every live key can be pinned; after a
-            # pass that gains nothing the next victim is dropped outright.
+            # A pass can gain nothing (stranded unit tails, pinned keys); the
+            # next pass then drops its victim outright.
             stalled = self._free_blocks(group) <= before
 
     def _free_blocks(self, group) -> int:

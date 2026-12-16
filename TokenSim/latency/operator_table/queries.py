@@ -94,10 +94,8 @@ class OperatorQueries:
                     full_flops, 4.0 * batch * q_len * full_keys * self.q_dim_local
                 )
             if base.flops > 0:
-                # hbf-plus: under a step-cost profile's ragged_attention the
-                # chunk launches once, so only the rest scales; otherwise the
-                # launch is 0 and this is TokenSim's scaling, bit for bit
-                # (TokenSim/hbfplus/step_cost.py).
+                # hbf-plus: under ragged_attention the launch is paid once and
+                # only the rest scales; otherwise launch is 0 (TokenSim's scaling).
                 launch = (
                     prefix_attention_launch_us(self.device.analytical)
                     if estimate.match_type == "analytical"

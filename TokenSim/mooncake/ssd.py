@@ -137,8 +137,8 @@ class OffloadTier(EraseUnitLog):
         return pages / threshold if threshold else 0.0
 
     # ------------------------------------------------------------------
-    # Plane bookings (media_rw="plane", media_erase). A key's pages take the
-    # next planes of its group in turn; programs and erases hold their planes.
+    # Plane bookings (media_rw="plane", media_erase): a key's pages take the
+    # next planes of its group; programs and erases hold their planes.
 
     def _init_planes(self) -> FlashPlanes | None:
         """Plane bookings under ``media_rw: plane`` or ``media_erase``, else None."""
@@ -427,9 +427,8 @@ class OffloadTier(EraseUnitLog):
         """
         depth = self.config.media_queue_depth
         if depth > 1:
-            # The fixed latency runs from issue, overlapped with up to
-            # ``depth`` outstanding commands; the bytes wait for the lane. A
-            # command held behind a program starts its fixed latency after it.
+            # Fixed latency runs from issue (or after a program it waits out),
+            # overlapped with up to ``depth`` commands; the bytes wait for the lane.
             first = media if media > start else issue_at
             done = max(first + fixed, start) + transfer
             self._busy_until[lane] = max(done, start + fixed / depth)

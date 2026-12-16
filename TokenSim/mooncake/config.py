@@ -96,34 +96,23 @@ class MooncakeConfig:
     # Bytes of asynchronous writes a rank keeps in flight before a step waits
     # (TokenSim/hbfplus/write_buffer.py). None never waits.
     async_write_buffer_bytes: int | None = None
-    # hbf-plus device fidelity (docs/hbf-plus.md, "Device model"). Defaults
-    # keep TokenSim's timing.
-    # Where the offload tier sits: "store" prices every transfer as a
-    # cross-node store transfer plus the host link (TokenSim); "local" is a
-    # node-local tier behind the host PCIe link; "package" is on-package HBF
-    # reached over its own package link.
+    # hbf-plus device model (docs/hbf-plus.md, Device model); defaults keep
+    # TokenSim's timing. offload_path: "store" (TokenSim), "local", "package".
     offload_path: str = "store"
     package_link_latency_us: float = 0.1
     # Issue a step's loads (and blocking saves) together instead of in turn.
     overlap_loads: bool = False
     # Outstanding I/Os per medium: fixed latency overlaps across this many.
     media_queue_depth: int = 1
-    # Reads and programs on one medium: "split" lanes (TokenSim, or an SSD
-    # with program suspend), one "shared" FIFO, or "read_priority" where a
-    # read still waits for the page program in service (no suspend).
+    # How reads and programs share a medium: "split" (TokenSim), "shared",
+    # "read_priority" (a read waits out the program) or "plane".
     media_rw: str = "split"
-    # Erase-unit reclaim of the flash log: "none" (write amplification 1),
-    # "drop" the reclaimed segment's live blocks, or "copy" them (measured WAF).
+    # Erase-unit reclaim of the flash log: "none" (WAF 1), "drop" or "copy".
     gc_mode: str = "none"
     gc_reserve: float = 0.05
-    # Flash timing after HBFSim (docs/hbf-plus.md, "Device model"): the
-    # erase unit ("stripe": one block on every plane, or "block": one block
-    # on each plane of a key-wide group), a reserve in erase blocks per plane
-    # that replaces gc_reserve, and a block erase before each block's first
-    # program. media_rw="plane" makes reads wait for their planes.
-    gc_unit: str = "stripe"
-    gc_reserve_blocks: int | None = None
-    media_erase: bool = False
+    gc_unit: str = "stripe"  # or "block": an erase block per plane of a key-wide group
+    gc_reserve_blocks: int | None = None  # erase blocks per plane; replaces gc_reserve
+    media_erase: bool = False  # erase each block before its first program
     # Read-disturb reclaim: page reads per block before a rewrite (None: off).
     read_reclaim_threshold: float | None = None
 
