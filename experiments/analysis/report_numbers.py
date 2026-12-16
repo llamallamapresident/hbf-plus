@@ -90,7 +90,19 @@ def write_numbers(rows, caps, costs, fixes, async_caps=None, more=None):
             geo_ratio({**caps, **base_async}, "8H+SSD4 async") - 1
         )
         values["ASYNCRATIO"] = f"{costs.get('extra', {}).get('async_ratio', 1.0):.2f}"
-    base = [caps[("8H+SSD4", t)][0] for t in TRACES if ("8H+SSD4", t) in caps]
+        values["ASYNCHALFHBF"] = pct(1 - geo_ratio(async_caps, "4H+4F", base="8H+4F"))
+    # Halving HBM with either flash tier (4H+SSD4 over 8H+SSD4, 4H+4F over 8H+4F), under both write timings.
+    halves = [1 - geo_ratio(caps, "4H+SSD4"), 1 - geo_ratio(caps, "4H+4F", base="8H+4F")]
+    if async_caps:
+        halves += [
+            1 - geo_ratio(async_caps, "4H+SSD4"),
+            1 - geo_ratio(async_caps, "4H+4F", base="8H+4F"),
+        ]
+    halves = [h for h in halves if not math.isnan(h)]
+    values["HALFHBMLOSS"] = (
+        f"{100 * min(halves):.0f} to {100 * max(halves):.0f}{PCT}" if halves else "n/a"
+    )
+    base =[caps[("8H+SSD4", t)][0] for t in TRACES if ("8H+SSD4", t) in caps]
     values["BASECAPS"] = (
         ", ".join(f"{v:.3g}" for v in base[:-1]) + f" and {base[-1]:.3g}"
         if len(base) > 1

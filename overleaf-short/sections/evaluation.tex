@@ -165,8 +165,8 @@ Adding HBF beside full HBM gains \MEDIAGAIN{} (\RANGETRACES{} across the
 traces), more than the \SSDSIXTEENGAIN{} that sixteen SSDs gain and as much
 as a node with no offload tier (Section~\ref{sec:writes}). \textsf{4H+4F},
 which makes both changes, loses \HBFTWOLOSS{}, or \ASYNCHBFTWOLOSS{} with
-background writes, and sustains 14\% less than \textsf{8H+4F}, so
-halving HBM costs 14 to 16\% with either flash tier. HBF-2 therefore loses
+background writes, and sustains \ASYNCHALFHBF{} less than \textsf{8H+4F}, so
+halving HBM costs \HALFHBMLOSS{} with either flash tier. HBF-2 therefore loses
 only because it gives up HBM. Today's B200 package has no room for
 \textsf{8H+4F}, so HBF must replace some HBM. Under drop-in writes,
 \textsf{7H+1F},
