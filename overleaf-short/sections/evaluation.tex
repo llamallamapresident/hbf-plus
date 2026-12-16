@@ -187,14 +187,18 @@ loses \BWONLYLOSS{} of SLO capacity and halving only the KV room loses
 \ROOMONLYLOSS{}, against \ROOMBWPKGLOSS{} when both halve.
 % team rewrites
 This differs from \hbfsucks, which locates the loss in the near tier's room to
-admit requests; at width one, where the loss grows to \WIDTHLOSS{}, the KV room
-causes most of it on traceA instead.
+admit requests.
 Today's B200 package has no room for
 \textsf{8H+4F}, so HBF must replace some HBM. Under drop-in writes,
 \textsf{7H+1F},
 \textsf{6H+2F}, \textsf{5H+3F} and \textsf{3H+5F} sustain \SPLITSEVENCAP{},
 \SPLITSIXCAP{}, \SPLITFIVECAP{} and \SPLITTHREECAP{} times the baseline's load,
 and with background writes every split falls below it.
+% team rewrites
+With background writes, \textsf{7H+1F} keeps \SPLITSEVENASYNC{} of the
+baseline's load and changes cost per token by \SPLITSEVENASYNCCOST{}, breaking
+even at an HBF price of \SPLITSEVENASYNCBREAKEVEN{} per GB, and every larger
+split costs more per token than the baseline.
 
 \begin{figure*}[t]
 \centering
@@ -299,7 +303,11 @@ at a time on \textsf{4H+4F} at the middle load. Read bandwidth from 25 to
 traceA), because drop-in writes block the step. Five whole HBF parameter sets
 move the gain of \textsf{8H+4F} over \textsf{8H+SSD4} by at most
 \RANGEPARAMS{} points. The write timing, the SSD write budget and the
-latency model move it by \RANGEFACTORS{} points. Kernel latencies measured
+latency model move it by \RANGEFACTORS{} points.
+% team rewrites
+When both tiers must meet a five-year write budget, the drop-in gain falls
+from \MEDIAGAIN{} to \BUDGETMEDIAGAIN{}.
+Kernel latencies measured
 with vLLM on a stock B200 halve the full-HBM systems' capacity but keep their
 order, and 128- or 512-token blocks move capacity by under 3\%. Against a real
 vLLM server on one L40S GPU, the analytical model came within 4\% of the median

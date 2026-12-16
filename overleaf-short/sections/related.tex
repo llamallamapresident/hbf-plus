@@ -17,7 +17,9 @@ model derives HBF's break-even price analytically~\cite{hbfcost}.
 TokenSimV3's HBF nodes, which raise the throughput of 128 agents 3.05 to 3.69
 times over an SSD node~\cite{tokensimv3}, have half that node's HBM, so their
 counterpart here is \textsf{4H+4F}, which sustains 0.57 times the baseline's
-agent sessions, and we have not reconciled the two.
+agent sessions. The measures differ: TokenSimV3 reports throughput at a fixed
+number of agents, and we report the agent sessions sustained at a fixed latency
+target.
 
 \paragraph{Fixed step cost.} Megakernels run a model's forward pass as one
 persistent kernel and remove most launch gaps~\cite{hazymegakernel,mpk,eventtensor}.
