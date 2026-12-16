@@ -16,6 +16,7 @@ measure SLO capacity run E2's or E3C's load grid (capacity_loads).
 * E4D: E4's flash eviction and admission with blocking (drop-in) writes.
 * E6Z, E6R: MoE routing skew beyond Zipf 1 and more EPLB copies; control E6.
 * SMOKEX: every arm above except AGXW once on the 400-request window.
+* NOTIER: a node with no offload tier (admission "never"); control E2.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ from matrix_robust import (
     WEKA_CLOSED,
     agentx_args,
 )
-from systems import DEFAULT, POLICIES, cxl, dram, hbf
+from systems import DEFAULT, POLICIES, System, cxl, dram, hbf
 
 FULL_HBM_CODER = (0.9, 1.0, 1.2)  # as EXTRA and E3C give full-HBM systems
 
@@ -383,3 +384,37 @@ def SMOKEX():
                 )
             )
     return cells
+
+
+# NOTIER's loads: the two points of E2's grid with EXTRA on each side of the
+# no-tier node's 95% crossing, so the analysis interpolates between them.
+NOTIER_LOADS = {
+    "traceA": (1.75, 2),
+    "traceB": (1.75, 2),
+    "coder": (0.8, 0.9),
+    "thinking": (0.5, 0.75),
+}
+
+
+def NOTIER():
+    """A node with no offload tier: 8 HBM stacks, at E2's loads around its crossings.
+
+    The store admits no block (policy "off": admission_policy "never"), so no
+    step saves or loads KV and the GPU's prefix cache is the only cache. E2's
+    8H+SSD4 and 8H+4F are the controls.
+    """
+    from matrix import TRACES
+
+    system = System(name="8H", hbm_stacks=8, tier="none")
+    return [
+        cell(
+            "NOTIER",
+            system,
+            "off",
+            trace=t,
+            load=x,
+        )
+        for t in TRACES
+        for x in capacity_loads(t, system, "dropin")
+        if x in NOTIER_LOADS[t]
+    ]

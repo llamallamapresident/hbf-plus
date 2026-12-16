@@ -22,9 +22,20 @@ function, in the order ``run.py --list`` prints them.
 from __future__ import annotations
 
 from cells import cell, renamed
-from matrix_coverage import AGXW, BUDGET, DRAM, E4D, E6D, E6P, E6R, E6Z, SMOKEX
+from matrix_coverage import (
+    AGXW,
+    BUDGET,
+    DRAM,
+    E4D,
+    E6D,
+    E6P,
+    E6R,
+    E6Z,
+    NOTIER,
+    SMOKEX,
+)
 from matrix_fixed import FIXED
-from matrix_moe import E6, E6B, EPLB, ROUTING
+from matrix_moe import E6, E6B, E6F, EPLB, ROUTING
 from matrix_robust import AGX, MEAS, MEASA
 from matrix_scenarios import SCEN, TORNADO
 from matrix_public import (
@@ -453,5 +464,7 @@ EXPERIMENTS = {
         E6R,
         E6P,
         FIXED,
+        NOTIER,
+        E6F,
     )
 }

@@ -418,4 +418,5 @@ POLICIES = {
         "write_policy": "write_back",
         "write_back_min_hits": 1,
     },
+    "off": {"admission_policy": "never"},  # no block saved or loaded (NOTIER)
 }
