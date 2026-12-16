@@ -1,6 +1,6 @@
 """Known answers for the DRAM cost model and the step-cost analysis.
 
-``experiments/analysis/cost.py`` prices a host-DRAM tier per node and finds the
+``experiments/analysis/prices.py`` prices a host-DRAM tier per node and finds the
 DRAM price at which it costs the same per token as 8H+SSD4.
 ``experiments/analysis/step_cost.py`` reads each step-cost profile's FIXED
 cells apart from the other profile's, and ``common.slo_capacity`` interpolates
@@ -22,9 +22,9 @@ TIB_GB = 2**40 / 1e9
 
 
 def load_cost():
-    # analysis/__init__ imports matplotlib, so load cost.py on its own.
+    # analysis/__init__ imports matplotlib, so load prices.py on its own.
     spec = importlib.util.spec_from_file_location(
-        "dram_cost_model", ROOT / "experiments" / "analysis" / "cost.py"
+        "dram_cost_model", ROOT / "experiments" / "analysis" / "prices.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

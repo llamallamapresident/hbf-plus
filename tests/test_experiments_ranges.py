@@ -1,4 +1,4 @@
-"""Known-answer tests for the range figures (experiments/analysis/ranges.py)."""
+"""Known-answer tests for Figure 1 and t_ranges (analysis/package.py, analysis/robustness.py)."""
 
 import csv
 import importlib.util
@@ -29,9 +29,9 @@ def caps_of(capacities, censored=None):
 @unittest.skipUnless(HAS_MATPLOTLIB, "matplotlib not installed")
 class SpanTest(unittest.TestCase):
     def setUp(self):
-        from analysis import ranges
+        from analysis import package
 
-        self.ranges = ranges
+        self.ranges = package
 
     def test_trace_ratios_skip_censored_and_missing(self):
         caps = caps_of(
@@ -80,9 +80,9 @@ class SpanTest(unittest.TestCase):
 @unittest.skipUnless(HAS_MATPLOTLIB, "matplotlib not installed")
 class RangeNumbersTest(unittest.TestCase):
     def test_macros_in_percent_and_points(self):
-        from analysis import ranges
+        from analysis import package, robustness
 
-        span = ranges.span
+        span = package.span
         factors = [
             ("Workload (4 traces)", span({"thinking": 1.021, "traceB": 1.229}), True),
             ("Write timing", span({"async": 1.004, "drop-in": 1.129}), True),
@@ -92,7 +92,7 @@ class RangeNumbersTest(unittest.TestCase):
             ("Parameter sets, coder", span({"a": 1.113, "b": 1.116}), False),
         ]
         self.assertEqual(
-            ranges.range_numbers(factors),
+            robustness.range_numbers(factors),
             {
                 "RANGETRACES": r"2.1 to 22.9\%",
                 "RANGEFACTORS": "7.4 to 12.5",
@@ -104,7 +104,8 @@ class RangeNumbersTest(unittest.TestCase):
 @unittest.skipUnless(HAS_MATPLOTLIB, "matplotlib not installed")
 class FigureTest(unittest.TestCase):
     def test_figures_and_table_from_synthetic_results(self):
-        from analysis import common, ranges
+        from analysis import common
+        from analysis import package as ranges
 
         base = {("8H+SSD4", t): 10.0 for t in TRACES}
         arm = {("8H+4F", t): v for t, v in zip(TRACES, (11.0, 12.0, 10.5, 10.0))}

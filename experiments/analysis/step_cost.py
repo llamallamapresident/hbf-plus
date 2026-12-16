@@ -19,10 +19,9 @@ import statistics
 import sys
 from pathlib import Path
 
-from .common import capacity_table, write_table
-from .dram_cost import signed
-from .package import geometric_mean
-from .paper import in_slo_e2e_ratios
+from .common import capacity_table, geometric_mean, write_table
+from .cost import signed
+from .reproduction import in_slo_e2e_ratios
 
 EXPERIMENTS = Path(__file__).resolve().parents[1]
 TRACES = ("traceA", "traceB")
@@ -175,13 +174,6 @@ def table_step_cost(rows):
             "HBF-2 / SSD12",
         ],
         out,
-        header_tex=[
-            r"& \multicolumn{4}{c}{Decode step} & \multicolumn{4}{c}{Capacity"
-            r" vs \textsf{8H+SSD4}} & \\",
-            r"\cmidrule(lr){2-5}\cmidrule(lr){6-9}",
-            r"Model & ms & Fixed & Half & Range & \textsf{4H+SSD4} & \textsf{4H+4F}"
-            r" & \textsf{8H+4F} & \textsf{DRAM1T} & HBF-2 \\",
-        ],
     )
     return step_cost_numbers(values)
 
@@ -225,3 +217,8 @@ def step_cost_numbers(values) -> dict:
         )
         macros.update({k: v for k, v in found.items() if v is not None})
     return macros
+
+
+def results(rows):
+    """Write t_step_cost; return the step-cost macros."""
+    return table_step_cost(rows)

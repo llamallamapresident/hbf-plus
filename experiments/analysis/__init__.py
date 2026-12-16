@@ -1,80 +1,40 @@
-"""Figures and tables from experiments/results/summary.csv.
+"""The analysis flow: summary.csv -> one module per result category -> tables, Figure 1 and numbers.tex.
 
-``main`` writes PDF figures to experiments/figures/ (with PNG copies of the
-README's figures) and CSV tables to experiments/tables/ (with LaTeX copies of
-the report's tables). Every figure uses one y-axis, the same
-categorical colors in a fixed order per system (never cycled), and marker
-shapes as a second cue. ``experiments/analyze.py`` runs it, and the package
-expects ``experiments/`` on ``sys.path`` because the public-trace analyses
-read ``matrix.EXTERNAL``.
-
-Modules by experiment: ``paper`` (E1, E1C, E1M), ``package`` (E2, E2B,
-WINDOWS), ``policies`` (E3, E4), ``device`` (E5, ABL, BLOCK), ``moe`` (E6,
-E6B), ``traces`` (CALX, X1, X2), ``robust`` (AGX, MEAS, MEASA),
-``splits`` (E2S, E3CS), ``token_cost`` (cost per token and its price
-sensitivity, priced by ``cost``), the final runs' coverage experiments in
-``coverage`` (DRAM, BUDGET, AGXW, E4D), ``weights`` (E6D, E6P, E6Z, E6R)
-and ``scenario_sets`` (SCEN, TORNADO), ``ranges`` (each headline result's
-floor, ceiling and center), ``dram_cost`` (host DRAM against HBF per token),
-``step_cost`` (FIXED: the step-cost profiles), and ``report_numbers``
-(numbers.tex).
+``main`` runs the categories in the order of the paper's evaluation and writes every macro they return.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-# ``common`` selects the Agg backend, so it is imported before any module that
-# imports pyplot.
+# ``common`` selects the Agg backend, so it is imported before any module that imports pyplot.
 from . import common
-from .coverage import coverage_numbers
-from .device import fig_sensitivity
-from .moe import fig_moe
-from .package import fig_capacity, fig_windows, table_capacity_policies
-from .paper import media_sweep, table_paper_fix
-from .policies import fig_endurance, fig_eviction, fig_policies
-from .ranges import range_figures
-from .report_numbers import write_numbers
-from .robust import robust_numbers, table_closed_loop, table_measured
-from .scenario_sets import scenario_numbers
-from .splits import table_splits
-from .dram_cost import table_dram_cost
-from .step_cost import table_step_cost
-from .token_cost import fig_cost
-from .traces import fig_traces, trace_stats_table
+from . import agents, cost, moe, package, reproduction, robustness, step_cost, writes
 
 
-def main(figs: Path | str | None = None, tables: Path | str | None = None) -> None:
-    """Write every figure and table and print the report's numbers.
+def write_numbers(values: dict) -> None:
+    """numbers.tex: one LaTeX macro per value, \\newcommand{\\NAME}{value}."""
+    lines = ["\\newcommand{\\" + k + "}{" + v + "}" for k, v in values.items()]
+    (common.TABLES / "numbers.tex").write_text("\n".join(lines) + "\n")
 
-    ``figs`` and ``tables`` replace the experiments/figures and
-    experiments/tables output directories.
-    """
+
+def main(figs: Path | str | None = None, tables: Path | str | None = None) -> dict:
+    """Write every table, Figure 1 and numbers.tex; ``figs`` and ``tables`` redirect the output."""
     if figs is not None:
         common.FIGS = Path(figs)
     if tables is not None:
         common.TABLES = Path(tables)
     rows = common.load_rows()
-    media_sweep(rows)
-    fixes = table_paper_fix(rows) or []
-    caps = fig_capacity(rows)
-    async_caps = table_capacity_policies(rows, caps)
-    fig_policies(rows)
-    fig_endurance(rows)
-    fig_eviction(rows)
-    fig_sensitivity(rows)
-    fig_moe(rows)
-    fig_windows(rows)
-    costs = fig_cost(rows, caps, async_caps)
-    ranges = range_figures(rows, caps, async_caps)
-    fig_traces(rows)
-    trace_stats_table()
-    robust = robust_numbers(table_closed_loop(rows), table_measured(rows))
-    robust.update(table_splits(rows))
-    robust.update(coverage_numbers(rows))
-    robust.update(scenario_numbers(rows))
-    robust.update(table_dram_cost(rows, caps, async_caps))
-    robust.update(table_step_cost(rows))
-    robust.update(ranges)
-    print(write_numbers(rows, caps, costs, fixes, async_caps, robust))
+    caps, async_caps = package.capacities(rows)  # drop-in and background-write capacity
+    values = reproduction.results(rows)  # 1: HBF-2 against SSD12
+    values.update(package.results(rows, caps, async_caps))  # 2: packages, Figure 1
+    values.update(writes.results(rows))  # 3: write policies and endurance
+    values.update(cost.results(rows, caps, async_caps))  # 4: DRAM and cost
+    values.update(step_cost.results(rows))  # 5: fixed step cost
+    values.update(robustness.results(rows, caps, async_caps))  # 6: robustness
+    values.update(agents.results(rows))  # 7: agents and public traces
+    values.update(moe.results(rows))  # 8: MoE weights in HBF
+    write_numbers(values)
+    print(values)
     print("figures ->", common.FIGS, "tables ->", common.TABLES)
+    return values

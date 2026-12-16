@@ -77,19 +77,6 @@ class PadIds:
         return list(range(start, start + count))
 
 
-class Interner:
-    """Map hashable keys to dense integers in first-appearance order."""
-
-    def __init__(self) -> None:
-        self.ids: dict = {}
-
-    def __call__(self, key) -> int:
-        value = self.ids.get(key)
-        if value is None:
-            value = self.ids[key] = len(self.ids)
-        return value
-
-
 def percentile(sorted_values: list[float], q: float) -> float:
     """Linear-interpolation percentile (numpy's default) of sorted data."""
     if not sorted_values:

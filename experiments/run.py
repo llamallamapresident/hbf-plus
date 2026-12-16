@@ -1,25 +1,16 @@
-"""Run experiment cells in parallel and keep every input next to its output.
+"""Run experiment cells in parallel; each cell folder keeps its inputs in settings/ and its outputs beside them.
 
     python experiments/run.py --list                      # experiments and cell counts
     python experiments/run.py E2 E3 --workers 12          # run (skips finished cells)
     python experiments/run.py E2 --shard 0/2              # half of E2 (for a second machine)
     python experiments/run.py E2 --match coder_wfull_x0.5 # only cells whose id contains this
 
-Each cell writes experiments/results/<experiment>/<cell>/ with cluster.json,
-kv_transfer.json, cell.json (the cell's settings), cmd.txt (the TokenSim
-command), log.txt, status.json and result.json (TokenSim's result), plus
-missing_shapes.json when an operator-table backend met shapes its tables lack.
-A cell is finished when result.json exists. cell.json records the code
-revision under ``code_version``: the git commit and whether files outside the
-results differ from it (``dirty``), or, in a checkout without .git, the
-CODE_VERSION file that experiments/aws/launch.py writes into its code package.
-
-Every cell uses the same latency model (TokenSim's analytical rooflines, the
-only backend that sees a change of HBM bandwidth, with the measured all-reduce
-of the hgx_b200_8x_xdr_measured node), the same scheduler limits
-and open-loop arrivals at the trace's own timestamps, scaled by the load. The
-robustness cells of matrix_robust.py override the latency model or the
-workload through their extra arguments, which come after COMMON_ARGS.
+A cell folder experiments/results/<experiment>/<cell>/ holds settings/ (cluster.json and
+kv_transfer.json, TokenSim's inputs; cell.json, the cell's settings and code revision; cmd.txt, the
+TokenSim command), then log.txt, status.json and result.json (TokenSim's result), plus
+missing_shapes.json when an operator-table backend met shapes its tables lack. Cells run before
+settings/ existed keep the four input files at the folder's top. A cell is finished when
+result.json exists.
 """
 
 from __future__ import annotations
@@ -44,6 +35,7 @@ sys.path.insert(0, str(ROOT / "examples/storage/hbf"))
 sys.path.insert(0, str(ROOT))
 
 import matrix  # noqa: E402
+from summarize import SETTINGS  # noqa: E402
 from systems import cluster_config, kv_transfer_config, topology_for  # noqa: E402
 
 RESULTS = ROOT / "experiments/results"
@@ -52,7 +44,11 @@ MODELS = {
     "qwen3-32b": ("data/models/qwen3-32b.yaml", False),
     "qwen3-235b": ("data/models/qwen3-235b-a22b.yaml", True),
 }
-# Held fixed in every cell (only the named knob changes between arms).
+# Held fixed in every cell (only the named knob changes between arms): TokenSim's analytical
+# rooflines (the only backend that sees a change of HBM bandwidth, with the measured all-reduce of
+# the hgx_b200_8x_xdr_measured node), the same scheduler limits, and
+# open-loop arrivals at the trace's own timestamps scaled by the load. The robustness cells of
+# matrix_robust.py override the latency model or the workload through extra arguments after these.
 COMMON_ARGS = [
     "--batching",
     "paged-attn",
@@ -95,7 +91,11 @@ def git_version(root: Path = ROOT) -> dict | None:
 
 @functools.cache
 def code_version() -> dict:
-    """The code revision recorded in every cell.json."""
+    """The code revision recorded in every cell.json.
+
+    The git commit and whether files outside the results differ (``dirty``), or, in a checkout
+    without .git, the CODE_VERSION file that experiments/aws/launch.py writes into its package.
+    """
     version = git_version()
     if version is None and CODE_VERSION.exists():
         version = json.loads(CODE_VERSION.read_text())
@@ -103,6 +103,7 @@ def code_version() -> dict:
 
 
 def cell_dir(cell: dict, results: Path = RESULTS) -> Path:
+    """The cell's folder: ``results``/<experiment>/<id>/."""
     return results / cell["experiment"] / cell["id"]
 
 
@@ -117,19 +118,8 @@ def trace_path(cell: dict) -> Path:
     return ROOT / f"dataset/windows/{cell['trace']}_w{cell['window']}.jsonl"
 
 
-def prepare(cell: dict, results: Path = RESULTS) -> list[str]:
-    out = cell_dir(cell, results)
-    out.mkdir(parents=True, exist_ok=True)
-    model_path, is_moe = MODELS[cell["model"]]
-    cluster = cluster_config(
-        cell["system"],
-        model_is_moe=is_moe,
-        hbf_weights=cell.get("hbf_weights"),
-        topology=topology_for(cell.get("extra_args", [])),
-    )
-    kv = kv_transfer_config(cell["system"], cell["policy"])
-    (out / "cluster.json").write_text(json.dumps(cluster, indent=1))
-    (out / "kv_transfer.json").write_text(json.dumps(kv, indent=1))
+def cell_record(cell: dict) -> dict:
+    """The cell's settings as stored in cell.json, with node size and code revision."""
     meta = {k: v for k, v in cell.items() if k != "system"}
     meta["system"] = cell["system"].name
     # TokenSim simulates the TP group through rank 0 (systems.py): node-level
@@ -137,17 +127,39 @@ def prepare(cell: dict, results: Path = RESULTS) -> list[str]:
     meta["gpus"] = 8
     meta["as_printed"] = cell["system"].as_printed
     meta["code_version"] = code_version()
-    (out / "cell.json").write_text(json.dumps(meta, indent=1, default=str))
+    return meta
+
+
+def write_settings(cell: dict, settings: Path) -> None:
+    """Write TokenSim's cluster.json and kv_transfer.json and the cell's cell.json."""
+    _, is_moe = MODELS[cell["model"]]
+    cluster = cluster_config(
+        cell["system"],
+        model_is_moe=is_moe,
+        hbf_weights=cell.get("hbf_weights"),
+        topology=topology_for(cell.get("extra_args", [])),
+    )
+    kv = kv_transfer_config(cell["system"], cell["policy"])
+    (settings / "cluster.json").write_text(json.dumps(cluster, indent=1))
+    (settings / "kv_transfer.json").write_text(json.dumps(kv, indent=1))
+    (settings / "cell.json").write_text(
+        json.dumps(cell_record(cell), indent=1, default=str)
+    )
+
+
+def tokensim_command(cell: dict, settings: Path, out: Path) -> list[str]:
+    """The benchmark.py command that replays the cell's trace at its load into out/res/."""
+    model_path, _ = MODELS[cell["model"]]
     trace = trace_path(cell)
-    args = [
+    return [
         sys.executable,
         str(ROOT / "benchmark.py"),
         "--model",
         str(ROOT / model_path),
         "--cluster",
-        str(out / "cluster.json"),
+        str(settings / "cluster.json"),
         "--kv_transfer_config",
-        str(out / "kv_transfer.json"),
+        str(settings / "kv_transfer.json"),
         "--dataset_path",
         str(trace),
         # Exactly the file's requests: TokenSim repeats a trace to reach a
@@ -161,16 +173,21 @@ def prepare(cell: dict, results: Path = RESULTS) -> list[str]:
         *COMMON_ARGS,
         *cell.get("extra_args", []),
     ]
-    (out / "cmd.txt").write_text(" ".join(args))
+
+
+def prepare(cell: dict, results: Path = RESULTS) -> list[str]:
+    """Create the cell folder, write its settings/ and return the TokenSim command."""
+    out = cell_dir(cell, results)
+    settings = out / SETTINGS
+    settings.mkdir(parents=True, exist_ok=True)
+    write_settings(cell, settings)
+    args = tokensim_command(cell, settings, out)
+    (settings / "cmd.txt").write_text(" ".join(args))
     return args
 
 
-def run_cell(cell: dict, results: Path = RESULTS) -> tuple[str, str, float]:
-    """Run one cell into ``results``/<experiment>/<id>/ unless it is finished."""
-    out = cell_dir(cell, results)
-    if (out / "result.json").exists():
-        return cell["id"], "skip", 0.0
-    args = prepare(cell, results)
+def simulate(args: list[str], out: Path) -> tuple[int, float]:
+    """Run the TokenSim command with its output in out/log.txt; return exit code and wall seconds."""
     env = dict(
         os.environ, PYTHONPATH=str(ROOT / "examples/storage/hbf"), OMP_NUM_THREADS="1"
     )
@@ -179,23 +196,36 @@ def run_cell(cell: dict, results: Path = RESULTS) -> tuple[str, str, float]:
         code = subprocess.call(
             args, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, env=env
         )
-    wall = time.time() - start
+    return code, time.time() - start
+
+
+def collect_result(out: Path, code: int) -> str:
+    """Move TokenSim's result file to out/result.json and drop out/res/; return the status."""
     # Open-loop runs write result_<qps>.json, AgentX replays agentx_c<n>.json.
     results = glob.glob(str(out / "res" / "result_*.json"))
     results += glob.glob(str(out / "res" / "agentx_c*.json"))
-    if code == 0 and results:
-        shutil.move(results[0], out / "result.json")
-        # Shapes an operator-table backend could not answer from measurements.
-        for missing in glob.glob(str(out / "res" / "missing_shapes_*.json")):
-            shutil.move(missing, out / "missing_shapes.json")
-        shutil.rmtree(out / "res", ignore_errors=True)
-        status = "ok"
-    else:
-        status = f"exit {code}"
+    if code != 0 or not results:
+        return f"exit {code}"
+    shutil.move(results[0], out / "result.json")
+    # Shapes an operator-table backend could not answer from measurements.
+    for missing in glob.glob(str(out / "res" / "missing_shapes_*.json")):
+        shutil.move(missing, out / "missing_shapes.json")
+    shutil.rmtree(out / "res", ignore_errors=True)
+    return "ok"
+
+
+def run_cell(cell: dict, results: Path = RESULTS) -> tuple[str, str, float]:
+    """Run one cell into ``results``/<experiment>/<id>/ unless it is finished."""
+    out = cell_dir(cell, results)
+    if (out / "result.json").exists():
+        return cell["id"], "skip", 0.0
+    code, wall = simulate(prepare(cell, results), out)
+    status = collect_result(out, code)
     (out / "status.json").write_text(
         json.dumps({"status": status, "wall_s": round(wall, 1)})
     )
     return cell["id"], status, wall
+
 
 
 def main():

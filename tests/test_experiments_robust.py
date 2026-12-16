@@ -17,9 +17,9 @@ for path in (ROOT / "experiments", ROOT / "experiments" / "traces"):
 
 
 def load_cost():
-    # analysis/__init__ imports matplotlib, so load cost.py on its own.
+    # analysis/__init__ imports matplotlib, so load prices.py on its own.
     spec = importlib.util.spec_from_file_location(
-        "robust_cost", ROOT / "experiments" / "analysis" / "cost.py"
+        "robust_cost", ROOT / "experiments" / "analysis" / "prices.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

@@ -1,4 +1,4 @@
-"""Known-answer tests for the coverage analyses (experiments/analysis/coverage.py,
+"""Known-answer tests for the capacity ratios (analysis/common.py) and DRAM tiers (analysis/cost.py,
 weights.py and scenario_sets.py)."""
 
 import importlib.util
@@ -16,17 +16,17 @@ HAS_MATPLOTLIB = importlib.util.find_spec("matplotlib") is not None
 @unittest.skipUnless(HAS_MATPLOTLIB, "matplotlib not installed")
 class RatioTest(unittest.TestCase):
     def setUp(self):
-        from analysis import coverage
+        from analysis import common
 
-        self.coverage = coverage
+        self.common = common
 
     def test_uncensored_ratio(self):
-        text, value = self.coverage.ratio((3.0, "", []), (2.0, "", []))
+        text, value = self.common.ratio((3.0, "", []), (2.0, "", []))
         self.assertEqual(text, "1.500")
         self.assertEqual(value, 1.5)
 
     def test_censored_sides_give_bounds_without_values(self):
-        ratio = self.coverage.ratio
+        ratio = self.common.ratio
         # The arm met the SLO at every load: its capacity is at least 3.
         self.assertEqual(ratio((3.0, "high", []), (2.0, "", []))[0], ">1.500")
         # The control met it at every load: the ratio is at most 1.5.
@@ -41,15 +41,15 @@ class RatioTest(unittest.TestCase):
     def test_ratio_row_skips_bounds_in_the_mean(self):
         arms = {("A", "traceA"): (2.0, "", []), ("A", "traceB"): (3.0, "high", [])}
         controls = {("B", "traceA"): (1.0, "", []), ("B", "traceB"): (1.5, "", [])}
-        row, values = self.coverage.ratio_row(["x"], arms, "A", controls, "B")
+        row, values = self.common.ratio_row(["x"], arms, "A", controls, "B")
         self.assertEqual(row, ["x", "2.000", ">2.000", "n/a", "n/a", "2.000"])
         self.assertEqual(values, [2.0])
 
     def test_report_formats(self):
         self.assertEqual(
-            self.coverage.percent_range([0.997, 1.024]), r"$-$0.3 to +2.4\%"
+            self.common.percent_range([0.997, 1.024]), r"$-$0.3 to +2.4\%"
         )
-        self.assertEqual(self.coverage.percent_range([1.005, 1.228]), r"0.5 to 22.8\%")
+        self.assertEqual(self.common.percent_range([1.005, 1.228]), r"0.5 to 22.8\%")
 
 
 if __name__ == "__main__":
@@ -68,12 +68,12 @@ def dram_row(system, trace, hits):
 @unittest.skipUnless(HAS_MATPLOTLIB, "matplotlib not installed")
 class DramTierTest(unittest.TestCase):
     def setUp(self):
-        from analysis import coverage
+        from analysis import cost
 
-        self.coverage = coverage
+        self.cost = cost
 
     def test_join_words(self):
-        join = self.coverage.join_words
+        join = self.cost.join_words
         self.assertEqual(join(["traceA"]), "traceA")
         self.assertEqual(join(["traceA", "coder"]), "traceA and coder")
         self.assertEqual(
@@ -88,7 +88,7 @@ class DramTierTest(unittest.TestCase):
             dram_row("8H+DRAM1T", "thinking", 12),  # one hit makes the trace wet
             dram_row("4H+DRAM1T", "coder", 0),  # another system
         ]
-        self.assertEqual(self.coverage.dry_traces(rows, "8H+DRAM1T"), ["traceA"])
+        self.assertEqual(self.cost.dry_traces(rows, "8H+DRAM1T"), ["traceA"])
 
     def test_tier_numbers(self):
         dram = {
@@ -99,7 +99,7 @@ class DramTierTest(unittest.TestCase):
             (4, "DRAM1T", "async"): [0.5, 0.5],  # half HBM is left out
         }
         rows = [dram_row("8H+DRAM1T", "coder", 0)]
-        values = self.coverage.dram_tier_numbers(rows, dram)
+        values = self.cost.dram_tier_numbers(rows, dram)
         self.assertEqual(values["DRAMTIERGAIN"], r"10.0 to 20.0\%")
         self.assertEqual(values["DRAMTIERASYNC"], r"1.0\%")
         self.assertEqual(values["DRAMDRY"], "coder")
