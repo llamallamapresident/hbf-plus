@@ -150,6 +150,19 @@ def write_numbers(rows, caps, costs, fixes, async_caps=None, more=None):
     for name, policy in (("WIDTHLOSS", "dropin"), ("ASYNCWIDTHLOSS", "async")):
         loss = [1 - width_cap(t, "4H+SSD4", policy) / width_cap(t, "8H+SSD4", policy) for t in ("traceA", "coder")]
         values[name] = "n/a" if any(map(math.isnan, loss)) else f"{100 * min(loss):.0f} to {pct(max(loss))}"
+    # ROOMBW: on traceA (drop-in, loads 0.05 apart) the half package's loss
+    # against 8H+SSD4, and the losses of HBM bandwidth alone and KV room alone.
+    roombw = capacity_table(
+        rows, "ROOMBW", ["8H+SSD4", "4H+SSD4", "8H+SSD4bw400", "4H+SSD4bw800"], traces=("traceA",)
+    )
+    bracketed = {s: c for (s, _), (c, censored, _) in roombw.items() if not censored}
+    for name, system in (
+        ("ROOMBWPKGLOSS", "4H+SSD4"),
+        ("BWONLYLOSS", "8H+SSD4bw400"),
+        ("ROOMONLYLOSS", "4H+SSD4bw800"),
+    ):
+        ok = system in bracketed and "8H+SSD4" in bracketed
+        values[name] = f"{100 * (1 - bracketed[system] / bracketed['8H+SSD4']):.1f}{PCT}" if ok else "n/a"
     values["GRIDMEDIA"] = grid_bracket(rows, "8H+4F")
     values["GRIDPKG"] = grid_bracket(rows, "4H+SSD4")
     eight = costs.get("rows", {}).get("8H+4F")

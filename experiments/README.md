@@ -106,10 +106,10 @@ Each cell writes `experiments/results/<experiment>/<cell id>/`.
 
 A cell is finished when `result.json` exists.
 A cell takes 1 to 30 minutes of one core.
-The matrix has 6,118 single-node cells, 116 of them SMOKE and SMOKEX.
+The matrix has 6,126 single-node cells, 116 of them SMOKE and SMOKEX.
 The 5,297 finished cells of the final runs of 12/11/2026 took about 1,368 core-hours by their recorded wall times (`sim_wall_s`).
 FIXED's 758 cells, run on 12/13/2026, took about 122 more.
-NOTIER's 8 cells, run on 12/15/2026 on a laptop (Apple M4 Pro, 48 GB) one or two at a time, took about 1.1 more, and WIDTH's 48 cells, run the same day on the same laptop two at a time, about 1.1 more, so `summary.csv` holds 6,111 finished cells.
+NOTIER's 8 cells, run on 12/15/2026 on a laptop (Apple M4 Pro, 48 GB) one or two at a time, took about 1.1 more, WIDTH's 48 cells, run the same day on the same laptop two at a time, about 1.1 more, and ROOMBW's 8 cells, run the same way, about 0.5 more, so `summary.csv` holds 6,119 finished cells.
 The 1,425 finished cells of the coverage experiments (SMOKEX aside) took about 374 of them, and the 1,422 cells of SCEN and TORNADO about 443.
 Machines short of memory can rerun failed cells with fewer workers.
 An AGX cell holds all 392 WEKA trees in memory and peaks near 4 GB, so AGX needs at most one worker per 4 GB of memory.
@@ -208,6 +208,7 @@ Credentials come from the AWS command-line interface's configuration (`AWS_SHARE
 | FIXED | the package controls, host DRAM in place of the SSDs and the paper's HBF-2 against SSD12 under the `practice` and `sota` step-cost profiles and the `ragged` control, on traceA and traceB | 758 |
 | NOTIER | a node with no offload tier (8 HBM stacks, the store admits no block), at the two E2 loads around its crossing on each Bailian trace | 8 |
 | WIDTH | the half package at tensor-parallel width 1: 8H+SSD4 and 4H+SSD4 as eight one-GPU replicas, on traceA and coder, drop-in and asynchronous saves | 48 |
+| ROOMBW | the half package's two changes one at a time on traceA with drop-in saves (96 GiB at 8 TB/s, 192 GiB at 4 TB/s) beside 8H+SSD4 and 4H+SSD4, at the two loads 0.05 apart around each crossing | 8 |
 
 FIXED (`matrix_fixed.py`) asks how the fixed per-step cost changes the cost of halving HBM.
 Each cell's label names its step-cost profile ([docs/step-cost.md](../docs/step-cost.md)), and the cells without a profile are those of E2, E3C, DRAM and E1.
@@ -229,7 +230,7 @@ Every cell holds the following conventions.
 - Tensor parallelism over one 8-GPU B200 node (TP8; WIDTH runs width 1), with expert parallelism over the same GPUs (EP8) for the MoE model.
   The analytical cells use the `hgx_b200_8x_xdr_measured` topology, which prices the all-reduce from the B200's measured vLLM custom all-reduce and every other collective as upstream ([operator-latency-model.md](../docs/operator-latency-model.md#b200-measured-all-reduce)).
   The measured arms of MEAS and MEASA keep upstream's `hgx_b200_8x_xdr`.
-  Every row of the committed `summary.csv` except those of NOTIER and WIDTH ran on `hgx_b200_8x_xdr`, as its cells' `cluster.json` files record, because the measured topology was added after those runs.
+  Every row of the committed `summary.csv` except those of NOTIER, WIDTH and ROOMBW ran on `hgx_b200_8x_xdr`, as its cells' `cluster.json` files record, because the measured topology was added after those runs.
   A rerun of an analytical cell with the current matrix prices its all-reduces lower and differs from the committed row.
 - The device model of `systems.py` ([docs/hbf-plus.md](../docs/hbf-plus.md#device-model)) on every default system, none of it on the paper's systems as printed, and one piece at a time in E1C and ABL.
 
@@ -314,6 +315,13 @@ Replicas 0 to 2 run at the two loads around each arm's 95% crossing.
 E2 and E3C are the controls at width 8.
 `python experiments/run.py WIDTH --workers 2`, then `python experiments/summarize.py --only WIDTH` and `python experiments/analyze.py`, rerun it.
 Its 48 cells took about 68 minutes of one core on an Apple M4 Pro laptop, and each peaked under 1.5 GB of memory.
+
+ROOMBW asks which of the half package's two changes, KV room or HBM bandwidth, loses its capacity at width 8.
+`4H+SSD4bw800` is 4H+SSD4 with 8H's 8 TB/s (`b200_sxm_4hbm_bw800`), and `8H+SSD4bw400` is 8H+SSD4 with 4H's 4 TB/s (`b200_sxm_8hbm_bw400`); each device file is its B200 base with the other package's HBM bandwidth.
+On traceA with drop-in saves, the two arms, 8H+SSD4 and 4H+SSD4 each run the two loads 0.05 apart around their 95% crossing, so the four capacities share one load spacing (E2's grid steps by 0.25).
+`analysis/report_numbers.py` writes each arm's loss against 8H+SSD4: `ROOMBWPKGLOSS` for 4H+SSD4, `BWONLYLOSS` for 192 GiB at 4 TB/s and `ROOMONLYLOSS` for 96 GiB at 8 TB/s.
+`python experiments/run.py ROOMBW --workers 2`, then `python experiments/summarize.py --only ROOMBW` and `python experiments/analyze.py`, rerun it.
+Its 8 cells took about 31 minutes of one core on an Apple M4 Pro laptop, two at a time, and each peaked under 5 GB of memory.
 
 ## Figures and tables
 
