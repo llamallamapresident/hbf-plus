@@ -339,7 +339,7 @@ class OperatorTableLatencyBackend(StepComposition, OperatorQueries, LatencyBacke
             ),
         }
         # hbf-plus: name the step-cost profile a run used, if any
-        # (TokenSim/hbfplus/step_cost.py); runs without one keep their fields.
+        # (TokenSim/hbfplus/step_cost.py); the field is absent when no profile is set.
         source = self.device.analytical_source_id
         if "+step_cost:" in source:
             description["step_cost_profile"] = source.rsplit("+step_cost:", 1)[1]

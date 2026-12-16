@@ -78,7 +78,7 @@ python experiments/analyze.py
 A checkout that holds only some cell folders adds an experiment with `--only`, which keeps every other row as it is.
 
 Each cell writes `experiments/results/<experiment>/<cell id>/`, with its four input files in a `settings/` subfolder.
-Cells run before `settings/` existed keep those files at the folder's top; `summarize.py` and the other readers accept both layouts.
+`summarize.py` reads the four files from the folder's top when `settings/` is absent.
 
 - `settings/cluster.json` and `settings/kv_transfer.json` are TokenSim's inputs, built by `systems.py`.
 - `settings/cmd.txt` is the exact TokenSim command, which reruns the cell outside the runner.
@@ -86,9 +86,7 @@ Cells run before `settings/` existed keep those files at the folder's top; `summ
 - `settings/cell.json` holds the cell's settings and its code revision (`code_version`).
   The revision is the git commit and whether files other than results differ from it (`dirty`).
   A checkout without `.git` reads the `CODE_VERSION` file that `aws/launch.py` writes into its code package.
-  Cells run before the field existed do not record it.
-  Three of them rerun with later code reproduced their committed `result.json` exactly, apart from wall time.
-  `summarize.py` copies the revision into the `code_commit` and `code_dirty` columns of `summary.csv`, which stay empty for cells that do not record it.
+  `summarize.py` copies the revision into the `code_commit` and `code_dirty` columns of `summary.csv`, which stay empty when `cell.json` records no revision.
 - `log.txt` and `status.json` record the run, and `result.json` is TokenSim's result.
 
 A cell is finished when `result.json` exists.

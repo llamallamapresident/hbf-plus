@@ -2,6 +2,7 @@
 
 Each converter writes TokenSim's 16-token JSONL under `dataset/external/`, which git ignores.
 This file keeps each converter's source, revision, checksums, license, raw schema and conversion rule.
+Each section is plain text in docstring style: double backticks mark code, and "this script" means the converter the heading names.
 Raw downloads are untrusted data, so run the converters with `python -I`.
 
 ## Output format and block expansion (`trace_common.py`)

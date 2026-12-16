@@ -13,9 +13,8 @@ SYSTEMS = {**DEFAULT, **STRONG_SSD}
 # Closed-loop WEKA trees under dataset/external/ (traces/weka_closed.py).
 WEKA_CLOSED = "weka_062126/weka_062126_closed_ctx128k_blksz_16.jsonl"
 AGX_SYSTEMS = ("8H+SSD4", "4H+4F", "8H+4F", "8H+SSD16", "4H+SSD4")
-# Concurrent trees. Short local replays put 8H+SSD4 with drop-in saves at 98%
-# of requests within the SLO with 32 trees and 89% with 64, so the grid
-# brackets the 90% point of every system.
+# Concurrent trees, chosen from short local replays so the grid brackets the 90%
+# point of every system (experiments/tables/t_closed_loop_long.csv).
 AGX_CONCURRENCY = (16, 24, 32, 40, 48, 56, 64, 80, 96)
 AGX_WINDOW_S = 3600  # measured issue window after the cache warmup
 AGX_WORKLOAD_SEED = 42  # warmup snapshots, as in docs/agentx.md
@@ -73,9 +72,9 @@ STOCK_DEVICE = "b200_sxm"
 # The full-HBM systems sustain coder above 0.8x, so their grid continues
 # there, as EXTRA does for E2 and E2B.
 CODER_EXTRA = (0.9, 1.0, 1.2)
-# The tables make attention 2.3x slower and TBT 3.4x longer (traceA, 30 min, 1.0x), so the measured arm
-# saturates lower; these grids bracket 30-minute 8H+SSD4 replays (traceA 99% in SLO at 1.0x, 56% at 1.25x,
-# traceB 90% at 1.0x, coder 98% at 0.4x, thinking 100/93/63% at 0.15/0.2/0.3x). The analytical arm keeps E2's.
+# The tables make attention slower and TBT longer, so the measured arm saturates lower; these grids
+# bracket the saturation of 30-minute 8H+SSD4 replays (t_measured.csv has the full runs). The
+# analytical arm keeps E2's.
 MEASURED_LOADS = {
     "traceA": (0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5),
     "traceB": (0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.25),

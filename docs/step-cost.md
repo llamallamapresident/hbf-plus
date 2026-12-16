@@ -76,7 +76,7 @@ Under `practice` that chunk's step drops from 100 to 15 ms, and the main runs' m
 Both profiles set the key, and the main runs do not, so the main runs charge more fixed time per step than either profile at high load and on long cached prefixes.
 The `ragged` profile (`data/step_costs/ragged.yaml`) sets only this key on the main runs' model, so it measures what the accounting alone changes.
 
-A run without a profile reads none of these keys and gives the same results as before.
+A run without a profile reads none of these keys, so the profiles change no other run's results.
 `tests/test_step_cost.py` checks the loader, the fallbacks and every profile value by hand, and `experiments/rerun_sample.py` reproduces committed cells exactly.
 
 ## `practice`: what production engines run today

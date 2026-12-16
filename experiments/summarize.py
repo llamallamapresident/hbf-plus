@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "experiments/results"
-SETTINGS = "settings"  # subfolder of a cell folder holding its inputs (older cells keep them at the top)
+SETTINGS = "settings"  # subfolder of a cell folder holding its inputs (read from the folder's top when absent)
 # MLPerf Inference server limits for Llama-2-70B (mlcommons.org, Inference v4.0): a request meets
 # the SLO with TTFT <= 2 s and mean time between tokens <= 0.2 s; a load is sustained when 95% of
 # requests meet both.
@@ -32,7 +32,7 @@ DWPD_RATING_YEARS = 5  # SSD DWPD ratings are stated over a 5-year warranty
 
 
 def settings_file(folder: Path, name: str) -> Path:
-    """A cell's input file, under settings/ or, for older cells, at the folder's top."""
+    """A cell's input file, under settings/ or, when that is absent, at the folder's top."""
     path = folder / SETTINGS / name
     return path if path.exists() else folder / name
 
@@ -64,7 +64,7 @@ def dwpd_pe_cycles(dwpd_rating, capacity_bytes, rated_capacity_bytes=None):
 
 def rated_capacity_bytes(media):
     """Bytes the DWPD rating is stated on, for the devices the rank sees (None: the modeled capacity).
-    Older results lack ``dwpd_capacity_bytes`` and take it from the preset, times ``stacks``.
+    A result without ``dwpd_capacity_bytes`` takes it from the preset, times ``stacks``.
     """
     rated = media.get("dwpd_capacity_bytes")
     if rated is None and media.get("preset"):
@@ -260,7 +260,7 @@ def moe_fields(result) -> dict:
 
 def run_fields(folder, cell) -> dict:
     """Wall time of the run and the code version from cell.json.
-    Both version fields are empty for cells run before run.py recorded them.
+    Both version fields are empty when cell.json records no version.
     """
     fields = {}
     status = folder / "status.json"

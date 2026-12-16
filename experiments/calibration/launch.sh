@@ -16,8 +16,8 @@
 #   bash experiments/calibration/launch.sh collect smoke|full
 #       copy the results to experiments/calibration/measured/<date>-<mode>/
 # AWS_PROFILE must name the calibration account's profile. The script refuses to guess.
-# BUCKET defaults to cs2430-runs-<account>. PROFILE_NAME (instance role, default cs2430-box) or
-# PROFILE_ARN, PROJECT_TAG (default cs2430), REGION (default us-east-1). BOX=1gpu or 4gpu launches
+# BUCKET defaults to hbfplus-runs-<account>. PROFILE_NAME (instance role, default hbfplus-box) or
+# PROFILE_ARN, PROJECT_TAG (default hbfplus), REGION (default us-east-1). BOX=1gpu or 4gpu launches
 # one box. MARKET_4GPU (default on-demand: a spot interruption would cost the whole run) and
 # MARKET_1GPU (default spot). PROBE_LOADS_* override the smoke probe. A paid run comes from a
 # committed tree. Every launch is refused when the full stop-time cost of every ledgered launch
@@ -29,9 +29,9 @@ cd "$(dirname "$0")/../.."
 export AWS_PROFILE
 REGION="${REGION:-us-east-1}"
 MODE="${1:?usage: launch.sh check|smoke|full|status|collect}"
-TAG="${PROJECT_TAG:-cs2430}"
+TAG="${PROJECT_TAG:-hbfplus}"
 BOXES="${BOX:-1gpu 4gpu}"
-PROFILE_NAME="${PROFILE_NAME:-cs2430-box}"
+PROFILE_NAME="${PROFILE_NAME:-hbfplus-box}"
 MARKET_4GPU="${MARKET_4GPU:-on-demand}"
 MARKET_1GPU="${MARKET_1GPU:-spot}"
 PROBE_LOADS_1GPU="${PROBE_LOADS_1GPU:-0.1 0.2 0.3 0.4 0.6}"
@@ -46,7 +46,7 @@ KIT_FILES="experiments/calibration/on_instance.sh experiments/calibration/engine
 if [ -n "${PROFILE_ARN:-}" ]; then PROFILE="Arn=$PROFILE_ARN"; else PROFILE="Name=$PROFILE_NAME"; fi
 
 instance_type() { [ "$1" = 4gpu ] && echo g6e.12xlarge || echo g6e.xlarge; }
-hourly() { [ "$1" = g6e.12xlarge ] && echo 10.49264 || echo 1.861; }  # AWS price list, 11/24/2026
+hourly() { [ "$1" = g6e.12xlarge ] && echo 10.49264 || echo 1.861; }  # AWS on-demand price list, us-east-1
 vcpus() { [ "$1" = 4gpu ] && echo 48 || echo 4; }
 market() { [ "$1" = 4gpu ] && echo "$MARKET_4GPU" || echo "$MARKET_1GPU"; }
 registered_loads() {  # $1 box: the loads in registration.json, formatted as the subset names are
@@ -187,7 +187,7 @@ preflight_quota() {  # each market's G and VT vCPU quota against the boxes that 
 }
 
 BUCKET="${BUCKET:-}"
-if [ -z "$BUCKET" ] && [ "$MODE" != status ]; then BUCKET="cs2430-runs-$(account)"; fi
+if [ -z "$BUCKET" ] && [ "$MODE" != status ]; then BUCKET="hbfplus-runs-$(account)"; fi
 KIT="s3://$BUCKET/hbf-plus/calibration/kit-$(git rev-parse --short HEAD)"
 case "$MODE" in
 check)
@@ -220,7 +220,7 @@ smoke|full)
   trap 'rm -f "${UD:-}"; rmdir "$LOCK" 2>/dev/null || true' EXIT
   reserved=$(committed_bound) && adding=$(launch_bound "$MODE")
   if awk -v s="$reserved" -v a="$adding" -v b="$BUDGET" 'BEGIN { exit !(s + a > b) }'; then
-    fail "budget: $reserved dollars reserved for earlier launches, plus $adding for this $MODE, passes $BUDGET" "raise BUDGET only with Simon's approval"
+    fail "budget: $reserved dollars reserved for earlier launches, plus $adding for this $MODE, passes $BUDGET" "raise BUDGET deliberately"
   fi
   if [ "$FAILS" -gt 0 ]; then echo "preflight: $FAILS FAIL. Nothing uploaded, nothing launched." >&2; exit 1; fi
   for f in $KIT_FILES; do aws s3 cp --only-show-errors "$f" "$KIT/"; done

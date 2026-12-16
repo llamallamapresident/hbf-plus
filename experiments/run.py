@@ -6,7 +6,7 @@
     python experiments/run.py E2 --match coder_wfull_x0.5 # only cells whose id contains this
 
 A cell folder results/<experiment>/<cell>/ holds settings/ (cell.json, cluster.json, kv_transfer.json,
-cmd.txt), log.txt, status.json and result.json; older cells keep the settings files at the top.
+cmd.txt), log.txt, status.json and result.json.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ sys.path.insert(0, str(ROOT))
 
 import matrix  # noqa: E402
 from summarize import SETTINGS  # noqa: E402
-from systems import cluster_config, kv_transfer_config, topology_for  # noqa: E402
+from systems import GPUS, cluster_config, kv_transfer_config, topology_for  # noqa: E402
 
 RESULTS = ROOT / "experiments/results"
 CODE_VERSION = ROOT / "CODE_VERSION"  # written by aws/launch.py into its package
@@ -116,7 +116,7 @@ def cell_record(cell: dict) -> dict:
     meta["system"] = cell["system"].name
     # TokenSim simulates the TP group through rank 0 (systems.py): node-level
     # write volume is GPUS x the rank's, and an as-printed tier is node-wide.
-    meta["gpus"] = 8
+    meta["gpus"] = GPUS
     meta["as_printed"] = cell["system"].as_printed
     meta["code_version"] = code_version()
     return meta
@@ -217,7 +217,6 @@ def run_cell(cell: dict, results: Path = RESULTS) -> tuple[str, str, float]:
         json.dumps({"status": status, "wall_s": round(wall, 1)})
     )
     return cell["id"], status, wall
-
 
 
 def main():

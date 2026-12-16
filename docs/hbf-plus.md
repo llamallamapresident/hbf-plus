@@ -328,7 +328,7 @@ When a prompt save or a write-back demotion would raise the bytes in flight abov
 A write larger than the bound therefore waits until all but the bound's bytes of it are written.
 TokenSim saves a prompt as one write when its prefill ends, so a long prompt can exceed the bound on its own, while a vLLM store job covers only one step's blocks.
 
-- Unset (default), the step never waits, as before the buffer existed.
+- Unset (default), the step never waits.
 - `0` makes every asynchronous write hold the step until it completes, the same wait as `save_async: false`.
 - A bound in between makes only bursts wait.
 

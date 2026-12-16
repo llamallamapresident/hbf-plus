@@ -370,7 +370,7 @@ class OffloadTier(EraseUnitLog, MediaLanes):
             "tier_planes": self._planes.planes if self._planes is not None else None,
         }
         if self.budget is not None:
-            # Only budgeted runs carry it, so other results keep their fields.
+            # The field is written only when a budget is set.
             description["write_budget_capacity_bytes"] = self.budget_capacity_bytes
         return description
 

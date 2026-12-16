@@ -81,8 +81,8 @@ class LaunchTest(unittest.TestCase):
         self.assertEqual(user_data.count("\nrun_pass "), 1)
 
     def test_project_tag_comes_from_setup(self):
-        _, tags = launch_one({**SETUP, "project_tag": "cs2430"})
-        self.assertEqual(tags["project"], "cs2430")
+        _, tags = launch_one({**SETUP, "project_tag": "other-project"})
+        self.assertEqual(tags["project"], "other-project")
         self.assertEqual(tags["Name"], "hbfplus-shardsmoke0")
 
     def test_project_tag_default(self):

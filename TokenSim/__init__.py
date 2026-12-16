@@ -1,7 +1,8 @@
 """TokenSim, a deterministic event simulator for LLM serving workloads.
 
 Flow: request trace -> scheduler -> step latency -> KV store and flash tier -> metrics.
-An import finder keeps ``TokenSim.*`` in this checkout (CONTRIBUTING.md).
+Scripts import the TokenSim of the checkout they sit in: an import finder resolves ``TokenSim.*``
+only on this package's path (CONTRIBUTING.md).
 """
 
 from __future__ import annotations

@@ -216,9 +216,9 @@ class QueueDepthTest(unittest.TestCase):
     def test_read_behind_program_pays_its_own_fixed_latency(self):
         # A 1 s program + 1 s transfer write at 10 s holds the program lane
         # until 12 s. A read at 10.5 s waits out the program in service until
-        # 11 s, then needs its 1 s fixed latency and 1 s transfer: 13 s. With
-        # 32 outstanding I/Os the read used to overlap its fixed latency with
-        # the wait and end at 12.5 s.
+        # 11 s, then needs its 1 s fixed latency and 1 s transfer: 13 s, also
+        # with 32 outstanding I/Os (no overlap of the fixed latency with the wait,
+        # which would end it at 12.5 s).
         for depth in (1, 32):
             t = flash_tier({"write_latency_us": 1e6}, media_rw="read_priority")
             t.config.media_queue_depth = depth
