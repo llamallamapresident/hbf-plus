@@ -26,7 +26,7 @@ milliseconds to every decode step of the snapshot. `fork.py` runs `paper-HBF2` a
 
 ## Results (Apple M4 Pro)
 
-| Simulator | Fixed per-step cost | HBF-2 mean (s) | SSD12 mean (s) | HBF-2 / SSD12 | Report |
+| Simulator | Fixed per-step cost | HBF-2 mean (s) | SSD12 mean (s) | HBF-2 / SSD12 | Paper |
 |---|---|---|---|---|---|
 | Snapshot `0b8d751` | none (its roofline) | 1.3604 | 0.7167 | 1.898 | 1.93 |
 | Snapshot `0b8d751` | 7.8 ms per decode step | 4.2864 | 3.6615 | 1.171 | 1.18 |
@@ -37,7 +37,7 @@ The simulators are deterministic, so a rerun prints the same digits. The spread 
 `experiments/snapshot/windows.sh` reruns every cell on the first 1,200 requests of each of traceA's five 20-minute
 windows (`experiments/traces/prepare_windows.py`), about 4 minutes.
 
-| HBF-2 / SSD12 | w0 | w1 | w2 | w3 | w4 | Report |
+| HBF-2 / SSD12 | w0 | w1 | w2 | w3 | w4 | Paper |
 |---|---|---|---|---|---|---|
 | Snapshot, no fixed cost | 1.898 | 1.882 | 1.886 | 1.873 | 1.867 | 1.93 |
 | Snapshot, 7.8 ms per decode step | 1.171 | 1.164 | 1.167 | 1.163 | 1.161 | 1.18 |
