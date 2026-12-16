@@ -13,9 +13,9 @@ The paper's table of mechanisms lists these under the offload tier.
 
 | Change | Option | Code | Tests | Details |
 |---|---|---|---|---|
-| Access path: HBF pays its package link, node SSDs sit behind the host's PCIe link | `offload_path`, `package_link_latency_us` | `TokenSim/mooncake/ssd.py`, `kv_transfer/connectors/block_store/paths.py` | `test_hbfplus_device.py` | [Access path](hbf-plus.md#access-path) |
-| Overlapped I/O with up to 32 commands in flight | `overlap_loads`, `media_queue_depth` | `TokenSim/mooncake/ssd.py` | `test_hbfplus_device.py` | [Overlapped loads](hbf-plus.md#overlapped-loads-and-queue-depth) |
-| Reads wait behind programs on their planes | `media_rw: plane` | `TokenSim/mooncake/ssd.py`, `flash_planes.py` | `test_hbfplus_flash.py` | [Planes](hbf-plus.md#planes) |
+| Access path: HBF pays its package link, node SSDs sit behind the host's PCIe link | `offload_path`, `package_link_latency_us` | `TokenSim/mooncake/config.py` (options), `kv_transfer/connectors/block_store/paths.py` | `test_hbfplus_device.py` | [Access path](hbf-plus.md#access-path) |
+| Overlapped I/O with up to 32 commands in flight | `overlap_loads`, `media_queue_depth` | `kv_transfer/connectors/block_store/core.py`, `saves.py` (overlapped loads), `TokenSim/mooncake/media_lanes.py` (`_book_lane`) | `test_hbfplus_device.py` | [Overlapped loads](hbf-plus.md#overlapped-loads-and-queue-depth) |
+| Reads wait behind programs on their planes | `media_rw: plane` | `TokenSim/mooncake/media_lanes.py` (`_on_planes`), `flash_planes.py` | `test_hbfplus_flash.py` | [Planes](hbf-plus.md#planes) |
 | Reclaim by erase unit and the 2 ms erase | `gc_mode`, `gc_unit`, `gc_reserve_blocks`, `media_erase` | `TokenSim/mooncake/flash_log.py`, `ssd.py` | `test_hbfplus_flash.py` | [Space reclaim](hbf-plus.md#space-reclaim) |
 | Read reclaim after about 10^6 reads | `read_reclaim_threshold` | `TokenSim/mooncake/ssd.py` | `test_hbfplus_device.py` | [Read reclaim](hbf-plus.md#read-reclaim) |
 | Command credits | `offload.config.command_credits` | `examples/storage/hbf/tokensim_hbf/backend.py` | `test_hbfplus_flash.py` | [Command credits](hbf-plus.md#command-credits) |
@@ -37,14 +37,14 @@ The paper's table of mechanisms lists these under the offload tier.
 | Correction | Option | Code | Tests | Details |
 |---|---|---|---|---|
 | Each rank gets its share of the flash tier, and write volumes scale back to the node | tier sizing | `experiments/systems.py` | `test_hbfplus.py` | [Tensor parallelism and tier sizing](hbf-plus.md#tensor-parallelism-and-tier-sizing) |
-| A request's blocks form one I/O | `batch_io` | `TokenSim/mooncake/ssd.py` | `test_hbfplus_device.py` | [Batched I/O](hbf-plus.md#batched-io) |
+| A request's blocks form one I/O | `batch_io` | `TokenSim/mooncake/media_lanes.py` (`batch`, `_service`) | `test_hbfplus_device.py` | [Batched I/O](hbf-plus.md#batched-io) |
 | Each tier travels its own link | `offload_path` | as the access path above | `test_hbfplus_device.py` | [Access path](hbf-plus.md#access-path) |
 
 ## Latency model
 
 | Change | Option | Code | Tests | Details |
 |---|---|---|---|---|
-| All-reduce priced from vLLM's measured B200 kernel | topology `hgx_b200_8x_xdr_measured` | `TokenSim/comm/collectives.py`, `data/topologies/` | `test_measured_b200.py` | [README](../README.md) |
+| All-reduce priced from vLLM's measured B200 kernel | topology `hgx_b200_8x_xdr_measured` | `TokenSim/comm/collectives.py`, `data/topologies/` | `test_measured_b200.py` | [B200 measured all-reduce](operator-latency-model.md#b200-measured-all-reduce) |
 | Fixed step cost of production engines and of the best published techniques, and the attention-launch control | `--step_cost_profile practice`, `sota` or `ragged` | `TokenSim/hbfplus/step_cost.py`, `data/step_costs/` | `test_step_cost.py` | [Fixed per-step cost](step-cost.md) |
 | One attention launch per phase, and one per prefix-hit chunk whatever its prefix | `ragged_attention: 1` in a step-cost profile | `TokenSim/hbfplus/step_cost.py` (`ragged_attention_saving_us`, `prefix_attention_launch_us`), `latency/operator_table/backend.py`, `queries.py` | `test_step_cost.py` | [Fixed per-step cost](step-cost.md#how-a-profile-changes-the-simulator) |
 | Decode step broken into its parts, and the kernel optimization ladder | none, a script | `experiments/step_breakdown.py`, `kernel_ladder.py` | `test_step_breakdown.py`, `test_kernel_ladder.py` | [Fixed per-step cost](step-cost.md) |

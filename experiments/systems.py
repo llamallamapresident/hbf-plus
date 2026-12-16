@@ -44,15 +44,15 @@ class System:
     preset: str | None = None
     devices: float = 0  # per GPU, or per node when shared_pool
     shared_pool: bool = (
-        False  # one pool for the node's GPUs (SSDs, the paper's HBF tier)
+        False  # one pool for the node's GPUs (SSDs, HBF Sucks?'s HBF tier)
     )
     queue: bool = True  # media contention among the rank's overlapping I/O
     batch_io: bool = True  # a request's blocks form one I/O (deep-queue device)
-    as_printed: bool = False  # the paper's convention: rank 0 gets the whole node tier
-    device_id: str | None = None  # override the GPU device (paper reproduction)
+    as_printed: bool = False  # HBF Sucks?'s convention: rank 0 gets the whole node tier
+    device_id: str | None = None  # override the GPU device (HBF Sucks? reproduction)
     tier_overrides: dict = field(default_factory=dict)  # per-device values
     device: frozenset = DEVICE_MODEL  # which device-model pieces are on
-    # Mooncake's host-memory tier in bytes per node; 0 keeps the paper's
+    # Mooncake's host-memory tier in bytes per node; 0 keeps HBF Sucks?'s
     # one-block tier (kv_transfer_config).
     host_dram_bytes: int = 0
 
@@ -156,7 +156,7 @@ def dram(hbm: int, tib_per_node: float, below: System | None = None) -> System:
 DEFAULT = {
     s.name: s
     for s in (
-        ssd(8, 4),  # baseline: full HBM, node SSD pool (the paper's SSD12)
+        ssd(8, 4),  # baseline: full HBM, node SSD pool (HBF Sucks?'s SSD12)
         ssd(4, 4),  # control: half the HBM, same SSD pool (package change only)
         hbf(4, 4),  # HBF-2 organization: half the sites become HBF
         hbf(8, 4),  # media change only: full HBM plus HBF on extra sites
@@ -169,7 +169,7 @@ DEFAULT = {
 # and still beat the SSD baseline?
 SPLITS = {s.name: s for s in (hbf(7, 1), hbf(6, 2), hbf(5, 3), hbf(3, 5))}
 
-# Stronger SSD pools (16 drives per node, the paper's largest SSD48 tier) to
+# Stronger SSD pools (16 drives per node, HBF Sucks?'s largest SSD48 tier) to
 # check that an HBF win is not just a win over too few SSDs.
 STRONG_SSD = {s.name: s for s in (ssd(8, 16), ssd(4, 16))}
 
@@ -263,7 +263,7 @@ def kv_transfer_config(system: System, policy: dict) -> dict:
         "protocol": "rdma",
         "global_segment_size_gb": 1,
         "local_buffer_size_gb": 1,
-        # As in the paper's configurations: no host-DRAM tier, GPU then flash.
+        # As in HBF Sucks?'s configurations: no host-DRAM tier, GPU then flash.
         "memory_capacity_blocks": 1,
         "replica_num": 1,
         "admission_policy": "always",
@@ -372,7 +372,7 @@ def hbf_read_bandwidth_per_gpu(system: System) -> float:
 
 
 # Policies: what the store does with KV. "dropin" is TokenSim's (and the
-# paper's) behavior; the others change one or two knobs each.
+# HBF Sucks?'s) behavior; the others change one or two knobs each.
 POLICIES = {
     "dropin": {},
     "async": {"save_async": True},

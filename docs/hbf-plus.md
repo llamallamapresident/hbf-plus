@@ -11,7 +11,7 @@ The experiments ([experiments/README.md](../experiments/README.md)) compare GPU 
 | `TokenSim/hbfplus/` | New modules: eviction orders, admission rules and the write budget, expert placement with DeepSeek's Expert Parallelism Load Balancer (EPLB, vendored verbatim), the asynchronous write buffer, and weights held in HBF and the stacks they share |
 | `TokenSim/mooncake/ssd.py`, `media_lanes.py`, `flash_planes.py`, `flash_log.py` | The offload tier's device model: media queues, queue depth, reads behind programs, plane and erase bookings, batched I/O, erase-unit reclaim and read reclaim |
 | `TokenSim/mooncake/config.py`, `TokenSim/mooncake/store.py` | Store options and their validation, the host-memory tier's eviction order and refused writes |
-| `TokenSim/kv_transfer/connectors/block_store/core.py`, `plans.py`, `saves.py` | Write-back, asynchronous saves and their write buffer, the access path and overlapped loads |
+| `TokenSim/kv_transfer/connectors/block_store/core.py`, `paths.py`, `plans.py`, `saves.py` | Write-back, asynchronous saves and their write buffer, the access path and overlapped loads |
 | `TokenSim/storage/config.py`, `TokenSim/storage/factory.py` | `offload.reserved_bytes`, device capacity held by other data such as weights |
 | `examples/storage/hbf/tokensim_hbf/` | Device presets, `stacks` and the bandwidth bound in the HBF storage plugin |
 | `TokenSim/cli/arguments.py`, `configuration.py`, `run.py` | Command-line options for EPLB placement and Zipf routing |
@@ -76,7 +76,7 @@ Systems with a media queue also set `media_queue: shared`, systems with batched 
 
 ### Access path
 
-`offload_path` selects how traffic between the GPU and the offload tier is priced (`_transfer_latency` and `_link_seconds` in `block_store/core.py`).
+`offload_path` selects how traffic between the GPU and the offload tier is priced (`_transfer_latency` and `_link_seconds` in `block_store/paths.py`).
 
 - `store` (default) prices every transfer as TokenSim's cross-node store transfer followed by the host link.
   The store transfer pays the protocol's fixed latency, 1.5 times across nodes, and its bytes at the smaller of the protocol's bandwidth over its parallel paths and the network link's bandwidth.

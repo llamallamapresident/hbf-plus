@@ -18,6 +18,7 @@ OPERATIONS = (
     "broadcast",
 )
 
+# hbf-plus: measured all-reduce (docs/operator-latency-model.md, B200 measured all-reduce)
 # Per level, ``auto`` takes the faster of ring and tree (NCCL's tuner);
 # ``custom_allreduce`` the faster of one_shot and direct (vLLM, TensorRT-LLM).
 ALGORITHMS = ("auto", "ring", "tree", "direct", "one_shot", "custom_allreduce")

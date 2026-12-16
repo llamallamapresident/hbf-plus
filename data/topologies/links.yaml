@@ -53,6 +53,7 @@ links:
     collective_efficiency: 0.4
     source_id: nvidia-gb300-nvl72-page
     notes: 1.8 TB/s bidirectional per GPU; 72-GPU single NVLink domain.
+  # hbf-plus: measured all-reduce (docs/operator-latency-model.md, B200 measured all-reduce)
   # The all-reduce fallback of the opt-in topology hgx_b200_8x_xdr_measured,
   # which prices all-reduces from the measured table and uses this link, the
   # custom_allreduce algorithm and a 0.5 us launch only for sizes the table

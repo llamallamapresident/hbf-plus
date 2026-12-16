@@ -24,7 +24,7 @@ The kernel count includes the 128 all-reduces, two per layer over 64 layers.
 `practice`'s 577 are the 834 less the 257 norm and residual kernels that its fusion removes, four per layer and the final norm.
 At batch 64 the half-HBM step takes 1.28 times as long under our runs, 1.29 times under `practice` and 1.39 times under `sota`.
 
-"TokenSim formula" is upstream TokenSim on topology `hgx_b200_8x_xdr`, which the paper's comparison with the HBF Sucks? snapshot uses.
+"TokenSim formula" is upstream TokenSim on topology `hgx_b200_8x_xdr`, which our paper's comparison with the HBF Sucks? snapshot uses.
 "Our runs" is the model of every analytical cell in `experiments/results/summary.csv`: topology `hgx_b200_8x_xdr_measured` with the device's AIConfigurator calibration.
 `practice` and `sota` are step-cost profiles in `data/step_costs/`.
 
@@ -77,7 +77,7 @@ Both profiles set the key, and the main runs do not, so the main runs charge mor
 The `ragged` profile (`data/step_costs/ragged.yaml`) sets only this key on the main runs' model, so it measures what the accounting alone changes.
 
 A run without a profile reads none of these keys, so the profiles change no other run's results.
-`tests/test_step_cost.py` checks the loader, the fallbacks and every profile value by hand, and `experiments/rerun_sample.py` reproduces committed cells exactly.
+`tests/test_step_cost.py` checks the loader, the fallbacks and every profile value by hand, and `experiments/rerun_sample.py` reruns committed cells, FIXED's profile cells among them, and compares their rows ([Rerunning a sample](../experiments/README.md#rerunning-a-sample)).
 
 ## `practice`: what production engines run today
 
@@ -158,7 +158,7 @@ At TP4 and batch 1 the megakernel runs 6% faster than vLLM (0.99 to 1.06 times a
 
 `experiments/matrix_fixed.py` defines the FIXED experiment.
 It reruns the package controls (`8H+SSD4`, `4H+SSD4`, `4H+4F`, `8H+4F`) and host DRAM in place of the SSDs (`8H+DRAM1T`) under `practice`, `sota` and the `ragged` control, with drop-in and asynchronous saves on traceA and traceB.
-It also reruns HBF Sucks?'s HBF-2 and SSD12 on traceA over E1's load grid.
+It also reruns HBF Sucks?'s HBF-2 and SSD12 on traceA at the three loads both sustain in E1 (0.5, 1.0 and 1.25, `PAPER_LOADS`).
 A cell's `label` in `summary.csv` names its profile.
 
 ```bash
@@ -186,7 +186,7 @@ The last column is `8H+SSD4`'s own drop-in capacity over the main runs'.
 | `practice` | -16% | +7% | +34% | +27% | 1.32 | 1.59 |
 | `sota` | -17% | +6% | +34% | +26% | 1.50 | 1.71 |
 
-* The fixed step cost moves the low-load latency ratio from 1.24 under `ragged` to 1.32 and 1.50, and all three stay below the paper's twofold slowdown.
+* The fixed step cost moves the low-load latency ratio from 1.24 under `ragged` to 1.32 and 1.50, and all three stay below HBF Sucks?'s twofold slowdown.
 * The fixed step cost barely moves capacity, because large batches near capacity spread it over many tokens.
   The loss from halving HBM is 16 to 18% under `ragged`, `practice` and `sota`.
 * The attention launch count moves capacity.

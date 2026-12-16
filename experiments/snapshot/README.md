@@ -1,14 +1,14 @@
 # The snapshot comparison
 
-These scripts rerun the comparison in the paper's Section 3.2: HBF-2 against SSD12 in the HBF Sucks? paper's own
+These scripts rerun the comparison in our paper's Section 3.2: HBF-2 against SSD12 in the HBF Sucks? paper's own
 TokenSim snapshot (commit `0b8d751`, in this repository's history) and in our fork, each with and without a fixed
 per-step cost. Every cell replays the first 1,200 requests of traceA at 1 request a second. That is 20 minutes of
-traffic. The paper's runs used a 20-minute window of traceA that was not archived, so the ratios below differ from the
-printed ones by 0.01 to 0.04.
+traffic. Our paper's runs used a 20-minute window of traceA that was not archived, so the ratios below differ from the
+printed ones by 0.01 to 0.06.
 
 ## Run
 
-Download traceA as in [experiments/README.md](../README.md#setup), install hbf-plus as in the quick start, then:
+Download traceA as in [experiments/README.md](../README.md#setup), install hbf-plus as in [Setup](../../README.md#setup), then:
 
 ```bash
 experiments/snapshot/setup.sh                        # extracts 0b8d751 and makes its Python 3.11 venv
@@ -44,5 +44,5 @@ windows (`experiments/traces/prepare_windows.py`), about 4 minutes.
 | hbf-plus, default | 1.278 | 1.275 | 1.276 | 1.277 | 1.272 | |
 | hbf-plus, `nofixed` | 1.938 | 1.923 | 1.927 | 1.921 | 1.911 | 1.95 |
 
-No window gives the paper's numbers exactly; each is 0.01 to 0.06 lower, so the paper's runs differed in some
+No window gives our paper's numbers exactly; each is 0.01 to 0.06 lower, so our paper's runs differed in some
 input that was not recorded.

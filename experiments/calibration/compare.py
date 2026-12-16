@@ -1,7 +1,7 @@
 """Compare measured vLLM runs with simulated runs under the registered rule (README.md here, "Registered rule").
 Both sides use summarize.py's nearest-rank percentiles and SLO share; every registered load gets a row and verdict.
 
-    python experiments/calibration/compare.py --manifest dataset/windows/calibration/traceA_w0_manifest.json --measured experiments/calibration/measured/<date>/4gpu --simulated experiments/results/calib
+    python experiments/calibration/compare.py --manifest dataset/windows/calibration/traceA_w0_manifest.json --measured experiments/calibration/measured/<date>-full/1gpu --simulated experiments/results/calibration/sim --box 1gpu --arm formula --registration experiments/calibration/registration.json
 """
 
 from __future__ import annotations

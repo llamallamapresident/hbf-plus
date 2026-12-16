@@ -50,6 +50,12 @@ class RatioTest(unittest.TestCase):
         )
         self.assertEqual(self.common.percent_range([1.005, 1.228]), r"0.5 to 22.8\%")
 
+    def test_whole_percent_signs(self):
+        self.assertEqual(self.common.whole_percent(0.13), r"13\%")
+        self.assertEqual(self.common.whole_percent(-0.16), r"$-$16\%")
+        self.assertEqual(self.common.whole_percent(-0.002), r"0\%")  # no negative zero
+        self.assertEqual(self.common.whole_percent(float("nan")), "n/a")
+
 
 if __name__ == "__main__":
     unittest.main()

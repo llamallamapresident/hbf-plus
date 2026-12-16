@@ -25,8 +25,8 @@ Hooks in existing TokenSim files carry an ``hbf-plus`` comment
   ``flash_log.py`` (erase-unit reclaim), ``flash_planes.py``, ``mooncake/store.py``
   (host-tier order, refused writes), ``mooncake/metrics.py`` and
   ``storage/metrics.py`` (counters).
-* Write path: ``kv_transfer/connectors/block_store/core.py``, ``plans.py`` and
-  ``saves.py`` (write-back, asynchronous saves and their write buffer, access
+* Write path: ``kv_transfer/connectors/block_store/core.py``, ``plans.py``,
+  ``paths.py`` (access path) and ``saves.py`` (write-back, asynchronous saves and their write buffer, access
   path, overlapped loads), with the GPU-eviction callback in
   ``block/kv_cache_manager.py`` and ``llm/llm_scheduler.py``.
 * Weights in HBF: ``config/cache_config.py``, ``config/cluster_config.py`` and
@@ -44,4 +44,7 @@ Hooks in existing TokenSim files carry an ``hbf-plus`` comment
   (ragged attention, the profile in ``describe``), ``latency/speculative.py``,
   ``hardware/context.py`` (the catalog), ``config/simulation.py``,
   ``cli/hbfplus_arguments.py`` and ``llm/engine/worker.py``.
+* Measured all-reduce: ``comm/collectives.py``, ``comm/collective_types.py``,
+  ``hardware/topology.py``, ``latency/operator_table/communication.py`` and
+  ``data/topologies/links.yaml`` (the topology ``hgx_b200_8x_xdr_measured``).
 """

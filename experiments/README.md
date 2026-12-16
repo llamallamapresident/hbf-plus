@@ -101,7 +101,6 @@ An AGX cell holds all 392 WEKA trees in memory and peaks near 4 GB, so AGX needs
 
 `rerun_sample.py` checks that the code still produces the committed `summary.csv`.
 It picks cells across the experiments, reruns them two at a time and compares each rerun's summary row with the committed row.
-The committed rows predate the `hgx_b200_8x_xdr_measured` topology (see [The experiments](#the-experiments)), so analytical cells compare equal only when their cluster uses `hgx_b200_8x_xdr`.
 
 ```bash
 python experiments/rerun_sample.py --n 30 --seed 2430 --list   # the pick, and the cells this machine skips
@@ -200,7 +199,7 @@ Every cell holds the following conventions.
 - Tensor parallelism over one 8-GPU B200 node (TP8), with expert parallelism over the same GPUs (EP8) for the MoE model.
   The analytical cells use the `hgx_b200_8x_xdr_measured` topology, which prices the all-reduce from the B200's measured vLLM custom all-reduce and every other collective as upstream ([operator-latency-model.md](../docs/operator-latency-model.md#b200-measured-all-reduce)).
   The measured arms of MEAS and MEASA keep upstream's `hgx_b200_8x_xdr`.
-  The committed analytical rows ran on `hgx_b200_8x_xdr_measured`: a rerun of a WINDOWS and an E2 cell with the current matrix reproduces their rows exactly (`rerun_sample.py --experiments WINDOWS E2 --n 1 --seed 2430`).
+  The committed analytical rows ran on `hgx_b200_8x_xdr_measured`: reruns of WINDOWS, E2, E3, E3C and FIXED cells with the current matrix reproduce their rows exactly ([Rerunning a sample](#rerunning-a-sample)).
 - The device model of `systems.py` ([docs/hbf-plus.md](../docs/hbf-plus.md#device-model)) on every default system, none of it on the paper's systems as printed, and one piece at a time in E1C.
 
 A request meets the service-level objective (SLO) when its time to first token (TTFT) is at most 2 s and its mean time between tokens (TBT) is at most 0.2 s.

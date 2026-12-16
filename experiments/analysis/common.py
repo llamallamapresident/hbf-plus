@@ -282,5 +282,10 @@ def percent_range(values) -> str:
 
 
 def whole_percent(v) -> str:
-    """A fraction as a whole LaTeX percentage, "n/a" for NaN."""
-    return f"{100 * v:.0f}\\%" if not math.isnan(v) else "n/a"
+    """A fraction as a whole LaTeX percentage, "n/a" for NaN.
+    A negative value prints as ``$-$n\\%`` like the signed macros, and one that rounds to 0 as ``0\\%``.
+    """
+    if math.isnan(v):
+        return "n/a"
+    digits = f"{100 * abs(v):.0f}"
+    return f"$-${digits}\\%" if v < 0 and digits != "0" else f"{digits}\\%"

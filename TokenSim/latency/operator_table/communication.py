@@ -45,6 +45,7 @@ def collective_model_for(
     )
 
 
+# hbf-plus: measured all-reduce (docs/operator-latency-model.md, B200 measured all-reduce)
 def allreduce_package_for(hardware, topology) -> OperatorDataPackage | None:
     """The package whose collective table a topology's all-reduce override names."""
     override = topology.allreduce

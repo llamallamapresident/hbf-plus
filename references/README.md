@@ -32,7 +32,7 @@ The IEEE Computer Architecture Letters (CAL, `lca26-*.pdf`) are paywalled and mu
 | weka | [semianalysisai/cc-traces-weka-062126](https://huggingface.co/datasets/semianalysisai/cc-traces-weka-062126) (`23f152f`) | Apache-2.0 | CALX, X1, AGX |
 
 The Bailian traces are Git Large File Storage (LFS) objects, so [experiments/README.md](../experiments/README.md#setup) downloads them with curl.
-`experiments/traces/` converts the other traces, and each converter's docstring gives its download command.
+`experiments/traces/` converts the other traces, and [experiments/traces/README.md](../experiments/traces/README.md) gives each download command.
 
 Considered but not used: Azure GHCP coding-agent traces and TraceLab (no prefix hashes or text), LMCache agentic traces (text only, no arrival times), ServeGen (distributions only), and the mixture-of-experts (MoE) expert-selection traces on Hugging Face (gated).
 
@@ -73,7 +73,7 @@ Considered but not used: Azure GHCP coding-agent traces and TraceLab (no prefix 
 | Step cost, overlap | Ladder Residual (arXiv 2501.06589) | Hides most of the all-reduce, but needs retraining | `arxiv-2501.06589.pdf` |
 | Step cost, context | Hybrid JIT-CUDA Graph (arXiv 2604.23467), Parallelization Strategies for Dense LLM Deployment (arXiv 2603.05692) | Read, not used | `arxiv-*.pdf` |
 
-Prices in the cost model (`experiments/analysis/cost.py`) cite the AWS Pricing API (p6-b200.48xlarge), Capital & Compute's HBM price tracker and StorageReview's VDURA SSD price report.
+Prices in the cost model (`experiments/analysis/prices.py`) cite SemiAnalysis's AI Cloud TCO model for the B200 GPU-hour ($1.73, the price in use), Capital & Compute's HBM price tracker, StorageReview's VDURA SSD price report, and the AWS Pricing API (p6-b200.48xlarge), which only the rental sensitivity uses.
 No HBF price is published, so the central HBF price of $1.55 per GB is this project's own estimate: the HBM3e price divided by 8, after the one-eighth cost ratio in Sandisk's HBF announcement.
 Server DRAM costs $40.89 per GB, Capital & Compute's median retail price of new DDR5 registered ECC modules on December 11, 2026, and the NVIDIA DGX B200 datasheet gives the node's 2 TB of host memory.
 
