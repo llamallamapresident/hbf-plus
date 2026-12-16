@@ -39,8 +39,10 @@ TokenSim. Our control systems cross full or half HBM with SSDs or HBF to
 separate the effect of the HBM from that of the flash. We simulate 5{,}946
 configurations on eight traces.
 \begin{itemize}
-\item The HBF-2 penalty depends on the fixed step cost. Within the
-latency target, HBF-2 is \PAPERTRACEA{} times slower than SSD12 in our
+\item The HBF-2 penalty depends on the fixed step cost.
+% team rewrites
+Within the
+latency target, HBF-2 is \PAPERTRACEA{} times slower than SSD12 on traceA in our
 simulator. With today's fastest
 engine, halving HBM lengthens a decode step \HALFONEPRACTICE{} times, and with
 the best published kernels combined \HALFONESOTA{} times, where HBF-2's
@@ -52,7 +54,9 @@ HBF beside full HBM gains \MEDIAGAIN{} when each step waits for its flash
 writes, as much as a node with no offload tier, so the gain is the SSD write
 wait it removes. With background writes, four
 SSDs match it, because the production traces rarely read KV back from flash.
-\item Host DRAM in place of the SSDs gains as much as HBF. HBF's advantage
+% team rewrites
+\item Host DRAM in place of the SSDs gains as much as HBF on the production
+traces; the closed-loop agent replay has no DRAM arm. HBF's advantage
 over DRAM is size and price per GB, which matter only when reused KV outgrows
 host memory.
 \item For coding agents in closed loop, flash serves many reads, and

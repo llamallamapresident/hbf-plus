@@ -7,7 +7,9 @@ version of the study's simulator, TokenSim. It adds a flash device model from
 four HBF simulators, plus write and cache policies from SGLang, vLLM and
 Mooncake. It also corrects three modeling errors and adds the fixed per-step
 costs of real serving engines. Each addition is an option that defaults to
-TokenSim's behavior. Within the latency target, the study's half-HBM design is
+TokenSim's behavior.
+% team rewrites
+On traceA within the latency target, the study's half-HBM design is
 \PAPERTRACEA{} times slower than its SSD baseline.
 % team rewrites
 Halving HBM lengthens a decode step more as the step's fixed part falls,
@@ -25,8 +27,9 @@ writes block each step. A node with no offload tier gains as much, so
 the gain is the SSD write wait it removes.
 % team rewrites
 With background writes, four SSDs match it on the production traces.
-Host DRAM in
-place of the SSDs gains as much. Single-level-cell HBF that stores only reused blocks outlasts
+% team rewrites
+Host DRAM in their place gains as much there.
+Single-level-cell HBF that stores only reused blocks outlasts
 SSDs by an order of magnitude at the P/E count we assume. Our code and results are at
 \href{https://github.com/llamallamapresident/hbf-plus}{\nolinkurl{github.com/llamallamapresident/hbf-plus}}.
 \end{abstract}
