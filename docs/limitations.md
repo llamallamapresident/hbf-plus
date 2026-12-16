@@ -259,3 +259,13 @@ The HBFSim preset uses 8 pJ/bit for reads, 150 pJ/bit for programs and 2 W of id
 - Reads for erase-unit copies, block erases and ECC decode carry no energy.
 - Idle power dominates the KV-only figure: the E2 cells average 2.005 to 2.18 W per stack, of which 2 W is idle.
 - The energies per bit come from the HBFSim preset, and no measured part backs them.
+
+## Flash device model
+
+### An erase can start before a batched write reaches the device
+
+`_on_planes` in `TokenSim/mooncake/media_lanes.py` books a write's programs on its planes with `FlashPlanes.program`, passing `min(done - full - transfer, earliest)` as the time the write reached the device, where `full` is the direction's whole fixed latency and `earliest` the time its batch reached the device.
+A write inside a batch pays no fixed latency of its own (`_service` gives it `fixed = 0` after the batch's first I/O), so `done - full - transfer` can fall before `earliest`.
+`FlashPlanes.program` then lets the erase of a block the write opens start before the write's data arrived, which its docstring says it should not.
+Only `media_rw: plane` runs book planes, which the experiments use on HBF systems (`experiments/systems.py`).
+Correcting this changes the model's timing, so it is reported here and not fixed; how much it moves any committed row is not measured.
