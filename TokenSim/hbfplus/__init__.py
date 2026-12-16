@@ -21,7 +21,8 @@ Hooks in existing TokenSim files carry an ``hbf-plus`` comment
 (``git grep -n hbf-plus``):
 
 * Flash tier: ``mooncake/config.py`` (options), ``mooncake/ssd.py`` (policies,
-  media queue, batched I/O, erase-unit and read reclaim), ``mooncake/store.py``
+  read reclaim), ``mooncake/media_lanes.py`` (media queue, batched I/O),
+  ``flash_log.py`` (erase-unit reclaim), ``flash_planes.py``, ``mooncake/store.py``
   (host-tier order, refused writes), ``mooncake/metrics.py`` and
   ``storage/metrics.py`` (counters).
 * Write path: ``kv_transfer/connectors/block_store/core.py``, ``plans.py`` and
