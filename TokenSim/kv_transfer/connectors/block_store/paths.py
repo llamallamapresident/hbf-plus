@@ -23,6 +23,8 @@ class TransferPaths:
         """Time to move a transfer between the GPU and the store.
 
         Offload bytes pay only a link latency on "local" and "package".
+        On the store path it mutates ``transfer``: ``bandwidth_bytes_per_s`` becomes the smaller
+        of it times ``parallel_paths`` and the network link's usable rate, and ``parallel_paths`` 1.
         """
         path = self.options.offload_path
         if path == "package" and offload:

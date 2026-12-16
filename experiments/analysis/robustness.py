@@ -19,9 +19,10 @@ from .common import (
     num,
     ratio,
     select,
+    trace_ratios,
     write_table,
 )
-from .package import capacity_spans, span, table_ranges, trace_ratios
+from .package import capacity_spans, span, table_ranges
 from .writes import POLICY_LABEL, budget_capacities
 
 PCT = "\\%"

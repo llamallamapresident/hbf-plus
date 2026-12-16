@@ -9,7 +9,7 @@ import math
 
 from .common import (
     NATIVE_QPS,
-    SLO_SHARE,
+    SLO_PERCENT,
     num,
     select,
     slo_capacity,
@@ -52,7 +52,7 @@ def reclaim_life(cells):
     lives = [
         weights_reclaim_life(r)
         for r in cells
-        if num(r["slo_pct"]) >= SLO_SHARE
+        if num(r["slo_pct"]) >= SLO_PERCENT
         and num(r.get("hbf_weight_bytes_per_gpu") or 0) > 0
     ]
     lives = [v for v in lives if not math.isnan(v)]

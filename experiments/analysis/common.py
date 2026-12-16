@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SUMMARY = ROOT / "experiments/results/summary.csv"
 FIGS = ROOT / "experiments/figures"
 TABLES = ROOT / "experiments/tables"
-SLO_SHARE = 95.0  # % of requests within the SLO for a load to count as sustained
-LONG_SLO_SHARE = 90.0  # the same on the public traces, whose attainment plateaus below 95%
+SLO_PERCENT = 95.0  # % of requests within the SLO for a load to count as sustained
+LONG_SLO_PERCENT = 90.0  # the same on the public traces, whose attainment plateaus below 95%
 TRACES = ("traceA", "traceB", "coder", "thinking")
 BASELINE = "8H+SSD4"
 # Requests per second at load 1: requests over the span of each trace file.
@@ -121,7 +121,7 @@ def select(rows, **conditions):
     return out
 
 
-def slo_capacity(points, share=SLO_SHARE):
+def slo_capacity(points, share=SLO_PERCENT):
     """Largest load with >= ``share``% of requests in SLO, interpolated between grid points.
     In: [(load, slo_pct)]. Out: (load, censored): "low" if the lowest load fails, "high" if the highest passes.
     """
@@ -173,14 +173,21 @@ def geometric_mean(values):
     return math.exp(statistics.fmean(math.log(v) for v in values))
 
 
-def capacity_ratios(caps, system, base=BASELINE):
-    """Capacity of ``system`` over ``base`` per trace, skipping censored or missing sides."""
-    ratios = []
-    for trace in TRACES:
+def trace_ratios(caps, system, base=BASELINE, traces=TRACES):
+    """{trace: capacity of ``system`` over ``base``} where neither side is censored or missing."""
+    out = {}
+    for trace in traces:
         a, b = caps.get((system, trace)), caps.get((base, trace))
         if a and b and b[0] > 0 and not a[1] and not b[1]:
-            ratios.append(a[0] / b[0])
-    return ratios
+            out[trace] = a[0] / b[0]
+    return out
+
+
+def capacity_ratios(caps, system, base=BASELINE):
+    """The ``trace_ratios`` values in trace order; a censored or missing trace is left out,
+    so the list's length is the number of traces used.
+    """
+    return list(trace_ratios(caps, system, base).values())
 
 
 def geo_ratio(caps, system, base=BASELINE):

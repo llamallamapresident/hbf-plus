@@ -134,10 +134,16 @@ def latency_fields(cell, result) -> dict:
     }
 
 
+def first_tier_of_first_store(stores: dict):
+    """The first tier's counters in the first store of ``stores``, or None when either is empty."""
+    first_store = next(iter(stores.values()), {})
+    return next(iter(first_store.values()), None)
+
+
 def rank_metrics(result):
     """The offload tier's counters for the simulated rank, or None without a tier."""
     store = result.get("storage_metrics") or {}
-    return next(iter(next(iter(store.values()), {}).values()), None) if store else None
+    return first_tier_of_first_store(store) if store else None
 
 
 def pe_rating(cell, media, profile, capacity, share):

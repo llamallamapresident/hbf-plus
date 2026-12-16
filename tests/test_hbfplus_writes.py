@@ -297,9 +297,9 @@ class WeightsShareStacksTest(unittest.TestCase):
                 calls.append(("planes", planes))
                 return cost[0] + cost[1], 0.5
 
-        class Lanes:
-            def _queued(self, op, cost, issue_at, channel):
-                calls.append(("lanes", None))
+        class Lanes:  # a tier without planes ignores the argument, as OffloadTier does
+            def _queued(self, op, cost, issue_at, channel, planes=None):
+                calls.append(("lanes", planes))
                 return cost[0] + cost[1], 0.25
 
         for tier, wait in ((Planes(), 0.5), (Lanes(), 0.25)):
@@ -309,7 +309,7 @@ class WeightsShareStacksTest(unittest.TestCase):
             )
             lane = KVTierReadLane(SimpleNamespace(now=1.0), c)
             self.assertEqual(lane.charge(2.0, 0.1), wait)
-        self.assertEqual(calls, [("planes", "all"), ("lanes", None)])
+        self.assertEqual(calls, [("planes", "all"), ("lanes", "all")])
 
     def test_lane_needs_an_offload_tier(self):
         c = connector()

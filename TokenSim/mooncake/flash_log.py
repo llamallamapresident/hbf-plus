@@ -13,10 +13,21 @@ from TokenSim.errors import ConfigurationError
 
 # Erase unit assumed when a device preset gives no geometry: 256 MiB per stack.
 DEFAULT_SEGMENT_BYTES = 256 << 20
+# Reclaim runs while a group has fewer free erase units than this (``_place``);
+# they are left out of the logical capacity.
+FREE_UNITS_KEPT = 2
+# The fewest erase units a group may have beyond its reserve (``_reserve_units``).
+MIN_UNITS_OVER_RESERVE = 4
 
 
 class EraseUnitLog:
-    """Erase-unit bookkeeping mixed into OffloadTier."""
+    """Erase-unit bookkeeping mixed into OffloadTier.
+
+    OffloadTier sets ``config``, ``profile``, ``backend``, ``channels``, ``block_bytes``,
+    ``capacity_blocks``, ``_blocks``, ``_reads``, ``_protected_until`` and ``_fixed`` before
+    ``_init_segments``, and supplies ``_queued``, ``_service``, ``_claim``, ``_placement`` and
+    ``_remove_existing``.
+    """
 
     def _flash_geometry(self) -> tuple[int, int, int]:
         """(planes in the tier, pages per erase block, page bytes)."""
@@ -45,9 +56,11 @@ class EraseUnitLog:
         else:
             rows = self._stripe_units()
         reserve = self._reserve_units(rows)
-        self.reserve_segments = 2
+        self.reserve_segments = FREE_UNITS_KEPT
         self.seg_rows = rows
-        self.logical_capacity = self.groups * (rows - reserve - 2) * self.seg_blocks
+        self.logical_capacity = (
+            self.groups * (rows - reserve - FREE_UNITS_KEPT) * self.seg_blocks
+        )
         self._open_log(rows)
 
     def _block_units(self) -> int:
@@ -89,9 +102,10 @@ class EraseUnitLog:
         reserve = self.config.gc_reserve_blocks
         if reserve is None:
             reserve = max(1, math.ceil(rows * self.config.gc_reserve))
-        if rows < reserve + 4:
+        if rows < reserve + MIN_UNITS_OVER_RESERVE:
             raise ConfigurationError(
-                f"gc_mode needs at least {reserve + 4} erase units; the tier has {rows}"
+                f"gc_mode needs at least {reserve + MIN_UNITS_OVER_RESERVE} erase units; "
+                f"the tier has {rows}"
             )
         return reserve
 
@@ -108,7 +122,7 @@ class EraseUnitLog:
         self._fill = [0] * self.groups
 
     def _place(self, key, blocks, now, op, channel, group) -> None:
-        """Append a key to its group's log; reclaim while under two free units."""
+        """Append a key to its group's log; reclaim while under ``FREE_UNITS_KEPT`` free units."""
         if self.gc == "none":
             return
         self._append(key, blocks, group)

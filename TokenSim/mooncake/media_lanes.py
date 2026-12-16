@@ -10,12 +10,17 @@ from contextlib import contextmanager
 
 
 class MediaLanes:
-    """I/O timing mixed into OffloadTier: batches, lanes, queue depth and plane waits."""
+    """I/O timing mixed into OffloadTier: batches, lanes, queue depth and plane waits.
+
+    OffloadTier sets ``config``, ``capacity_blocks``, ``_busy_until`` and ``_latency`` before
+    ``_fixed_latencies``, then ``_fixed`` from it and ``_planes`` (``_init_planes``).
+    """
 
     def _fixed_latencies(self) -> dict[str, float]:
         """Fixed (first-byte) latency per direction, for queue depth and read_priority.
 
-        Extrapolated to zero bytes from 1- and 2-byte estimates (affine there).
+        Extrapolated to zero bytes from 1- and 2-byte estimates, which assumes the backend's
+        latency is affine in bytes (fixed latency plus bytes over bandwidth).
         """
         return {
             op: (
@@ -114,10 +119,13 @@ class MediaLanes:
         """Hold ``lane`` for the operation and return when it completes.
 
         Above ``media_queue_depth`` 1 fixed latency overlaps; only bytes hold the lane.
+        ``start`` is when the lane frees and ``media`` when the medium lets the first command
+        begin (later than ``start`` only when it waits out a program, ``_command_start``).
         """
         depth = self.config.media_queue_depth
         if depth > 1:
-            # Fixed latency runs from issue (or after a program it waits out),
+            # Fixed latency runs from issue, or from ``media`` when the command waited
+            # out a program after the lane freed,
             # overlapped with up to ``depth`` commands; the bytes wait for the lane.
             first = media if media > start else issue_at
             done = max(first + fixed, start) + transfer

@@ -27,6 +27,7 @@ from .common import (
     num,
     save,
     select,
+    trace_ratios,
     whole_percent,
     write_table,
 )
@@ -140,11 +141,15 @@ T95 = {2: 12.71, 3: 4.30, 4: 3.18, 5: 2.78, 6: 2.57}
 
 
 def mean_ci(values):
-    """Mean of the non-NaN ``values`` and its 95% t-interval half-width (NaN below two values)."""
+    """Mean of the non-NaN ``values`` and its 95% t-interval half-width (NaN below two values).
+    Raises ValueError for a sample size the t table ``T95`` does not hold.
+    """
     values = [v for v in values if not math.isnan(v)]
     if len(values) < 2:
         return (values[0] if values else math.nan), math.nan
-    half = T95.get(len(values), 2.0) * statistics.stdev(values) / math.sqrt(len(values))
+    if len(values) not in T95:
+        raise ValueError(f"no 95% t value for {len(values)} values (T95 holds {sorted(T95)})")
+    half = T95[len(values)] * statistics.stdev(values) / math.sqrt(len(values))
     return statistics.fmean(values), half
 
 
@@ -165,13 +170,15 @@ def window_ratios(cells, system, load, base="8H+SSD4"):
 
 
 def window_macros(rows):
-    """WINFOURFOUR, WINEIGHTFOUR: mean-latency change on traceA's five windows, with 95% CI."""
+    """WINFOURFOUR, WINEIGHTFOUR: signed mean-latency change against 8H+SSD4 on traceA's five windows,
+    with its 95% CI (negative: lower latency).
+    """
     windows = select(rows, experiment="WINDOWS")
     values = {}
     for name, system in (("WINFOURFOUR", "4H+4F"), ("WINEIGHTFOUR", "8H+4F")):
         mean, half = mean_ci(window_ratios(windows, system, "1"))
         values[name] = (
-            f"{100 * abs(mean - 1):.0f}{PCT} ($\\pm${100 * half:.0f}{PCT})"
+            f"{_percent(mean - 1)} ($\\pm${100 * half:.0f}{PCT})"
             if not math.isnan(mean)
             else "n/a"
         )
@@ -297,16 +304,6 @@ class Span(NamedTuple):
 def tier_color(system: str) -> str:
     """The plot color of a system's offload tier: HBF or SSD."""
     return HBF_COLOR if "F" in system.split("+", 1)[1] else SSD_COLOR
-
-
-def trace_ratios(caps, system, base=BASELINE, traces=TRACES):
-    """{trace: capacity of ``system`` over ``base``} where neither side is censored."""
-    out = {}
-    for trace in traces:
-        a, b = caps.get((system, trace)), caps.get((base, trace))
-        if a and b and b[0] > 0 and not a[1] and not b[1]:
-            out[trace] = a[0] / b[0]
-    return out
 
 
 def span(values, center=None):

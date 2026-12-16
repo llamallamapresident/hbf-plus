@@ -91,7 +91,7 @@ class BlockTransferPlans:
             blocks=blocks,
             bytes=bytes_,
             # Saves land in the offload tier when there is one (the host
-            # tier is a pass-through in hbf-plus systems).
+            # tier is a pass-through unless the system has host DRAM).
             latency=self._transfer_latency(
                 transfer, offload=self.options.enable_offload
             ),

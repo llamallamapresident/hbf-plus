@@ -315,12 +315,6 @@ class OffloadTier(EraseUnitLog, MediaLanes):
         self._protected_until.pop(key, None)
         self._reads.pop(key, None)
 
-    def _read_latency(self, bytes_: int) -> float:
-        return self._latency("read", bytes_)
-
-    def _write_latency(self, bytes_: int) -> float:
-        return self._latency("write", bytes_)
-
     def _latency(self, operation, nbytes):
         if nbytes <= 0:
             return 0.0

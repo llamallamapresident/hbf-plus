@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import statistics
 
-from .common import SLO_SHARE, TRACES, capacity_table, num, select, write_table
+from .common import SLO_PERCENT, TRACES, capacity_table, num, select, write_table
 
 PCT = "\\%"
 MEDIA_FACTOR = 3.75  # the media sweep's latency step, 30 us over 8 us
@@ -56,10 +56,10 @@ def in_slo_e2e_ratios(rows, experiment, ssd_name, hbf_name, trace):
             trace=trace,
             load=lambda v, l=cell["load"]: num(v) == num(l),
         )
+        assert len(base) == 1, (experiment, ssd_name, trace, cell["load"], len(base))
         if (
-            base
-            and num(base[0]["slo_pct"]) >= SLO_SHARE
-            and num(cell["slo_pct"]) >= SLO_SHARE
+            num(base[0]["slo_pct"]) >= SLO_PERCENT
+            and num(cell["slo_pct"]) >= SLO_PERCENT
         ):
             ratios.append(num(cell["e2e_mean_s"]) / num(base[0]["e2e_mean_s"]))
     return ratios

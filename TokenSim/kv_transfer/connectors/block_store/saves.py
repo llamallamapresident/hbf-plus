@@ -7,6 +7,9 @@ from __future__ import annotations
 
 from TokenSim.mooncake import Segment
 
+# Freed entries leave the map of held blocks once it grows past this many (``_hold_times``).
+HELD_PRUNE_SIZE = 65536
+
 
 class SavePath:
     """Prices a step's saves and demotions (hbf-plus write path).
@@ -165,7 +168,7 @@ class SavePath:
         """
         objects = self.service.store.objects
         held = self._held_until
-        if len(held) > 65536:
+        if len(held) > HELD_PRUNE_SIZE:
             for name in [n for n, at in held.items() if at <= now]:
                 del held[name]
         ready = []

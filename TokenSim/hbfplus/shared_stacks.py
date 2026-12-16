@@ -7,7 +7,6 @@ Detail: docs/hbf-plus.md, Weights in HBF (``share_stacks``).
 from __future__ import annotations
 
 import copy
-import inspect
 from dataclasses import replace
 
 from TokenSim.errors import ConfigurationError
@@ -42,7 +41,6 @@ class KVTierReadLane:
     def __init__(self, env, connector):
         self.env = env
         self.connector = connector
-        self._striped = None  # (tier, whether its lane model books planes)
         if self._tier() is None:
             raise ConfigurationError(
                 "hbf_weights share_stacks needs a Mooncake store with an offload tier"
@@ -64,19 +62,11 @@ class KVTierReadLane:
         fixed = min(fixed_seconds, seconds)
         # OffloadTier._queued is the KV lane model; a tier that books planes
         # takes the weights as one read striped over every plane.
-        if self._striped is None or self._striped[0] is not tier:
-            self._striped = (tier, self._takes_planes(tier))
-        striped = {"planes": "all"} if self._striped[1] else {}
         _, wait = tier._queued(
             "read",
             (fixed, seconds - fixed),
             self.env.now,
             self.connector.config.kv_rank,
-            **striped,
+            planes="all",
         )
         return wait
-
-    @staticmethod
-    def _takes_planes(tier) -> bool:
-        """Whether the tier's lane model accepts a ``planes`` argument."""
-        return "planes" in inspect.signature(tier._queued).parameters

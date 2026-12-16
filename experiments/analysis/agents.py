@@ -9,7 +9,7 @@ import json
 import statistics
 
 from .common import (
-    LONG_SLO_SHARE,
+    LONG_SLO_PERCENT,
     NATIVE_QPS,
     ROOT,
     TRACES,
@@ -48,7 +48,7 @@ def closed_loop_capacity(rows):
             cells = select(rows, experiment="AGX", system=system, policy=policy)
             if cells:
                 pts = [(concurrency(r), num(r["slo_long_pct"])) for r in cells]
-                trees, censored = slo_capacity(pts, LONG_SLO_SHARE)
+                trees, censored = slo_capacity(pts, LONG_SLO_PERCENT)
                 caps[(system, policy)] = (trees, censored, cells)
     return caps
 
@@ -127,7 +127,7 @@ def table_traces(rows):
                 for r in select(cells, system=system, trace=trace)
             ]
             if pts:
-                load, censored = slo_capacity(pts, LONG_SLO_SHARE)
+                load, censored = slo_capacity(pts, LONG_SLO_PERCENT)
                 caps[(system, trace)] = (load * NATIVE_QPS[trace], censored)
     table = [["native rate"] + [f"{NATIVE_QPS[t]:.2f}" for t in traces]]
     for system in TRACE_ROWS:
