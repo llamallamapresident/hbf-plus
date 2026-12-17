@@ -4,7 +4,7 @@ The paper describes what hbf-plus changes in TokenSim and what the experiments f
 This page maps each change the paper names to the option that turns it on, the code that implements it, the tests that check it and the experiments that use it.
 The last column links to the page that explains the change in full.
 
-Every option defaults to upstream TokenSim's behavior, and `experiments/validation/validate_regression.py` checks that a dense and an MoE run with every option off match upstream on all 108 result fields.
+Every option defaults to upstream TokenSim's behavior, and `experiments/validation/validate_regression.py` checks that a dense and an MoE run with every option off match upstream on 105 of the 108 result fields; it skips wall-clock time and two fields holding checkout paths.
 Changes inside existing TokenSim files carry an `hbf-plus` comment, which `git grep -n hbf-plus` lists.
 
 ## Flash device model
