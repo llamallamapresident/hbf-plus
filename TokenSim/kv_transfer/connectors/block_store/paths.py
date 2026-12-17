@@ -1,29 +1,31 @@
-"""Latency of moving KV between the GPU and the store along its access path."""
+"""Latency of moving KV between the GPU and the store along its access path.
+
+Flow stage: KV store (hbf-plus ``offload_path``; docs/hbf-plus.md, Access path).
+"""
 
 from __future__ import annotations
 
 
 class TransferPaths:
-    """Prices a transfer along the store's access path (hbf-plus ``offload_path``).
+    """Prices a transfer along the store's access path.
 
-    "store" keeps TokenSim's cross-node store transfer plus the host link.
-    "local" is a node-local tier behind the host link. Its offload bytes
-    stream through the link while the media serves them, so the plan holds
-    only the link latency and ``_link_seconds`` gives the byte time that
-    overlaps the media. "package" is on-package HBF: offload traffic pays only
-    the package link's latency, since the media model already bounds the
-    bytes by min(array, link, power). Host-memory traffic keeps the host link
-    in both local modes.
+    "store" (TokenSim's cross-node path), "local" (behind the host link), "package" (HBF).
     """
 
     def _host_bytes_seconds(self, transfer) -> float:
+        """Seconds the transfer's bytes take on the host link."""
         return transfer.bytes / (
             self.host_link.bandwidth_per_direction_bytes_per_s
             * self.options.transfer_utilization
         )
 
     def _transfer_latency(self, transfer, *, offload: bool = False):
-        """Time to move a transfer between the GPU and the store."""
+        """Time to move a transfer between the GPU and the store.
+
+        Offload bytes pay only a link latency on "local" and "package".
+        On the store path it mutates ``transfer``: ``bandwidth_bytes_per_s`` becomes the smaller
+        of it times ``parallel_paths`` and the network link's usable rate, and ``parallel_paths`` 1.
+        """
         path = self.options.offload_path
         if path == "package" and offload:
             return self.options.package_link_latency_us / 1e6

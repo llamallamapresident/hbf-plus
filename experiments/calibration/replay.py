@@ -1,24 +1,8 @@
-"""Replay one load's request set against a real vLLM server and time each request.
+"""Replay one load's request set against a vLLM server's /v1/completions and time each request (standard library only).
+Prompts are token ids built from the trace's hash_ids, so shared prefixes stay shared; timing follows TokenSim's
+definitions (README.md here, "Workload").
 
-It runs on the GPU instance, with only the Python standard library, against vLLM's
-OpenAI-compatible ``/v1/completions`` endpoint:
-
-- arrivals at the window's timestamps divided by the load (loads.py), the same
-  scaling as TokenSim's ``--trace_timestamp_scale``;
-- prompts of each request's exact length as token ids, built from its 16-token
-  ``hash_ids``, so requests that share a prefix in the trace share it here and
-  vLLM's prefix cache sees the reuse; no chat template is applied, because the
-  trace's hashes were taken after one;
-- outputs of the trace's exact length (``ignore_eos``), so decode work matches.
-
-Per request it records the scheduled arrival, the send time, the first and last
-token times and the token count. TTFT is counted from the scheduled arrival, as
-TokenSim counts it from ``arrival_time``. TBT is (last - first) / (tokens - 1),
-TokenSim's ``decode_time_sum / (steps - 1)``, and 0 for one-token outputs as in
-TokenSim/llm/request_time.py.
-
-    python3 replay.py --model Qwen/Qwen3-32B --load 0.1 \
-      --trace traceA_w0_x0.1.jsonl --out run_x0.1.json
+    python3 replay.py --model Qwen/Qwen3-32B --load 0.1 --trace traceA_w0_x0.1.jsonl --out run_x0.1.json
 """
 
 from __future__ import annotations
@@ -39,12 +23,8 @@ VOCAB_LO, VOCAB_SPAN = 1000, 30000  # ids inside every Qwen3 tokenizer's vocabul
 
 
 def block_tokens(block_id) -> list[int]:
-    """Sixteen token ids that depend only on the block id.
-
-    Each token takes its own two bytes of the id's SHA-256 digest, so a block has
-    about 30,000**16 possible encodings and two different ids practically never
-    share one. Equal ids give equal blocks, so shared prefixes stay shared and
-    distinct prefix paths stay distinct.
+    """Sixteen token ids that depend only on the block id, two bytes of its SHA-256 each.
+    Equal ids give equal blocks and different ids practically never collide (about 30,000**16 encodings).
     """
     digest = hashlib.sha256(str(block_id).encode()).digest()
     return [
@@ -70,6 +50,7 @@ def prompt_ids(row: dict) -> list[int]:
 
 
 def request_body(row: dict, model: str) -> str:
+    """The completion request of one row: its prompt ids and exactly its output length."""
     return json.dumps(
         {
             "model": model,
@@ -140,6 +121,7 @@ def timings(record: dict) -> dict:
 
 
 def replay(url: str, rows: list[dict], load: float, model: str) -> dict:
+    """Send every request at its scaled arrival and return the run's per-request records."""
     arrivals = scaled_arrivals(rows, load)
     bodies = [request_body(row, model) for row in rows]  # built before the clock
     records = [
@@ -170,6 +152,7 @@ def replay(url: str, rows: list[dict], load: float, model: str) -> dict:
 
 
 def main() -> None:
+    """Replay the request set and write the run to ``--out``."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://127.0.0.1:30000")
     parser.add_argument("--model", required=True)

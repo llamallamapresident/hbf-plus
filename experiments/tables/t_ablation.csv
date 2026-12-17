@@ -1,7 +1,0 @@
-system,saves,access path,overlapped I/O,reads behind programs,erase-unit reclaim,erase before program,read reclaim and credits
-8H+SSD4,drop-in,-2.7%,-0.1%,+0.0%,n/a,n/a,n/a
-8H+SSD4,async,-0.3%,-0.0%,+0.0%,n/a,n/a,n/a
-4H+4F,drop-in,-3.2%,+0.0%,-0.0%,+0.0%,+0.3%,+0.0%
-4H+4F,async,-0.8%,-0.0%,+0.4%,+0.0%,-0.1%,+0.0%
-8H+4F,drop-in,-2.2%,-0.0%,+0.0%,+0.0%,+0.1%,+0.0%
-8H+4F,async,-0.3%,+0.1%,+0.0%,+0.0%,+0.0%,+0.0%

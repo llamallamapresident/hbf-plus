@@ -1,16 +1,6 @@
-"""The fixed per-step cost: decode steps and capacity under each profile.
-
-``table_step_cost`` sets the main runs' latency model beside the ``practice``
-and ``sota`` step-cost profiles (data/step_costs, docs/step-cost.md) and the
-``ragged`` control, the main runs' model with the profiles' attention launch
-accounting. For
-each it gives Qwen3-32B's batch-1 decode step and its fixed part, and how
-much halving HBM bandwidth lengthens a step at batches 1 and 64 and 1,024 and
-4,096 cached tokens (experiments/step_breakdown.py). From the FIXED cells it
-adds each package's SLO capacity relative to 8H+SSD4 under the same profile
-and write timing, as a geometric mean over traceA and traceB, and HBF-2's
-mean latency over SSD12's on traceA. The main runs' row reads the same
-comparisons from E2, E3C, DRAM and E1.
+"""Category 5: the fixed per-step cost (FIXED, with E2, E3C, DRAM and E1 as the main runs' row).
+Writes t_step_cost: each profile's batch-1 decode step and fixed part, the slowdown from halving HBM bandwidth
+(step_breakdown.py), and capacity against 8H+SSD4 and HBF-2 over SSD12 under that profile; returns the macros.
 """
 
 from __future__ import annotations
@@ -19,10 +9,9 @@ import statistics
 import sys
 from pathlib import Path
 
-from .common import capacity_table, write_table
-from .dram_cost import signed
-from .package import geometric_mean
-from .paper import in_slo_e2e_ratios
+from .common import capacity_table, geometric_mean, write_table
+from .cost import signed
+from .reproduction import in_slo_e2e_ratios
 
 EXPERIMENTS = Path(__file__).resolve().parents[1]
 TRACES = ("traceA", "traceB")
@@ -72,7 +61,10 @@ def step_numbers():
 
 
 def profile_rows(rows, profile):
-    """The rows a profile's comparisons read, relabeled as the main runs'."""
+    """The rows a profile's comparisons read, relabeled as the main runs'.
+    A profile's FIXED rows get ``label=""`` so the functions written for the main runs, such as
+    ``in_slo_e2e_ratios``, select them unchanged; their ``experiment`` stays "FIXED".
+    """
     if profile is None:
         return [r for r in rows if r["experiment"] != "FIXED"]
     return [
@@ -128,6 +120,7 @@ def capacities(rows, profile, policy):
 
 
 def paper_ratio(rows, profile):
+    """HBF-2's mean in-SLO latency over SSD12's on traceA under ``profile`` (None: E1, the main runs)."""
     experiment = "E1" if profile is None else "FIXED"
     ratios = in_slo_e2e_ratios(
         profile_rows(rows, profile), experiment, "paper-SSD12", "paper-HBF2", "traceA"
@@ -136,6 +129,7 @@ def paper_ratio(rows, profile):
 
 
 def cell(value, digits=2):
+    """A value as table text with ``digits`` decimals, or n/a."""
     return "n/a" if value is None else f"{value:.{digits}f}"
 
 
@@ -175,18 +169,12 @@ def table_step_cost(rows):
             "HBF-2 / SSD12",
         ],
         out,
-        header_tex=[
-            r"& \multicolumn{4}{c}{Decode step} & \multicolumn{4}{c}{Capacity"
-            r" vs \textsf{8H+SSD4}} & \\",
-            r"\cmidrule(lr){2-5}\cmidrule(lr){6-9}",
-            r"Model & ms & Fixed & Half & Range & \textsf{4H+SSD4} & \textsf{4H+4F}"
-            r" & \textsf{8H+4F} & \textsf{DRAM1T} & HBF-2 \\",
-        ],
     )
     return step_cost_numbers(values)
 
 
 def change(ratio):
+    """A ratio as a signed relative change, or None."""
     return None if ratio is None else signed(ratio - 1)
 
 
@@ -195,12 +183,8 @@ CHANGE = {"4H+SSD4": "PKG", "4H+4F": "HBFTWO", "8H+4F": "MEDIA", "8H+DRAM1T": "D
 
 
 def step_cost_numbers(values) -> dict:
-    """STEP*, FIXED*, HALF*, and the traceA/traceB capacity changes per profile.
-
-    ``<SYSTEM>AB<PROFILE>`` is a system's capacity change against 8H+SSD4 on
-    traceA and traceB with drop-in writes, ``ASYNC<SYSTEM>AB<PROFILE>`` with
-    asynchronous writes. ``CAPVSOURS<PROFILE>`` is 8H+SSD4's own drop-in
-    capacity over the main runs', a geometric mean over the two traces.
+    """STEP*, FIXED*, HALF* and the per-profile capacity changes over 8H+SSD4 on traceA and traceB.
+    <SYSTEM>AB<PROFILE>: drop-in; ASYNC<SYSTEM>AB<PROFILE>: async; CAPVSOURS<PROFILE>: 8H+SSD4 over the main runs.
     """
     macros = {}
     for label, stem in MACRO.items():
@@ -225,3 +209,8 @@ def step_cost_numbers(values) -> dict:
         )
         macros.update({k: v for k, v in found.items() if v is not None})
     return macros
+
+
+def results(rows):
+    """Write t_step_cost; return the step-cost macros."""
+    return table_step_cost(rows)

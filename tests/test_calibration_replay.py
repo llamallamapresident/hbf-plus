@@ -106,10 +106,10 @@ class PromptTest(unittest.TestCase):
         self.assertEqual(pa[:16], pb[:16])
         self.assertNotEqual(pa[16:32], pb[16:32])
 
-    def test_the_trace_collision_codex_found_is_now_two_prefixes(self):
+    def test_colliding_trace_ids_become_two_prefixes(self):
         # Rows 18 and 96 of traceA_w0 share three hash ids and differ in the fourth
-        # (2539 and 8295). The earlier block encoding mapped both to the same 16
-        # tokens, so the two distinct prefix paths became one prompt prefix.
+        # (2539 and 8295). An encoding that mapped both to the same 16 tokens would
+        # merge the two distinct prefix paths into one prompt prefix.
         shared = [11, 12, 13]
         a = {"input_length": 64, "output_length": 1, "hash_ids": shared + [2539]}
         b = {"input_length": 64, "output_length": 1, "hash_ids": shared + [8295]}

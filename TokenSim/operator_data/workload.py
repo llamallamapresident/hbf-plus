@@ -175,11 +175,8 @@ def moe_work(
     routed_pairs = float(num_tokens) * top_k
     local_pairs = routed_pairs / ep_size * imbalance
     if expert_count == "expected":
-        # Weights are read once per distinct expert a step touches. Counting
-        # every token-expert pair as a different expert overstates decode
-        # weight reads by up to 1/(1 - 1/e), about 58%, at small batches.
-        # Under uniform top-k routing an expert is touched by at least one of
-        # T tokens with probability 1 - (1 - k/E)^T.
+        # Weights are read once per distinct expert touched: 1 - (1 - k/E)^T
+        # under uniform routing; "pairs" overstates small batches by up to 58%.
         touch = 1.0 - (1.0 - min(1.0, top_k / max(1, num_experts))) ** float(num_tokens)
         active_local_experts = min(
             float(local_experts), max(1.0, local_experts * touch * imbalance)

@@ -1,44 +1,19 @@
-"""Experiments for built mechanisms that no earlier experiment ran.
-
-Each reuses the systems, traces and loads of the closest earlier experiment,
-whose cells serve as its control, so only the new arm runs. Experiments that
-measure SLO capacity run E2's or E3C's load grid (capacity_loads).
-
-* DRAM: CXL memory expanders and host-DRAM tiers against SSDs and HBF at
-  the same HBM; controls E2 (drop-in) and E3C (asynchronous saves).
-* BUDGET: SLO capacity under the DWPD write budget, holding SSD and HBF
-  writes to a five-year life; controls E2 with EXTRA (drop-in), and SCEN's
-  base arms on traceA and coder (write-back with reuse).
-* E6D: dense (Qwen3-32B) feed-forward weights held in HBF; control E2.
-* E6P: weights in HBF without prefetch; controls E6 and E6D.
-* AGXW: second-hit admission and write-back with reuse on the closed-loop
-  WEKA agent trees; control AGX.
-* E4D: E4's flash eviction and admission with blocking (drop-in) writes.
-* E6Z, E6R: MoE routing skew beyond Zipf 1 and more EPLB copies; control E6.
-* SMOKEX: every arm above except AGXW once on the 400-request window.
+"""Experiments that run built mechanisms no earlier experiment ran, each against an earlier control.
+DRAM: CXL and host-DRAM tiers (controls E2, E3C); BUDGET: capacity under a DWPD write budget (controls E2
+with EXTRA, SCEN base); NOTIER: a node with no offload tier (control E2).
 """
 
 from __future__ import annotations
 
 from cells import cell, renamed
-from matrix_moe import EPLB, EXPECTED, MOE_LOADS, ROUTING, ZIPF, weights_in_hbf
-from matrix_robust import (
-    AGX_CONCURRENCY,
-    AGX_SYSTEMS,
-    SYSTEMS,
-    WEKA_CLOSED,
-    agentx_args,
-)
-from systems import DEFAULT, POLICIES, cxl, dram, hbf
+from systems import DEFAULT, POLICIES, System, cxl, dram, hbf
 
 FULL_HBM_CODER = (0.9, 1.0, 1.2)  # as EXTRA and E3C give full-HBM systems
 
 
 def capacity_loads(trace: str, system, policy: str) -> tuple:
-    """The load grid E2 with EXTRA (drop-in) or E3C (async) gives a system.
-
-    ``policy`` names a systems.POLICIES entry. Every policy with asynchronous
-    saves, the write-back ones included, gets E3C's grid.
+    """The load grid a system gets: E2 with EXTRA (drop-in) or E3C (any asynchronous policy).
+    ``policy`` names a systems.POLICIES entry.
     """
     from matrix import LOADS  # matrix imports this module
 
@@ -51,13 +26,8 @@ def capacity_loads(trace: str, system, policy: str) -> tuple:
 
 
 def dram_systems():
-    """The DRAM arms at 8 and at 4 HBM stacks per GPU.
-
-    CXL8 is 8 expanders of 256 GiB per node, as much as DRAM2T. DRAM1T is
-    half of a DGX B200's 2 TB of host memory, and DRAM2T all of it (the 4 TB
-    option leaves room for the host). DRAM1T above SSD4 is the hierarchy of
-    Mooncake and SGLang HiCache; above 4F it asks whether HBF still helps
-    behind host DRAM.
+    """The DRAM arms at 8 and 4 HBM stacks per GPU: CXL8 (8 x 256 GiB), DRAM1T and DRAM2T, alone or above a flash tier.
+    DRAM2T is a DGX B200's 2 TB of host memory; DRAM1T above SSD4 is the Mooncake and SGLang HiCache hierarchy.
     """
     systems = []
     for hbm in (8, 4):
@@ -72,13 +42,8 @@ def dram_systems():
 
 
 def DRAM():
-    """DRAM as a competitor: CXL expanders and host DRAM against SSDs and HBF.
-
-    The experiments size host DRAM at one block (memory_capacity_blocks 1 in
-    systems.kv_transfer_config), as HBF Sucks? does, so KV moves between the
-    GPU and flash. These arms give the store a real host-memory tier or a CXL
-    tier instead. Drop-in and asynchronous saves over E2's and E3C's grids;
-    the SSD4 and 4F systems of E2 and E3C are the controls.
+    """DRAM as a competitor: CXL expanders and host DRAM against SSDs and HBF, drop-in and async.
+    The main runs size host DRAM at one block, as HBF Sucks? does; these arms give the store a real memory tier.
     """
     from matrix import TRACES
 
@@ -96,13 +61,8 @@ TLC_PE = 3_300  # the hbf_sucks preset's TLC endurance (HBF Sucks? Table 3(c))
 
 
 def budget_arms():
-    """(system, DWPD budget) pairs that hold each tier to LIFE_YEARS.
-
-    The CM7-V's 3 DWPD rating covers 5 years of its rated 3.2 TB, so the
-    budget is the rating scaled to LIFE_YEARS (the store states it on the
-    rated capacity). HBF has no DWPD rating: P/E cycles over LIFE_YEARS give
-    the drive writes per day of the modeled capacity, 100,000 / 1,825 = 54.8
-    for the SLC stack and 3,300 / 1,825 = 1.81 for a TLC stack.
+    """(system, DWPD budget) pairs that hold each tier to LIFE_YEARS of writes.
+    SSD: the CM7-V's 3 DWPD over 5 years, rescaled; HBF: P/E / (365 x LIFE_YEARS), 54.8 for SLC and 1.81 for TLC.
     """
     from tokensim_hbf.presets import PRESETS
 
@@ -118,17 +78,7 @@ def budget_arms():
 
 def BUDGET():
     """DWPD write budget: what SLO capacity remains when flash writes must last five years?
-
-    E3's systems with drop-in saves over E2's grid with EXTRA, and with
-    write-back with reuse over E3C's grid (capacity_loads), so each arm gives
-    an SLO capacity under its budget. MID lies past SLO capacity in 12 of the
-    20 E2 cells, where a budget would only move a collapsed queue. E2 with
-    EXTRA is the drop-in control. Write-back with reuse has an unbudgeted
-    capacity control on traceA and coder only, in SCEN's base and 8H+SSD4
-    arms; E3 runs it at LOW and MID. The SLC HBF budget lies above every HBF
-    write rate of E2's committed cells (at most 23.6 DWPD, 8H+4F on traceB at
-    2x), so it checks that a loose budget changes nothing. The SSD budget and
-    the TLC budget lie below most of them and bind.
+    The SLC budget lies above every E2 HBF write rate (at most 23.6 DWPD), so it should change nothing; SSD and TLC bind.
     """
     from matrix import TRACES
 
@@ -151,235 +101,32 @@ def BUDGET():
     return cells
 
 
-def E6D():
-    """Dense FFN weights in HBF: does freeing HBM for KV outweigh slower reads?
+# NOTIER's loads: the two points of E2's grid with EXTRA on each side of the
+# no-tier node's 95% crossing, so the analysis interpolates between them.
+NOTIER_LOADS = {
+    "traceA": (1.75, 2),
+    "traceB": (1.75, 2),
+    "coder": (0.8, 0.9),
+    "thinking": (0.5, 0.75),
+}
 
-    Qwen3-32B keeps attention and embeddings in HBM and moves half or all of
-    its feed-forward weights to the package's HBF stacks, which also hold the
-    KV tier (share_stacks). Drop-in saves and E2's grid, so E2's cells of the
-    same systems are the fraction-0 control.
+
+def NOTIER():
+    """A node with no offload tier (8 HBM stacks, admission "never") at E2's loads around its crossings.
+    The GPU prefix cache is the only cache; E2's 8H+SSD4 and 8H+4F are the controls.
     """
     from matrix import TRACES
 
+    system = System(name="8H", hbm_stacks=8, tier="none")
     return [
         cell(
-            "E6D",
+            "NOTIER",
             system,
-            trace=trace,
-            load=load,
-            hbf_weights=weights_in_hbf(system, fraction),
-            label=f"w{int(100 * fraction)}",
+            "off",
+            trace=t,
+            load=x,
         )
-        for system in (DEFAULT["4H+4F"], DEFAULT["2H+6F"], DEFAULT["8H+4F"])
-        for fraction in (0.5, 1.0)
-        for trace in TRACES
-        for load in capacity_loads(trace, system, "dropin")
+        for t in TRACES
+        for x in capacity_loads(t, system, "dropin")
+        if x in NOTIER_LOADS[t]
     ]
-
-
-def E6P():
-    """Weight prefetch off: what does one HBF read latency per layer and step cost?
-
-    HBFWeightPlacement prefetches by default, so E6 and E6D read weights
-    without a per-layer latency. These arms turn prefetch off: E6's weights
-    arms at E6's loads, and the dense all-in-HBF arms of E6D on E6D's grid,
-    so each dense arm is the prefetch-off twin of an E6D w100 arm and gives
-    an SLO capacity.
-    """
-    from matrix import TRACES
-
-    cells = []
-    for system, fraction in (
-        (DEFAULT["4H+4F"], 0.5),
-        (DEFAULT["4H+4F"], 1.0),
-        (DEFAULT["2H+6F"], 1.0),
-        (DEFAULT["8H+4F"], 1.0),
-    ):
-        weights = {**weights_in_hbf(system, fraction), "prefetch": False}
-        for load in MOE_LOADS:
-            cells.append(
-                cell(
-                    "E6P",
-                    system,
-                    "writeback-reuse",
-                    model="qwen3-235b",
-                    load=load,
-                    extra=ROUTING + EPLB,
-                    hbf_weights=weights,
-                    label=f"w{int(100 * fraction)}-noprefetch",
-                )
-            )
-    for system in (DEFAULT["4H+4F"], DEFAULT["2H+6F"], DEFAULT["8H+4F"]):
-        weights = {**weights_in_hbf(system, 1.0), "prefetch": False}
-        for trace in TRACES:
-            for load in capacity_loads(trace, system, "dropin"):
-                cells.append(
-                    cell(
-                        "E6P",
-                        system,
-                        trace=trace,
-                        load=load,
-                        hbf_weights=weights,
-                        label="w100-noprefetch",
-                    )
-                )
-    return cells
-
-
-def AGXW():
-    """Agent trees in closed loop: second-hit admission and write-back with reuse.
-
-    Do the two write-saving policies of E3 keep AGX's capacity in concurrent
-    trees with fewer flash writes? AGX's systems, concurrencies and replay;
-    AGX's drop-in and asynchronous cells are the controls. The WEKA trees
-    come from experiments/traces/weka_closed.py.
-    """
-    return [
-        cell(
-            "AGXW",
-            SYSTEMS[name],
-            policy,
-            trace="weka-closed",
-            extra=agentx_args(concurrency),
-            label=f"c{concurrency}",
-            external=WEKA_CLOSED,
-            concurrency=concurrency,
-        )
-        for name in AGX_SYSTEMS
-        for policy in ("selective", "writeback-reuse")
-        for concurrency in AGX_CONCURRENCY
-    ]
-
-
-def E4D():
-    """E4 with blocking writes: does the best eviction and admission rule change?
-
-    E4's systems, rules, traces and loads, with each policy's save_async
-    removed (drop-in saves).
-    """
-    from matrix import E4
-
-    return [
-        cell(
-            "E4D",
-            c["system"],
-            {k: v for k, v in c["policy"].items() if k != "save_async"},
-            trace=c["trace"],
-            load=c["load"],
-            label=c["label"],
-        )
-        for c in E4()
-    ]
-
-
-ZIPF_S = (1.2, 1.5, 2.0)
-
-
-def zipf(s: float) -> list[str]:
-    return ["--moe_routing_distribution", "zipf", "--moe_zipf_s", f"{s:g}"] + EXPECTED
-
-
-def E6Z():
-    """MoE routing beyond Zipf 1: placement and experts in HBF under heavier skew.
-
-    E6's placement comparison (8H+SSD4, loads 0.5 and 0.875) at Zipf
-    exponents 1.2, 1.5 and 2, and 4H+4F with none, half or all of its routed
-    experts in HBF (EPLB, write-back with reuse, as E6) at the same loads and
-    at exponent 1, which E6 runs for placement only.
-    """
-    cells = []
-    for s in ZIPF_S:
-        for strategy in ("linear", "round_robin", "eplb"):
-            placement = (
-                EPLB
-                if strategy == "eplb"
-                else ["--expert_placement_strategy", strategy]
-            )
-            for load in (0.5, 0.875):
-                cells.append(
-                    cell(
-                        "E6Z",
-                        DEFAULT["8H+SSD4"],
-                        model="qwen3-235b",
-                        load=load,
-                        extra=zipf(s) + placement,
-                        label=f"place-{strategy}-zipf{s:g}",
-                    )
-                )
-    system = DEFAULT["4H+4F"]
-    for s in (1.0,) + ZIPF_S:
-        for fraction in (None, 0.5, 1.0):
-            for load in (0.5, 0.875):
-                cells.append(
-                    cell(
-                        "E6Z",
-                        system,
-                        "writeback-reuse",
-                        model="qwen3-235b",
-                        load=load,
-                        extra=zipf(s) + EPLB,
-                        hbf_weights=weights_in_hbf(system, fraction),
-                        label=f"w{int(100 * (fraction or 0))}-zipf{s:g}",
-                    )
-                )
-    return cells
-
-
-def E6R():
-    """More EPLB copies: do 16, 32 or 64 redundant experts even out the GPUs' load?
-
-    E6's EPLB placement arm (8H+SSD4, measured and Zipf-1 routing, loads 0.5
-    and 0.875) with more redundant experts. 128 experts plus the copies must
-    divide over 8 GPUs, so the counts are multiples of 8.
-    """
-    cells = []
-    for routing, suffix in ((ROUTING, ""), (ZIPF, "-zipf1")):
-        for copies in (16, 32, 64):
-            placement = EPLB[:-1] + [str(copies)]
-            for load in (0.5, 0.875):
-                cells.append(
-                    cell(
-                        "E6R",
-                        DEFAULT["8H+SSD4"],
-                        model="qwen3-235b",
-                        load=load,
-                        extra=routing + placement,
-                        label=f"eplb{copies}{suffix}",
-                    )
-                )
-    return cells
-
-
-def SMOKEX():
-    """Smoke test of the coverage experiments: each arm once on 400 requests.
-
-    One cell per distinct arm of E6D, DRAM, BUDGET, E4D, E6Z, E6R and E6P on
-    SMOKE's window at load 1. AGXW is left out: its closed-loop replay needs
-    the WEKA trees. Cells with EPLB placement need PyTorch (the eplb extra)
-    and carry ``eplb: true``.
-    """
-    cells, seen = [], set()
-    for build in (E6D, DRAM, BUDGET, E4D, E6Z, E6R, E6P):
-        for c in build():
-            # Labels name everything an arm sets apart from trace and load.
-            name = dict.fromkeys((c["experiment"], c["policy_name"], c["label"]))
-            arm = (c["model"], c["system"].name, *name)
-            if arm in seen:
-                continue
-            seen.add(arm)
-            extra = c["extra_args"]
-            cells.append(
-                cell(
-                    "SMOKEX",
-                    c["system"],
-                    c["policy"],
-                    model=c["model"],
-                    trace="smoke",
-                    window=0,
-                    extra=extra,
-                    label="-".join(p for p in name if p),
-                    hbf_weights=c.get("hbf_weights"),
-                    eplb="eplb" in extra,
-                )
-            )
-    return cells

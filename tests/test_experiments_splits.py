@@ -53,7 +53,7 @@ class SplitMacroTest(unittest.TestCase):
         importlib.util.find_spec("matplotlib"), "matplotlib not installed"
     )
     def test_layout_and_report_formats(self):
-        from analysis import splits
+        from analysis import package as splits
 
         self.assertEqual(splits.split_layout("7H+1F"), (7, 1))
         self.assertEqual(splits.split_layout("2H+6F"), (2, 6))

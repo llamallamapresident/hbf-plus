@@ -1,10 +1,8 @@
-"""Figures and tables from experiments/results/summary.csv.
+"""Tables, figures and paper macros from experiments/results/summary.csv (the last step of the pipeline).
 
     python experiments/summarize.py && python experiments/analyze.py
 
-Writes PDF and PNG figures to experiments/figures/ and CSV and LaTeX tables to
-experiments/tables/. The analysis lives in the ``analysis`` package next to
-this script, and ``main(figs=..., tables=...)`` redirects the output.
+The analysis lives in the ``analysis`` package; ``main(figs=..., tables=...)`` redirects the output.
 """
 
 from analysis import main

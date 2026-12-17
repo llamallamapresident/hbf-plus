@@ -1,21 +1,7 @@
-"""Per-plane program and erase bookings of a flash tier (hbf-plus).
+"""Per-plane program and erase windows of a flash tier, which reads wait behind.
 
-HBFSim (MBZUAI, github.com/FlashLabAE/HBFSim at 8ab183c) runs every NAND
-array operation on one plane. A page program and a block erase each hold
-their plane as a non-preemptible full-plane window
-(``schedule_buffered_program_page`` and ``schedule_erase_block`` in
-``src/host/hbf_controller.cpp``, lines 10400-10456 and 10523-10571), and a
-read's sense moves past every such window already booked on its plane
-(lines 10023-10034). The channel only carries a page's bytes for about
-43 ns (lines 10135-10140), so the plane is the resource a read waits for.
-
-HBFSim stripes data pages over stacks (``stack_for_lpn``, line 6135) and
-gives each page the next plane of its stack in turn (``choose_allocation_plane``
-and ``stack_local_plane``, lines 8758-8765 and 6173-6183). Here a key's pages
-take the next planes of its group's round-robin cursor, so consecutive pages
-land on consecutive planes. A block's first page erases it first
-(``prepare_program`` in ``src/physical/hbf/hbf_device.cpp``, lines 223-242,
-and the auto-erase at ``hbf_controller.cpp`` lines 10267-10278).
+Flow stage: flash tier (``media_rw: plane``, ``media_erase``), after HBFSim@8ab183c;
+docs/hbf-plus.md, Planes.
 """
 
 from __future__ import annotations
@@ -53,6 +39,7 @@ class FlashPlanes:
         self.erases = 0
 
     def page_count(self, nbytes: int) -> int:
+        """Pages that hold ``nbytes``, at least one."""
         return max(1, -(-int(nbytes) // self.page_bytes))
 
     def claim(self, group: int, pages: int) -> int:
@@ -112,22 +99,30 @@ class FlashPlanes:
             busy = self.free[planes]
             begin = np.maximum(busy, done - count * self.program_s)
             if self.erase_s > 0:
-                before = self.pages[planes]
-                if isinstance(count, int) and count == 1:
-                    opened = (before % self.pages_per_block == 0).astype(np.int64)
-                else:
-                    ppb = self.pages_per_block
-                    opened = (before + count - 1) // ppb - (before - 1) // ppb
-                erases = int(opened.sum())
-                if erases:
-                    erased = np.maximum(busy, earliest) + opened * self.erase_s
-                    np.maximum(begin, np.where(opened > 0, erased, begin), out=begin)
-                    self.erases += erases
-                before += count
+                self._wait_for_erases(planes, count, busy, begin, earliest)
             begin += count * self.program_s
             self.free[planes] = begin
             finish = max(finish, float(begin.max()))
         return finish
+
+    def _wait_for_erases(self, planes, count, busy, begin, earliest) -> None:
+        """Delay ``begin`` (in place) past the erase of each block these pages open."""
+        before = self.pages[planes]  # a view: the += below counts the pages
+        if isinstance(count, int) and count == 1:
+            opened = (before % self.pages_per_block == 0).astype(np.int64)
+        else:
+            opened = self._opened_blocks(before, count)
+        erases = int(opened.sum())
+        if erases:
+            erased = np.maximum(busy, earliest) + opened * self.erase_s
+            np.maximum(begin, np.where(opened > 0, erased, begin), out=begin)
+            self.erases += erases
+        before += count
+
+    def _opened_blocks(self, before, count):
+        """Erase blocks that ``count`` more pages open after ``before`` pages."""
+        ppb = self.pages_per_block
+        return (before + count - 1) // ppb - (before - 1) // ppb
 
     def _program_even(self, group, count, earliest, done) -> float:
         """``program`` for a key that covers every plane of an even group."""
@@ -135,8 +130,7 @@ class FlashPlanes:
         begin = max(busy, done - count * self.program_s)
         if self.erase_s > 0:
             before = self._even_pages[group]
-            ppb = self.pages_per_block
-            opened = (before + count - 1) // ppb - (before - 1) // ppb
+            opened = self._opened_blocks(before, count)
             if opened:
                 begin = max(begin, max(busy, earliest) + opened * self.erase_s)
                 self.erases += opened * self.width

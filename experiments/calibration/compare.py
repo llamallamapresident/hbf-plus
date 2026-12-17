@@ -1,35 +1,7 @@
-"""Compare measured vLLM runs with simulated runs (README.md here).
+"""Compare measured vLLM runs with simulated runs under the registered rule (README.md here, "Registered rule").
+Both sides use summarize.py's nearest-rank percentiles and SLO share; every registered load gets a row and verdict.
 
-Both sides are reduced the same way, with Russell's statistics from
-experiments/summarize.py: nearest-rank percentiles (``pct``) over per-request
-lists, and his SLO share (TTFT <= 2 s and TBT <= 0.2 s per request). The
-registered rule, fixed before any run:
-
-- a load "keeps up" when every request completed and at least 95% of requests
-  meet the SLO, the rule experiments/summarize.py uses for a sustained load
-  (``slo_ok``), applied to the measured side;
-- at a load that keeps up, median TPOT within 15% and median TTFT within 15%;
-- a load that does not keep up is "saturated" and gets no verdict.
-
-Two other tests are reported for information: served requests per second at
-least 90% of offered, and median TTFT at most 2 s.
-
-The repeat of the lowest load gives one repeat gap, |repeat / first - 1|,
-reported beside every gap. It and the bootstrap intervals are descriptive: the
-bootstrap resamples requests as if independent, which arrivals and cache reuse
-are not, and one repeat is not a detection limit. A gap whose distance from the
-15% bar is within the repeat gap is marked unresolved.
-
-Every registered load gets a row. A load with a missing measured or simulated
-run, a failed or short request, or an unfinished simulated request gets an
-explicit missing or invalid verdict. When no load gets a verdict, the outcome is
-inconclusive.
-
-    python experiments/calibration/compare.py \
-      --manifest dataset/windows/calibration/traceA_w0_manifest.json \
-      --measured experiments/calibration/measured/<date>/4gpu \
-      --simulated experiments/results/calibration/sim --box 4gpu --arm formula \
-      --registration experiments/calibration/registration.json
+    python experiments/calibration/compare.py --manifest dataset/windows/calibration/traceA_w0_manifest.json --measured experiments/calibration/measured/<date>-full/1gpu --simulated experiments/results/calibration/sim --box 1gpu --arm formula --registration experiments/calibration/registration.json
 """
 
 from __future__ import annotations
@@ -46,11 +18,8 @@ from summarize import SLO_SHARE, SLO_TBT_S, SLO_TTFT_S, pct  # noqa: E402
 
 FLAG = 0.15
 KEEPS_UP = 0.90
-# "slo": every request completed and at least SLO_SHARE (95%) of them meet the
-# hbf-plus SLO, the sustained-load rule of experiments/summarize.py. Chosen
-# 11/30/2026, before any measured run, to match the hbf-plus repository; the
-# "rate" test counts the drain of the last long outputs. "rate" and "ttft"
-# (median TTFT at most 2 s) are reported for information.
+# "slo" (registered before any measured run): every request completed and >= 95% meet the SLO, as summarize.py's
+# slo_ok. "rate" (counts the drain of the last long outputs) and "ttft" (median <= 2 s) are reported for information.
 KEEPS_UP_RULE = "slo"
 LATE_P99_S = 0.05  # a load whose sends ran later than this is flagged
 BOOTSTRAP = 1000
@@ -86,9 +55,9 @@ def stats(ttft: list[float], tbt: list[float], requests: int, duration: float) -
 
 
 def valid_request(record: dict) -> bool:
-    """A measured request counts only when it returned HTTP 200 with no error,
-    produced its full output length and, where vLLM reported it, its exact
-    prompt length."""
+    """Whether a measured request counts: HTTP 200, no error, its full output length and,
+    where vLLM reported it, its exact prompt length.
+    """
     return (
         record.get("status") == 200
         and "error" not in record
@@ -99,6 +68,7 @@ def valid_request(record: dict) -> bool:
 
 
 def measured_stats(run: dict) -> dict:
+    """Per-load statistics of a measured run, over the requests that count."""
     records = run["requests"]
     done = [r for r in records if valid_request(r)]
     out = stats(
@@ -146,6 +116,7 @@ def prefix_hit_rate(before: str, after: str) -> float | None:
 
 
 def keeps_up(side: dict, offered_req_s: float, rule: str | None = None) -> bool:
+    """Whether a side keeps up at the offered rate under ``rule`` (default: the registered one)."""
     if side["completed"] != side["requests"]:
         return False
     rule = rule or KEEPS_UP_RULE
@@ -158,6 +129,7 @@ def keeps_up(side: dict, offered_req_s: float, rule: str | None = None) -> bool:
 
 
 def gap(simulated: float | None, measured: float | None) -> float | None:
+    """Simulated over measured, minus 1 (None when either is missing or measured is 0)."""
     if simulated is None or measured is None or measured == 0:
         return None
     return simulated / measured - 1
@@ -189,6 +161,7 @@ def verdict(up: bool, g: float | None, repeat_gap: float | None = None) -> str:
 
 
 def row(load: float, offered: float, m: dict, s: dict, n: dict) -> dict:
+    """One load's comparison row: validity, keeps-up, medians, gaps, intervals and verdicts."""
     complete = m["completed"] == m["requests"] and s["completed"] == s["requests"]
     up = keeps_up(m, offered)
     out = {
@@ -227,6 +200,7 @@ def row(load: float, offered: float, m: dict, s: dict, n: dict) -> dict:
 
 
 def missing_row(load: float, what: str) -> dict:
+    """The row of a load whose measured or simulated run is missing: explicit, never omitted."""
     return {"load": load, "valid": False, "ttft_verdict": what, "tpot_verdict": what}
 
 
@@ -238,9 +212,9 @@ def compare(
     arm: str,
     loads: list[float] | None = None,
 ):
-    """One row for every registered load (all manifest loads, or ``loads``): a
-    missing measured or simulated cell gives an explicit "missing" row, never an
-    omission."""
+    """One row for every registered load (all manifest loads, or ``loads``).
+    A missing measured or simulated cell gives an explicit "missing" row, never an omission.
+    """
     if loads is not None:
         manifest = [entry for entry in manifest if entry["load"] in loads]
         absent = sorted(set(loads) - {entry["load"] for entry in manifest})
@@ -294,10 +268,12 @@ def summary(rows: list[dict]) -> dict:
 
 
 def _read(path: Path) -> dict:
+    """A JSON file's contents."""
     return json.loads(path.read_text())
 
 
 def write_csv(rows: list[dict], path: Path) -> None:
+    """Write ``rows`` with the union of their keys as columns."""
     if not rows:
         return
     fields = list(dict.fromkeys(key for r in rows for key in r))
@@ -308,6 +284,7 @@ def write_csv(rows: list[dict], path: Path) -> None:
 
 
 def main() -> None:
+    """Compare one box and arm and write the rows and summary."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--measured", type=Path, required=True)

@@ -1,24 +1,10 @@
-"""Check the eviction ports (TokenSim/hbfplus/eviction.py) against libCacheSim.
-
-libCacheSim (github.com/1a1a11a/libCacheSim, Python package ``libcachesim``)
-is the cache simulator the S3-FIFO authors built; it implements LRU, FIFO,
-LFU, ARC and S3-FIFO in C. Both sides replay the same request streams into
-caches of unit-size objects and report miss ratios.
+"""Check the eviction ports (TokenSim/hbfplus/eviction.py) against libCacheSim's LRU, FIFO, LFU, ARC and S3-FIFO.
+Both replay the same request streams (docs/hbf-plus.md, "Validation"); only ``compare`` writes into the repository.
 
     python experiments/validation/validate_policies.py make      # write the request streams
     python experiments/validation/validate_policies.py ours      # our policies
     python experiments/validation/validate_policies.py lcs       # libCacheSim (Linux; WSL on Windows)
     python experiments/validation/validate_policies.py compare   # table + experiments/validation/policies.csv
-
-The streams and both sides' miss ratios go to a scratch directory, by default
-``hbfplus-validate-policies`` under the system's temporary directory. Pass the
-same ``--work DIR`` to every step when they run on different systems (for
-example the ``lcs`` step under WSL). Only ``compare`` writes into the
-repository, to experiments/validation/policies.csv.
-
-Streams: two Zipf streams (alpha 0.8 and 1.0, 20,000 objects, 200,000
-requests, seed 0) and the first 4,000 requests of Bailian traceA as KV block
-accesses (each prompt's 16-token block ids, prefix-chained as TokenSim keys).
 """
 
 from __future__ import annotations
@@ -46,6 +32,7 @@ SIZES = (0.01, 0.05, 0.1, 0.2)
 
 
 def make(work: Path):
+    """Write the two Zipf streams and the traceA block stream into ``work``."""
     work.mkdir(parents=True, exist_ok=True)
     rng = random.Random(0)
     for alpha in (0.8, 1.0):
@@ -69,6 +56,7 @@ def make(work: Path):
 
 
 def streams(work: Path):
+    """Every stream in ``work`` by name."""
     return {
         p.stem: [int(x) for x in p.read_text().split()]
         for p in sorted(work.glob("*.txt"))
@@ -76,6 +64,7 @@ def streams(work: Path):
 
 
 def miss_ratio_ours(name, stream, capacity):
+    """Miss ratio of our eviction port ``name`` on ``stream`` at ``capacity`` objects."""
     sys.path.insert(0, str(ROOT))
     from TokenSim.hbfplus.eviction import make_eviction_policy
 
@@ -93,6 +82,7 @@ def miss_ratio_ours(name, stream, capacity):
 
 
 def miss_ratio_lcs(name, stream, capacity):
+    """Miss ratio of libCacheSim's ``name`` on ``stream`` at ``capacity`` objects."""
     import libcachesim as lcs
 
     cache = getattr(lcs, LCS_NAMES[name])(cache_size=capacity)
@@ -106,6 +96,7 @@ def miss_ratio_lcs(name, stream, capacity):
 
 
 def run(work: Path, side: str):
+    """Miss ratios of one side for every stream, cache size and policy, saved as <side>.json in ``work``."""
     function = miss_ratio_ours if side == "ours" else miss_ratio_lcs
     rows = []
     for stream_name, stream in streams(work).items():
@@ -127,6 +118,7 @@ def run(work: Path, side: str):
 
 
 def compare(work: Path):
+    """Print both sides' miss ratios and their gaps, and write experiments/validation/policies.csv."""
     ours = {
         (r["stream"], r["size"], r["policy"]): r
         for r in json.loads((work / "ours.json").read_text())
@@ -160,6 +152,7 @@ def compare(work: Path):
 
 
 def main():
+    """Run the step named on the command line."""
     steps = {
         "make": make,
         "ours": lambda work: run(work, "ours"),

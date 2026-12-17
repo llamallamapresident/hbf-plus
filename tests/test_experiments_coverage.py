@@ -195,58 +195,8 @@ class BudgetTest(unittest.TestCase):
             self.assertLessEqual({(t, matrix.MID[t]) for t in matrix.TRACES}, grid)
 
 
-class WeightTest(unittest.TestCase):
-    def test_dense_arms_move_half_or_all_ffn_weights(self):
-        # 2 fractions x (4H+4F 30, 2H+6F 30 and 8H+4F 33 loads).
-        cells = check_cells(self, "E6D", 2 * (30 + 30 + 33))
-        fractions = {c["hbf_weights"]["fraction"] for c in cells}
-        self.assertEqual(fractions, {0.5, 1.0})
-        self.assertTrue(all(c["model"] == "qwen3-32b" for c in cells))
-
-    def test_prefetch_arms_turn_prefetch_off(self):
-        # 4 MoE arms x 6 loads, and the 3 dense arms over E6D's grid
-        # (4H+4F 30, 2H+6F 30 and 8H+4F 33 loads).
-        for c in check_cells(self, "E6P", 4 * 6 + 30 + 30 + 33):
-            self.assertFalse(c["hbf_weights"]["prefetch"])
-
-    def test_dense_prefetch_arms_twin_e6ds_all_weights_arms(self):
-        # Each dense E6P cell is an E6D w100 cell with prefetch off, and
-        # every E6D w100 cell has its twin; the MoE arms keep E6's loads.
-        def arm(c):
-            weights = {k: v for k, v in c["hbf_weights"].items() if k != "prefetch"}
-            key = (c["system"].name, c["policy_name"], c["trace"], c["load"])
-            return key + tuple(sorted(weights.items()))
-
-        dense = [c for c in coverage.E6P() if c["model"] == "qwen3-32b"]
-        e6d = [c for c in coverage.E6D() if c["label"] == "w100"]
-        self.assertEqual(sorted(map(arm, dense)), sorted(map(arm, e6d)))
-        moe = {c["load"] for c in coverage.E6P() if c["model"] == "qwen3-235b"}
-        self.assertEqual(moe, set(coverage.MOE_LOADS))
-
-
 class SweepTest(unittest.TestCase):
-    def test_agxw_runs_agx_with_the_write_saving_policies(self):
-        cells = check_cells(self, "AGXW", 5 * 2 * 9)
-        policies = {c["policy_name"] for c in cells}
-        self.assertEqual(policies, {"selective", "writeback-reuse"})
 
-    def test_e4d_is_e4_with_blocking_writes(self):
-        check_cells(self, "E4D", 80)
-        for old, new in zip(matrix.E4(), coverage.E4D(), strict=True):
-            self.assertEqual(old["system"], new["system"])
-            self.assertEqual((old["trace"], old["load"]), (new["trace"], new["load"]))
-            self.assertTrue(old["policy"].pop("save_async"))
-            self.assertEqual(old["policy"], new["policy"])
-            extra = store_options(new["system"], new["policy"])
-            self.assertNotIn("async_write_buffer_bytes", extra)
-
-    def test_moe_sweeps(self):
-        # Placement: 3 exponents x 3 strategies x 2 loads; weights 4 x 3 x 2.
-        check_cells(self, "E6Z", 18 + 24)
-        for c in check_cells(self, "E6R", 2 * 3 * 2):
-            copies = int(c["extra_args"][-1])
-            self.assertIn(copies, (16, 32, 64))
-            self.assertEqual((128 + copies) % GPUS, 0)
 
     def test_rank_imbalance_is_the_busiest_gpu_over_the_mean(self):
         # Loads 3, 1, 1, 3: mean 2, busiest 3, so 1.5. The per-expert ratio
@@ -258,28 +208,6 @@ class SweepTest(unittest.TestCase):
         self.assertAlmostEqual(row["moe_rank_imbalance"], 1.5)
         self.assertEqual(row["moe_imbalance"], 16.0)
         self.assertEqual(summary_row()["moe_rank_imbalance"], 0.0)
-
-
-class SmokeTest(unittest.TestCase):
-    def test_smokex_runs_each_arm_once_on_the_smoke_window(self):
-        cells = coverage.SMOKEX()
-        self.assertEqual(len({c["id"] for c in cells}), len(cells))
-        self.assertTrue(all(c["trace"] == "smoke" and c["window"] == 0 for c in cells))
-        builders = ("E6D", "DRAM", "BUDGET", "E4D", "E6Z", "E6R", "E6P")
-        arms = {
-            (
-                c["experiment"],
-                c["model"],
-                c["system"].name,
-                c["policy_name"],
-                c["label"],
-            )
-            for name in builders
-            for c in matrix.EXPERIMENTS[name]()
-        }
-        self.assertEqual(len(cells), len(arms))
-        for c in cells:
-            self.assertEqual(c["eplb"], "eplb" in c["extra_args"])
 
 
 if __name__ == "__main__":

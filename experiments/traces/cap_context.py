@@ -1,10 +1,7 @@
-"""Drop requests longer than a model's context window.
+"""Drop requests whose input plus output exceed a context cap (128K for Qwen3-32B with YaRN).
+Writes IN with ``_ctx<cap/1024>k`` before ``_blksz_`` and prints how many requests it kept.
 
     python experiments/traces/cap_context.py IN.jsonl 131072
-
-Writes IN with ``_ctx<cap/1024>k`` before ``_blksz_`` and prints how many
-requests it kept. Qwen3-32B serves 131,072 tokens with YaRN scaling, so the
-extension's traces keep requests whose input plus output fit in 128K.
 """
 
 from __future__ import annotations
@@ -15,6 +12,7 @@ from pathlib import Path
 
 
 def cap(src: Path, limit: int) -> Path:
+    """Write the capped copy of ``src`` and return its path."""
     out = src.with_name(src.name.replace("_blksz_", f"_ctx{limit // 1024}k_blksz_"))
     kept = total = 0
     with open(src) as fin, open(out, "w", newline="\n") as fout:

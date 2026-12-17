@@ -4,78 +4,26 @@ hbf-plus is a fork of [TokenSim](https://github.com/pku-lemonade/TokenSim)'s `hb
 It revisits "HBF Sucks?" (arXiv 2608.11668) with swappable cache policies, a device model drawn from the published HBF simulators, and public traces.
 Each addition cites the code or paper it follows.
 Every addition is an option whose default reproduces upstream TokenSim, for dense and mixture-of-experts (MoE) models alike ([docs/hbf-plus.md](docs/hbf-plus.md#validation)).
+The paper is "HBF Might Not Suck"; [WALKTHROUGH.md](WALKTHROUGH.md) explains how the simulator works and how each of its numbers is made.
 
-## Findings
-
-The study replays the four Bailian traces of "HBF Sucks?" and four public traces on one 8-GPU B200 node.
-System names count memory stacks per GPU, starting with high-bandwidth memory (HBM).
-`4H+4F` has 4 HBM stacks and 4 HBF stacks on each GPU, and `8H+SSD4` has 8 HBM stacks per GPU and 4 solid-state drives (SSDs) per node.
-A load is sustained when 95% of requests meet the service-level objective (SLO), and SLO capacity is the largest sustained load.
-
-- Within the SLO, the paper's own HBF-2 system, which trades half of the HBM for HBF, has 1.22 times the mean latency of its SSD baseline on traceA.
-  The paper reports about twice SSD12's latency even at its lowest loads.
-  Its TokenSim snapshot gives 1.93 times on the same input because its whole-model roofline charges no fixed per-step cost.
-  Adding a fixed 7.8 ms per step, close to the 7.2 ms of all-reduces and launches that `experiments/step_breakdown.py` gives for our fork, lowers the snapshot to 1.18 times, and removing that fixed part from our fork raises ours to 1.95 times.
-  This snapshot comparison prices the all-reduce with upstream's formula.
-  Every simulation in `summary.csv` prices it from the measured B200 all-reduce (`hgx_b200_8x_xdr_measured`), which cuts the fixed cost to about 3.2 ms per step at batch 1 and 4.5 ms at batch 64.
-  With that price, halving HBM lengthens one decode step 1.28 to 1.38 times instead of 1.15 to 1.27 times (`experiments/step_breakdown.py`).
-- The fixed step cost sets the HBF-2 penalty, so two step-cost profiles bracket it ([docs/step-cost.md](docs/step-cost.md)).
-  With the kernels of today's fastest engine on a B200 (`practice`), halving HBM lengthens a batch-1 decode step 1.32 times.
-  With a megakernel and a barrier-free all-reduce from recent research (`sota`), it lengthens the step 1.51 times.
-  Measured engines take 1.3 to 1.5 times `practice`'s step on four GPUs, so `practice` likely overstates today's penalty, and no system has yet shown `sota` across GPUs.
-  In the FIXED runs, HBF-2's mean latency on traceA becomes 1.32 and 1.50 times SSD12's, against 1.22 in the main runs, still below the paper's twofold slowdown.
-  Under `practice` and `sota`, halving HBM costs 16% and 17% of capacity over traceA and traceB, against 13% in the main runs.
-  The attention launch count below causes this rise.
-- TokenSim charges an attention launch for each 128-token decode context bucket and scales a prefix-hit chunk's launch with its prefix, where engines launch one ragged kernel per layer.
-  Both profiles count one launch, and the `ragged` control applies only that count to the main runs' model.
-  It raises `8H+SSD4`'s capacity 1.62 times over traceA and traceB, and halving HBM then costs 18%, so the main runs' absolute capacities are conservative.
-- The loss comes from the HBM that HBF displaces.
-  Halving HBM with the same SSDs costs 16% of SLO capacity.
-  Under the paper's blocking writes, HBF added beside full HBM (`8H+4F`) gains 13%, more than the 11% that 16 SSDs gain, because it absorbs the writes faster.
-  Holding the SSDs' writes to their five-year rating removes most of those write stalls, and `8H+4F` then leads `8H+SSD4` by 1%.
-  With asynchronous writes, bounded by a 1 GiB buffer per GPU, `8H+4F` and `8H+SSD4` sustain the same load.
-- Host DRAM in place of the SSDs (`8H+DRAM1T`) matches `8H+4F` under either write timing.
-  Taken from the 2 TB a DGX B200 already holds, it cuts cost per token by 16% under blocking writes, against 12% for `8H+4F` at $1.55/GB.
-  Bought at December 2026's $40.89/GB, it cuts cost per token by 9% and breaks even up to $102/GB.
-  HBF's advantage is size and price per GB, which matter only once reused KV outgrows host memory.
-- When agent sessions are replayed in closed loop, their KV outgrows the GPU cache and flash serves many reads.
-  There `8H+4F` sustains 1.11 times the sessions of `8H+SSD4` with blocking writes and with asynchronous writes.
-- Once flash input/output (I/O) is batched, media speed and the device model move latency by a few percent at most.
-  Across the five HBF parameter sets of `experiments/scenarios.csv`, SLO capacity moves by 0.5% or less.
-  Measured vLLM kernel latencies cut the full-HBM systems' capacity by 50 to 60% but keep their order.
-- Second-hit admission and write-back with reuse cut flash writes by 54 to 98%.
-  Single-level-cell (SLC) HBF then outlasts the SSD pool by an order of magnitude, while triple-level-cell (TLC) HBF lasts about a year on the median trace with every block written.
-- On Mooncake's public traces, long prompts written through to SSDs block the step, and `4H+4F` sustains 23% more load than `8H+SSD4` on the conversation trace.
-- Moving MoE experts to HBF pays off only with stacks as fast as HBM. With HBFSim stacks, moving all experts costs 43% of capacity.
-
-![SLO capacity of each package relative to 8H+SSD4 on the four Bailian traces, drop-in policy](experiments/figures/f2_capacity.png)
-
-![Flash writes of each write policy on 4H+4F relative to drop-in, at the low load](experiments/figures/f4_policies.png)
-
-`python experiments/analyze.py` regenerates both figures and the numbers above from `experiments/results/summary.csv`, except the snapshot comparison in the first item, which comes from separate runs of the paper's TokenSim snapshot (`0b8d751`).
-[experiments/README.md](experiments/README.md#figures-and-tables) lists the experiment behind each figure and table.
-
-## Repository map
+## Repository layout
 
 | Path | What is there |
 |---|---|
-| [`overleaf-short/main.pdf`](overleaf-short/main.pdf), [`overleaf/main.pdf`](overleaf/main.pdf) | The six-page report and the full report, compiled from the LaTeX sources beside them |
-| [`docs/hbf-plus.md`](docs/hbf-plus.md) | Every option hbf-plus adds, its values, default and source, the device model and a runnable example |
-| [`docs/limitations.md`](docs/limitations.md) | How a step waits for weights read from HBF, with a worked example, and what each reported metric can and cannot show |
-| [`docs/step-cost.md`](docs/step-cost.md) | The fixed per-step cost: the `practice` and `sota` profiles, the `ragged` control, where each value comes from, and checks against measured engines |
-| [`docs/report-map.md`](docs/report-map.md) | Each change the reports name, with its option, code, tests and experiments |
-| [`data/step_costs/`](data/step_costs/) | The step-cost profiles and their sources |
-| [`TokenSim/hbfplus/`](TokenSim/hbfplus/) | Eviction, admission, expert placement and weights-in-HBF modules, and the list of hooks in other TokenSim files |
-| [`TokenSim/mooncake/ssd.py`](TokenSim/mooncake/ssd.py) | The flash tier: queues, reads behind programs, erase-unit reclaim, read reclaim |
-| [`TokenSim/kv_transfer/connectors/block_store/`](TokenSim/kv_transfer/connectors/block_store/) | The KV write path: write-back, asynchronous saves and overlapped loads (`core.py`), access-path latency (`paths.py`) and transfer plans (`plans.py`) |
-| [`examples/storage/hbf/tokensim_hbf/`](examples/storage/hbf/tokensim_hbf/) | HBF and SSD device presets and the bandwidth bound ([README](examples/storage/hbf/README.md)) |
-| [`experiments/`](experiments/) | Systems, experiment matrix, runner, AWS launcher, analysis, figures and tables ([README](experiments/README.md)) |
-| [`experiments/traces/`](experiments/traces/) | Bailian windows and converters for the public traces |
+| [`TokenSim/`](TokenSim/) | The simulator. hbf-plus's changes are in [`TokenSim/hbfplus/`](TokenSim/hbfplus/) (eviction, admission, expert placement, weights in HBF, step-cost profiles), [`TokenSim/mooncake/ssd.py`](TokenSim/mooncake/ssd.py) (the flash tier) and [`TokenSim/kv_transfer/connectors/block_store/`](TokenSim/kv_transfer/connectors/block_store/) (the KV write path) |
+| [`examples/storage/hbf/`](examples/storage/hbf/) | The HBF storage plugin: HBF and SSD device presets and the bandwidth bound ([README](examples/storage/hbf/README.md)) |
+| [`data/`](data/) | Models, devices, topologies, clusters, operator tables, KV-transfer configs and the step-cost profiles ([`data/step_costs/`](data/step_costs/)) |
+| [`experiments/`](experiments/) | The experiment pipeline: systems, experiment matrix, runner, summary and analysis ([README](experiments/README.md)) |
+| [`experiments/results/summary.csv`](experiments/results/summary.csv) | One row per simulated cell, the input of every table, figure and macro |
+| [`experiments/tables/`](experiments/tables/), [`experiments/figures/`](experiments/figures/) | The analysis outputs, including `numbers.tex`, which holds every number the analysis computes as a macro |
+| [`experiments/snapshot/`](experiments/snapshot/README.md) | HBF Sucks?'s own TokenSim snapshot rerun beside our fork |
+| [`experiments/calibration/`](experiments/calibration/README.md) | The comparison of simulated with measured vLLM latency on L40S GPUs |
 | [`experiments/validation/`](experiments/validation/) | Checks against upstream TokenSim and libCacheSim, and their outputs |
-| [`tests/test_hbfplus.py`](tests/test_hbfplus.py), [`tests/test_hbfplus_device.py`](tests/test_hbfplus_device.py) | Known-answer tests for the hbf-plus mechanisms |
+| [`docs/`](docs/) | [hbf-plus.md](docs/hbf-plus.md) (every option hbf-plus adds), [step-cost.md](docs/step-cost.md), [limitations.md](docs/limitations.md), [report-map.md](docs/report-map.md) and TokenSim's own guides |
+| [`tests/`](tests/) | Known-answer tests; `test_hbfplus*.py` for the simulator changes and `test_experiments_*.py` for the pipeline |
 | [`references/`](references/) | Sources for every mechanism, parameter and dataset ([README](references/README.md)) |
 
-## Quick start
+## Setup
 
 ```bash
 python3.12 -m venv .venv
@@ -84,23 +32,49 @@ python -m pip install \
   -e '.[dev,eplb,experiments]' \
   -e examples/storage/hbf \
   --extra-index-url https://download.pytorch.org/whl/cpu
-python -m pytest tests -q           # 287 tests, 24 skip without orjson, torch or matplotlib
+python -m pytest tests -q
 ```
 
 The `eplb` extra installs PyTorch for the vendored DeepSeek EPLB placement, and the extra index supplies its CPU build.
 Without it, the EPLB test is skipped and MoE cells with `--expert_placement_strategy eplb` fail.
 The `experiments` extra adds plotting and the public-trace converters' dependencies.
+Download the Bailian traces and cut the windows as in [experiments/README.md](experiments/README.md#setup); the public traces are converted as in [Public traces](experiments/README.md#public-traces).
+[docs/hbf-plus.md](docs/hbf-plus.md#example) shows one system run directly with `tokensim`.
 
-The smoke test runs six cells, one per feature, on 400 requests of the Bailian traceA.
-Download the traces and cut the windows as in [experiments/README.md](experiments/README.md#setup), then run it.
+## Reproducing the results
+
+The pipeline runs in three steps.
+`experiments/run.py` simulates each cell (one system, write policy, model, trace and load) into its own folder under `experiments/results/`.
+`experiments/summarize.py` turns every cell folder into a row of `summary.csv`.
+`experiments/analyze.py` reads `summary.csv` and writes the tables, Figure 1 and `numbers.tex`.
 
 ```bash
-python experiments/run.py SMOKE
+python experiments/run.py --list                    # every experiment and its cell count
+python experiments/run.py E2 E3C --workers 12       # simulate (skips finished cells)
+python experiments/summarize.py                     # or --only E2 E3C to replace just those rows
+python experiments/analyze.py                       # tables, Figure 1, numbers.tex
+python experiments/rerun_sample.py --experiments WINDOWS E2 --n 1 --seed 2430   # rerun one cell and compare
 ```
 
-The Bailian traces are Git Large File Storage (LFS) objects, so the setup downloads them with curl instead of through the `dataset/qwen-bailian-usagetraces-anon` submodule, which pins the same commit.
-To reproduce the study, run the experiments locally or on AWS spot instances, then run `python experiments/summarize.py` and `python experiments/analyze.py`.
-[docs/hbf-plus.md](docs/hbf-plus.md#example) shows one system run directly with `tokensim`.
+`analyze.py` alone rebuilds every table and macro from the committed `summary.csv` in a few seconds.
+The committed cells took about 980 core-hours by their recorded wall times (`sim_wall_s`), so [experiments/README.md](experiments/README.md#running) describes sharding them on AWS spot instances.
+The analysis groups the results by category, one module of `experiments/analysis/` each.
+
+| Category | Experiments | Module | Outputs |
+|---|---|---|---|
+| Reproducing HBF Sucks? | E1, E1C, E1M | `reproduction.py` | `t_paper_fix`, `t_media_sweep` |
+| Package comparison and SLO capacity | E2, E2B, E3C, E2S, E3CS, NOTIER, WINDOWS, EXTRA | `package.py` | `t_capacity`, `t_capacity_policies`, `t_splits`, Figure 1 (`f_ranges_capacity`) |
+| Write policies and endurance | E3, E4, BUDGET | `writes.py` | `t_policies`, `t_endurance`, `t_endurance_compact`, `t_eviction`, `t_budget` |
+| Host DRAM and cost per token | DRAM, with E2, E2B and E3C | `cost.py`, `prices.py` | `t_dram`, `t_cost`, `t_dram_cost` |
+| Fixed per-step cost | FIXED | `step_cost.py` | `t_step_cost` (the paper's Table 3) |
+| Robustness | E5, SCEN, MEAS, MEASA | `robustness.py` | `t_sensitivity`, `t_scenarios`, `t_measured`, `t_ranges` |
+| Agents and public traces | AGX, CALX, X1 | `agents.py` | `t_closed_loop_long`, `t_closed_loop_compact`, `t_traces`, `t_trace_stats` |
+| MoE weights in HBF | E6, E6B, E6F | `moe.py` | `t_moe`, `t_moe_long` |
+
+Three results come from outside `summary.csv`.
+The snapshot comparison reruns HBF Sucks?'s TokenSim snapshot (`0b8d751`) and our fork on the same input ([experiments/snapshot/](experiments/snapshot/README.md)).
+The vLLM calibration replays a Bailian window against real vLLM servers and simulates the same requests ([experiments/calibration/](experiments/calibration/README.md)).
+`t_step_cost`'s decode-step times come from `experiments/step_breakdown.py`, which `analyze.py` calls and which prints them on its own.
 
 ## Upstream TokenSim
 
@@ -137,7 +111,7 @@ The project paper is [TokenSim: Enabling Hardware and Software Exploration for L
 
 Python 3.12 is recommended.
 The following commands install upstream TokenSim from its own repository.
-To install hbf-plus from this checkout, use the [quick start](#quick-start) above.
+To install hbf-plus from this checkout, use the [setup](#setup) above.
 
 ```bash
 git clone https://github.com/pku-lemonade/TokenSim.git

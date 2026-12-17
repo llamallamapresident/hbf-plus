@@ -1,19 +1,6 @@
-"""Request-level runs under the fixed per-step cost profiles (data/step_costs).
-
-The fixed part of a decode step (kernel launches, synchronization and
-all-reduces) sets how much halving HBM bandwidth slows a step, so FIXED reruns
-the comparisons that depend on it under the ``practice`` and ``sota``
-profiles of TokenSim/hbfplus/step_cost.py (docs/step-cost.md), and under the
-``ragged`` control, which keeps the main runs' model and changes only how
-attention launches are counted, as the other two profiles also do:
-
-* PKG: the package controls 8H+SSD4, 4H+SSD4, 4H+4F and 8H+4F, and host DRAM
-  in place of the SSDs (8H+DRAM1T), with drop-in and asynchronous saves on
-  traceA and traceB.
-* PAPER: HBF Sucks?'s HBF-2 and SSD12 on traceA over E1's grid.
-
-The cells without a profile, the main runs' latency model, are E2's, E3C's,
-DRAM's and E1's. A cell's label names its profile.
+"""FIXED: the package comparison and the paper's systems under fixed per-step cost profiles (data/step_costs).
+Profiles ``practice`` and ``sota`` and the ``ragged`` control (attention launches only); a cell's label names it.
+Cells without a profile are E2's, E3C's, DRAM's and E1's.
 """
 
 from __future__ import annotations
@@ -49,6 +36,7 @@ def fixed_systems():
 
 
 def profile_args(profile: str) -> list[str]:
+    """TokenSim arguments that select a step-cost profile."""
     return ["--step_cost_profile", profile]
 
 

@@ -33,9 +33,8 @@ class HardwareContext:
     topologies: TopologyCatalog
     models: ModelCatalog
     operator_data_root: Path | None = None
-    # hbf-plus: fixed per-step cost profiles (TokenSim/hbfplus/step_cost.py),
-    # read from ``step_cost_root`` on first use so that a run without a
-    # profile never depends on the profile files.
+    # hbf-plus: step-cost profiles (hbfplus/step_cost.py), read on first use so
+    # that a run without a profile never depends on the profile files.
     step_cost_root: Path | None = None
     step_costs: dict[str, Any] = field(default_factory=dict)
     _step_costs_loaded: bool = field(default=False, repr=False)
@@ -95,22 +94,12 @@ class HardwareContext:
         return self.topologies.get(topology_id)
 
     def step_cost(self, profile_id: str):
-        """The step-cost profile ``profile_id`` from ``data/step_costs``.
+        """The step-cost profile ``profile_id`` from ``data/step_costs`` (hbf-plus).
 
-        The first call loads and validates every profile in the folder;
-        profiles placed in ``step_costs`` beforehand (tests) are kept.
+        The first call loads every profile; profiles placed beforehand (tests) are kept.
         """
         if not self._step_costs_loaded and self.step_cost_root is not None:
-            from TokenSim.hbfplus.step_cost import load_step_costs
-
-            for loaded in load_step_costs(self.step_cost_root).values():
-                allreduce = loaded.allreduce
-                if allreduce is not None and allreduce.link not in self.links:
-                    raise ConfigurationError(
-                        f"step-cost profile {loaded.profile_id!r} references "
-                        f"unknown link {allreduce.link!r}"
-                    )
-                self.step_costs.setdefault(loaded.profile_id, loaded)
+            self._load_step_costs()
             self._step_costs_loaded = True
         try:
             return self.step_costs[profile_id]
@@ -119,6 +108,19 @@ class HardwareContext:
                 f"unknown step-cost profile {profile_id!r}; available: "
                 f"{sorted(self.step_costs)}"
             ) from None
+
+    def _load_step_costs(self) -> None:
+        """Validate every profile in ``step_cost_root`` against the link catalog."""
+        from TokenSim.hbfplus.step_cost import load_step_costs
+
+        for loaded in load_step_costs(self.step_cost_root).values():
+            allreduce = loaded.allreduce
+            if allreduce is not None and allreduce.link not in self.links:
+                raise ConfigurationError(
+                    f"step-cost profile {loaded.profile_id!r} references "
+                    f"unknown link {allreduce.link!r}"
+                )
+            self.step_costs.setdefault(loaded.profile_id, loaded)
 
     # -- operator packages --------------------------------------------------
 

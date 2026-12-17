@@ -1,0 +1,19 @@
+schema_version: 1
+profile_id: nofixed
+description: >-
+  A control, not an engine: no kernel launch time and no all-reduce time (each call saves more than it takes, floor 0),
+  so a step costs only its memory traffic, as the HBF Sucks? snapshot's
+  roofline prices it. experiments/snapshot/fork.py uses it.
+sources:
+  control:
+    grade: C
+    reference: experiments/snapshot/README.md
+    notes: Every fixed per-step cost set to zero.
+analytical:
+  source_id: control
+  kernel_launch_us: 0.0
+  gemm_launch_us: 0.0
+  attention_launch_us: 0.0
+  elementwise_launch_us: 0.0
+  allreduce_saving_us: 1.0e+9
+  allreduce_floor_us: 0.0

@@ -1,20 +1,6 @@
-"""Robustness cells: closed-loop agent replay and measured kernel latencies.
-
-AGX replays the WEKA Claude Code trees in closed loop with TokenSim's AgentX
-workload (docs/agentx.md). A tree's request waits for the requests it depends
-on and then for the recorded gap before it, so the agents' think time stays
-fixed while the number of concurrent trees (the concurrency) sets the load.
-The open-loop WEKA cells (matrix_public.py) instead divide every timestamp by
-the load, which also shortens the think time. The trees are the raw trace
-filtered to a 128K context and rehashed at 16-token blocks
-(experiments/traces/weka_closed.py). These cells use the long-context SLO.
-
-MEAS and MEASA rerun the full-HBM systems with TokenSim's measured vLLM
-operator tables for the B200 instead of the analytical model. The tables come
-from the stock B200 (180 GiB at 7.7 TB/s), so both arms of the comparison run
-on that device: one with the tables (label "vllm") and one with the
-analytical model (label "analytical"). The capacity ratios of the two arms
-show whether the latency model changes the package comparison.
+"""Robustness cells: closed-loop agent replay (AGX) and measured vLLM kernel tables (MEAS, MEASA).
+AGX fixes the agents' think time and sets load by the number of concurrent WEKA trees (docs/agentx.md).
+MEAS and MEASA run the full-HBM systems with the tables and with the analytical model, both on the stock B200.
 """
 
 from __future__ import annotations
@@ -27,20 +13,16 @@ SYSTEMS = {**DEFAULT, **STRONG_SSD}
 # Closed-loop WEKA trees under dataset/external/ (traces/weka_closed.py).
 WEKA_CLOSED = "weka_062126/weka_062126_closed_ctx128k_blksz_16.jsonl"
 AGX_SYSTEMS = ("8H+SSD4", "4H+4F", "8H+4F", "8H+SSD16", "4H+SSD4")
-# Concurrent trees. Short local replays put 8H+SSD4 with drop-in saves at 98%
-# of requests within the SLO with 32 trees and 89% with 64, so the grid
-# brackets the 90% point of every system.
+# Concurrent trees, chosen from short local replays so the grid brackets the 90%
+# point of every system (experiments/tables/t_closed_loop_long.csv).
 AGX_CONCURRENCY = (16, 24, 32, 40, 48, 56, 64, 80, 96)
 AGX_WINDOW_S = 3600  # measured issue window after the cache warmup
 AGX_WORKLOAD_SEED = 42  # warmup snapshots, as in docs/agentx.md
 
 
 def agentx_args(concurrency: int, window_s: float = AGX_WINDOW_S) -> list[str]:
-    """TokenSim arguments for a closed-loop AgentX replay of the WEKA trees.
-
-    The replay keeps TokenSim's defaults for everything else: a warmup of 10
-    requests per tree before the window, a 30 s grace period after it, and
-    idle gaps capped at 300 s within a tree and at 10 s system-wide.
+    """TokenSim arguments for a closed-loop AgentX replay of the WEKA trees at ``concurrency`` trees.
+    TokenSim defaults: 10 warmup requests per tree, 30 s grace, idle gaps capped at 300 s per tree and 10 s overall.
     """
     return [
         "--workload_type",
@@ -90,13 +72,9 @@ STOCK_DEVICE = "b200_sxm"
 # The full-HBM systems sustain coder above 0.8x, so their grid continues
 # there, as EXTRA does for E2 and E2B.
 CODER_EXTRA = (0.9, 1.0, 1.2)
-# On the first 30 minutes of traceA at 1.0x, the tables make attention 2.3
-# times slower and the mean time between tokens 3.4 times longer than the
-# analytical model, so the measured arm saturates at lower loads. In
-# 30-minute local replays of 8H+SSD4 with the tables, the share of requests
-# within the SLO was 99% at traceA 1.0x and 56% at 1.25x, 90% at traceB
-# 1.0x, 98% at coder 0.4x, and 100%, 93% and 63% at thinking 0.15x, 0.2x and
-# 0.3x. These grids bracket those points; the analytical arm keeps E2's grid.
+# The tables make attention slower and TBT longer, so the measured arm saturates lower; these grids
+# bracket the saturation of 30-minute 8H+SSD4 replays (t_measured.csv has the full runs). The
+# analytical arm keeps E2's.
 MEASURED_LOADS = {
     "traceA": (0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5),
     "traceB": (0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.25),

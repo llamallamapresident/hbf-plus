@@ -6,15 +6,15 @@ It matches only the measured machine's physical facts: the key/value (KV) cache 
 No high-bandwidth flash (HBF) hardware exists, so this check covers the serving step and the scheduler that every hbf-plus result rests on.
 It does not test any flash or SSD tier.
 
-Status: 1gpu smoke and full runs done 12/12/2026, with the result in `results/2026-12-12-1gpu.md`, and 4gpu not run.
+Only the 1-GPU run exists; its result is in `results/2026-12-12-1gpu.md`.
 The registration below was written before any measured run, and version 2 after the 1gpu smoke and before its full run.
 
-## Two measured runs
+## Measured runs
 
 | Run | Instance | Model | Parallelism | What it tests |
 | --- | --- | --- | --- | --- |
 | 1gpu | g6e.xlarge, one L40S | Qwen3-14B, BF16 | none | The step model with no traffic between GPUs |
-| 4gpu | g6e.12xlarge, four L40S over PCIe | Qwen3-32B, BF16 | tensor parallelism (TP) 4 | The whole model, including the all-reduce over PCIe |
+| 4gpu (designed, not run) | g6e.12xlarge, four L40S over PCIe | Qwen3-32B, BF16 | tensor parallelism (TP) 4 | The whole model, including the all-reduce over PCIe |
 
 Qwen3-32B in BF16 needs 65.5 GB and does not fit one L40S, so the one-GPU run uses Qwen3-14B, the same dense design and precision.
 Both servers use the hbf-plus batching: at most 256 running requests, 8,192 batched tokens per step, 16-token blocks, chunked prefill and prefix caching.
@@ -31,6 +31,8 @@ No request in window 0 exceeds 40,960 tokens.
 The replay builds each prompt from the trace's 16-token hash ids, one block of token ids per id, so requests that share a prefix in the trace share it on the server and requests whose prefixes differ stay different.
 Each block's tokens come from the SHA-256 digest of its id, and a test checks that ids 0 to 299,999 give 300,000 different blocks (the window's largest id is 298,295).
 Every load starts with an empty prefix cache on both sides.
+No chat template is applied, because the trace's hashes were taken after one, and each output has the trace's exact length (`ignore_eos`), so decode work matches.
+`replay.py` counts TTFT from the scheduled arrival, as TokenSim counts it from `arrival_time`, and TBT as (last - first token time) / (tokens - 1), TokenSim's `decode_time_sum / (steps - 1)`, with 0 for one-token outputs as in `TokenSim/llm/request_time.py`.
 On the server, vLLM's reset endpoint returns success without checking that the engine reset, so `on_instance.sh` checks the server log for vLLM's failed-reset warning after each reset and restarts the server when it appears.
 `resets.txt` records what happened before each load, and the prefix-cache counters before and after each load go into `metrics_before_*.txt` and `metrics_after_*.txt`.
 
@@ -86,7 +88,7 @@ The lower three loads bracket that.
 On the 1gpu run, the formula arm's median TPOT falls within 30% of measured at the lowest load.
 The simulated medians for every load are listed below before any measured run.
 
-Version 1 uses an estimated KV size of 68,000 tokens on one GPU and 365,000 per rank on four.
+Version 1 uses an estimated KV size of 68,000 tokens on one GPU.
 Version 2 uses the size each server logs during the smoke run and the loads chosen by the frozen selection above, and is committed before the full runs.
 
 | Run | Load | Requests | Formula TTFT p50 (s) | Formula TPOT p50 (ms) | Tables TTFT p50 (s) | Tables TPOT p50 (ms) |
@@ -95,17 +97,12 @@ Version 2 uses the size each server logs during the smoke run and the loads chos
 | 1gpu | 0.2 | 327 | 0.104 | 54.0 | 0.118 | 57.5 |
 | 1gpu | 0.3 | 541 | 0.139 | 65.1 | 0.228 | 72.8 |
 | 1gpu | 0.4 | 760 | 31.639 | 73.7 | 45.274 | 79.0 |
-| 4gpu | 0.05 | 84 | 0.101 | 49.3 | 0.798 | 36.8 |
-| 4gpu | 0.1 | 154 | 0.138 | 51.8 | 1.594 | 53.3 |
-| 4gpu | 0.25 | 437 | 0.182 | 69.8 | 33.675 | 999.0 |
-| 4gpu | 0.5 | 964 | 1.035 | 163.0 | 524.462 | 966.6 |
 
-On four GPUs the two arms saturate about 4.5 times apart, so the version 1 loads cover both.
 The smoke run probes these loads with 3-minute windows, and the full-run loads follow the measured capacity.
 
 ### Version 2, 1gpu (12/12/2026 21:41 EST, after the smoke, before the full run)
 
-The 1gpu smoke ran on a g6e.xlarge spot instance (i-0d5b93ce5498bb298) from commit d1cf2a5, with vLLM 0.24.0, torch 2.11.0 and CUDA 13.0.
+The 1gpu smoke ran on a g6e.xlarge spot instance from commit d1cf2a5, with vLLM 0.24.0, torch 2.11.0 and CUDA 13.0.
 The server logged a KV cache of 76,384 tokens, against version 1's estimate of 68,000.
 The lowest probe, load 0.1, did not keep up: 45 of its 48 requests met the SLO (93.8%), below the 95% rule.
 Two of the three misses were the probe's longest prompts (16,744 and 14,023 tokens), whose first tokens took 2.90 and 2.51 s.
@@ -142,13 +139,12 @@ The registered prediction above still applies at load 0.025.
 | `compare.py` | Applies the registered rule and writes the comparison tables |
 | `results/` | Results notes and comparison tables of finished runs |
 
-## Budget and stops
+## Stops
 
 The user data schedules each instance's power-off before it downloads anything: 60 minutes from boot for a smoke, 160 for the full 4gpu run and 140 for the full 1gpu run.
-At on-demand prices that bounds compute at 12.35 dollars for a smoke and 32.32 for a full run, 44.68 in all, which leaves about 5 dollars of the 50-dollar budget for storage, transfer and the minutes a power-off takes.
 `launch.sh` records every launch in `dataset/windows/calibration/launches.tsv`.
 `launch.sh status` prints the most each recorded instance can have cost, its minutes since launch capped at its stop times its hourly price.
-A launch is refused when every recorded launch at its full stop time, plus the new boxes' bound, would pass the budget, so a launch still running counts at its whole bound.
+A launch is refused when every recorded launch at its full stop time, plus the new boxes' bound, would pass `BUDGET`, so a launch still running counts at its whole bound.
 A lock folder beside the ledger keeps two shells from checking and launching at once.
 `AWS_PROFILE` must be set, so the launcher never falls back to default credentials.
 
@@ -168,20 +164,19 @@ Smoke, then freeze the full run:
 
 ```bash
 AWS_PROFILE=<profile> bash experiments/calibration/launch.sh check
-AWS_PROFILE=<profile> bash experiments/calibration/launch.sh smoke
+AWS_PROFILE=<profile> BOX=1gpu bash experiments/calibration/launch.sh smoke
 AWS_PROFILE=<profile> bash experiments/calibration/launch.sh collect smoke
 python experiments/calibration/register.py choose \
-  --smoke experiments/calibration/measured/<date>-smoke/4gpu
+  --smoke experiments/calibration/measured/<date>-smoke/1gpu
 python experiments/calibration/loads.py \
   --window dataset/windows/traceA_w0.jsonl \
-  --loads <both boxes' chosen loads> \
+  --loads <chosen loads> \
   --out dataset/windows/calibration
 python experiments/calibration/register.py write \
   --manifest dataset/windows/calibration/traceA_w0_manifest.json \
-  --box 1gpu --capacity <C> --kv-tokens <N> --loads <loads> \
-  --box 4gpu --capacity <C> --kv-tokens <N> --loads <loads>
+  --box 1gpu --capacity <C> --kv-tokens <N> --loads <loads>
 python experiments/calibration/simulate.py \
-  --box 4gpu \
+  --box 1gpu \
   --arm formula \
   --manifest dataset/windows/calibration/traceA_w0_manifest.json \
   --kv-tokens <N> \
@@ -192,13 +187,13 @@ python experiments/calibration/simulate.py \
 Commit `registration.json` and the version 2 predictions, then run and compare:
 
 ```bash
-AWS_PROFILE=<profile> bash experiments/calibration/launch.sh full
+AWS_PROFILE=<profile> BOX=1gpu bash experiments/calibration/launch.sh full
 AWS_PROFILE=<profile> bash experiments/calibration/launch.sh collect full
 python experiments/calibration/compare.py \
   --manifest dataset/windows/calibration/traceA_w0_manifest.json \
-  --measured experiments/calibration/measured/<date>-full/4gpu \
+  --measured experiments/calibration/measured/<date>-full/1gpu \
   --simulated experiments/results/calibration/sim \
-  --box 4gpu \
+  --box 1gpu \
   --arm formula \
   --registration experiments/calibration/registration.json
 ```
@@ -208,10 +203,10 @@ python experiments/calibration/compare.py \
 - HBF, SSD and the KV offload path.
 - B200 GPUs and NVLink, which the hbf-plus experiments model, and tensor parallelism over eight GPUs.
   This check runs on L40S GPUs because of budget and quota.
-  An 8 × B200 instance (p6-b200.48xlarge) costs about 82 dollars an hour as an AWS Capacity Block and about 114 on demand, so a run of this length (about 4 hours) would cost about 330 to 460 dollars against this run's 50.
-  It also needs 192 vCPUs of P-instance quota, which the account used here has not requested.
+  An 8 × B200 instance (p6-b200.48xlarge) costs about 82 dollars an hour as an AWS Capacity Block and about 114 on demand.
+  It also needs 192 vCPUs of P-instance quota.
   The L40S runs test the simulator code the B200 cells share (the scheduler, batching, prefix caching and the step formula), not the B200's own rates or its NVLink all-reduce.
-  A B200 run can follow once the team clears the cost and the quota.
+  A B200 run would need its own cost and GPU quota.
 - Caching of generated tokens.
   The traces carry no hashes for outputs, so TokenSim never registers output blocks for reuse, while vLLM caches them.
   How much this moves the comparison is not measured.

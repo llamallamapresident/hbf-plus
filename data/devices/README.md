@@ -83,7 +83,11 @@ See [hbf-plus](../../docs/hbf-plus.md#devices-and-units) for how the experiments
 | Device ID | HBM3e stacks | Capacity per GPU | Bandwidth per GPU | Package sites left for HBF |
 | --- | --- | --- | --- | --- |
 | `b200_sxm_8hbm` | 8 | 192 GiB | 8.0 TB/s | 0 |
+| `b200_sxm_7hbm` | 7 | 168 GiB | 7.0 TB/s | 1 |
+| `b200_sxm_6hbm` | 6 | 144 GiB | 6.0 TB/s | 2 |
+| `b200_sxm_5hbm` | 5 | 120 GiB | 5.0 TB/s | 3 |
 | `b200_sxm_4hbm` | 4 | 96 GiB | 4.0 TB/s | 4 |
+| `b200_sxm_3hbm` | 3 | 72 GiB | 3.0 TB/s | 5 |
 | `b200_sxm_2hbm` | 2 | 48 GiB | 2.0 TB/s | 6 |
 
 1. Copy the YAML for the closest device and change `device_id`, `display_name` and `aliases`.

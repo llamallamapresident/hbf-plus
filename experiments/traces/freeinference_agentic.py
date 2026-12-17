@@ -1,46 +1,7 @@
-"""Convert the FreeInference agentic trace to TokenSim's 16-token JSONL format.
+"""Convert the FreeInference agentic trace (CC BY 4.0) to TokenSim's 16-token JSONL, by default its busiest two hours.
+Source, revision, download, attribution, schema and conversion rule: experiments/traces/README.md.
 
     python -I experiments/traces/freeinference_agentic.py              # busiest 2 h
-    python -I experiments/traces/freeinference_agentic.py \
-        --window-start 2026-08-31T14 --window-hours 2                  # explicit
-
-Source: https://huggingface.co/datasets/harvardMadsys/freeinference_agentic_trace
-at revision bb26cf72c9c20f2b05f765d88548156a74d3c253, only the raw session
-files ``release/<week>/traces/<day>.jsonl.zst`` and ``manifest.json`` (418 MB
-for 16 weeks, 2026-05-17 to 2026-09-05). Download with
-
-    hf download harvardMadsys/freeinference_agentic_trace --repo-type dataset \
-      --revision bb26cf72c9c20f2b05f765d88548156a74d3c253 \
-      --include "release/*/traces/*.jsonl.zst" --include "release/*/manifest.json" \
-      --local-dir dataset/external/freeinference_agentic/raw
-
-License: CC BY 4.0. Attribution: Nixon, Tian, Zheng, Gunawi and Yang, "From
-Requests to Sessions: A Large-Scale Characterization of Human-Driven Agentic
-Workloads", Zenodo, doi:10.5281/zenodo.23903440.
-
-Raw schema: one agent session per line, requests in order, and a subagent
-session nested under the tool call that launched it. Each request has
-gateway ``start_ms`` (Unix ms), ``provider_tokens`` (provider tokenizer),
-``role_tokens`` (o200k_base) and ``block_ids``, chained 16-token block ids of
-the o200k_base-tokenized input (tool definitions, system prompt, messages)
-with the partial final block dropped. Ids are week-local; each id has a single
-predecessor (checked), so equal ids mean equal prefixes within a week.
-
-Rule: input_length is the o200k_base count, sum(role_tokens), which equals
-16 * len(block_ids) plus the dropped tail in every request checked. A block id
-``b`` of week ``w`` (0-based) becomes ``w * 2**36 + b``. output_length is the
-provider's completion count (the only output count released). ``timestamp``
-is start_ms minus the window start. ``chat_id`` is the request's ordinal in
-the deterministic walk of all files (week, day file, line, request order,
-subagents depth-first after the spawning request); ``parent_chat_id`` is the
-previous request of the same (sub)session, or the spawning request for a
-subagent's first request; ``turn`` is turn_index + 1.
-
-The full trace has 12.8 billion block ids, so the converter writes a window: by
-default the aligned two-hour window with the most requests, a load comparable
-to a Bailian window. Statistics cover the window and the whole trace; whole-
-trace reuse is 1 - distinct/total block ids per week, which equals the hit
-count of an unbounded prefix cache for chained ids in any arrival order.
 """
 
 from __future__ import annotations
@@ -78,6 +39,7 @@ HOUR_MS = 3_600_000
 
 
 def day_files() -> list[tuple[int, Path]]:
+    """(week index, day file) of every raw session file, in order."""
     weeks = sorted((BASE / "raw" / "release").iterdir())
     return [
         (index, path)
@@ -87,6 +49,7 @@ def day_files() -> list[tuple[int, Path]]:
 
 
 def iter_lines(path: Path):
+    """The lines of a zstd-compressed file."""
     decompressor = zstandard.ZstdDecompressor(max_window_size=1 << 31)
     with path.open("rb") as raw, decompressor.stream_reader(raw) as stream:
         yield from io.BufferedReader(stream, 1 << 24)
@@ -106,10 +69,12 @@ def walk(session: dict, parent: int, counter: list[int], depth: int = 0):
 
 
 def input_length(request: dict) -> int:
+    """A request's input length: the o200k_base count, sum(role_tokens)."""
     return sum(value for value in (request.get("role_tokens") or {}).values() if value)
 
 
 def output_length(request: dict) -> int:
+    """A request's output length: the provider's completion count."""
     return int((request.get("provider_tokens") or {}).get("completion") or 0)
 
 
@@ -307,11 +272,13 @@ def write_window(scan_result: dict, start_ms: int, end_ms: int, name: str) -> di
 
 
 def iso_hour(hour: int) -> str:
+    """An hour index as a UTC ISO hour, e.g. 2026-08-31T14."""
     moment = datetime.fromtimestamp(hour * 3600, tz=timezone.utc)
     return moment.strftime("%Y-%m-%dT%H")
 
 
 def main() -> None:
+    """Pick the window, convert it and write the trace and its statistics."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--window-start", help="UTC hour, e.g. 2026-08-31T14")
     parser.add_argument("--window-hours", type=int, default=2)

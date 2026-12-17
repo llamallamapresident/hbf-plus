@@ -1,23 +1,8 @@
-"""Simulate a calibration load set with hbf-plus's TokenSim (README.md here).
+"""Simulate a calibration load set with hbf-plus's TokenSim under run.py's COMMON_ARGS (README.md here).
+Only the box's facts are matched: the logged KV capacity and the subset's request count. Arms: formula, tables,
+and link (the PCIe link set from the measured all-reduce bus bandwidth).
 
-Each run replays one subset file from loads.py with Russell's experiment settings
-(experiments/run.py ``COMMON_ARGS``: paged attention, 16-token blocks, 256
-sequences, 8,192 batched tokens) and his ``--trace_timestamp_scale 1/load``. Only
-the measured box's physical facts are matched: the cluster file gets the KV
-capacity the vLLM server logged (``kv_cache_capacity_tokens_per_dp_rank``), and
-``--request_count`` is the subset's line count so no request is repeated.
-
-Arms:
-
-- ``formula``: TokenSim's analytical latency model, the one every hbf-plus cell uses.
-- ``tables``: vLLM's measured L40S operator tables, formulas where a shape is missing.
-- ``link``: the formula arm with the PCIe link set from nccl-tests' measured
-  all-reduce bus bandwidth. A temporary data root links every data folder and
-  replaces only ``pcie4_x16``'s bandwidth in links.yaml, so nothing else moves.
-
-    python experiments/calibration/simulate.py --box 4gpu --arm formula \
-      --manifest dataset/windows/calibration/traceA_w0_manifest.json \
-      --kv-tokens 380000 --out experiments/results/calibration/sim
+    python experiments/calibration/simulate.py --box 4gpu --arm formula --manifest dataset/windows/calibration/traceA_w0_manifest.json --kv-tokens 380000 --out experiments/results/calibration/sim
 """
 
 from __future__ import annotations
@@ -78,10 +63,9 @@ def cluster_file(box: str, kv_tokens: int | None, out: Path) -> Path:
 
 
 def link_bandwidth(busbw_bytes_per_s: float, topology: dict, link: dict) -> float:
-    """Per-direction bandwidth that makes TokenSim's large-message all-reduce
-    bandwidth (bandwidth x links per endpoint x collective efficiency /
-    oversubscription, TokenSim/comm/collectives.py) equal the measured bus
-    bandwidth, with the other terms kept as Russell set them."""
+    """Per-direction link bandwidth at which TokenSim's large-message all-reduce equals the measured bus bandwidth.
+    TokenSim's bandwidth is link x links per endpoint x collective efficiency / oversubscription; the rest stays as upstream.
+    """
     node = topology["levels"][0]
     lanes = float(node.get("links_per_endpoint", 1))
     oversubscription = float(node.get("oversubscription", 1.0))
@@ -114,6 +98,7 @@ def link_data_root(busbw_bytes_per_s: float, workdir: Path) -> Path:
 
 
 def command(box: str, arm: str, subset: Path, load: float, out: Path) -> list[str]:
+    """The TokenSim command of one box, arm and load."""
     requests = sum(1 for line in open(subset) if line.strip())
     return [
         sys.executable,
@@ -166,6 +151,7 @@ def simulate(
 
 
 def main() -> None:
+    """Simulate every load of the manifest for one box and arm."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--box", choices=sorted(BOXES), required=True)
     parser.add_argument("--arm", choices=sorted(ARMS), required=True)

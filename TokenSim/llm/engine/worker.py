@@ -87,12 +87,7 @@ class LLMWorker(Worker):
         self.rank_in_dp_group = self.rank_info.rank_in_dp_group
         self.kv_cache_group_id = self.rank_info.kv_cache_group_id
         self.placement = placement
-        # hbf-plus: a step-cost profile changes the analytical launch costs
-        # and the all-reduce pricing (TokenSim/hbfplus/step_cost.py).
-        if config.step_cost_profile is not None:
-            profile = hardware.step_cost(config.step_cost_profile)
-            self.device = profile.apply_device(self.device)
-            self.placement = profile.apply_placement(self.placement)
+        self._apply_step_cost_profile(config, hardware)  # hbf-plus
         self.device_index = placement.device_index(self.id)
 
         self.block_size = config.block_size
@@ -198,20 +193,7 @@ class LLMWorker(Worker):
             max_num_seqs=config.max_num_seqs,
         )
         if self.hbf_weight_placement is not None:
-            from TokenSim.hbfplus.weights import HBFWeightStreamingBackend
-
-            self.latency_backend = HBFWeightStreamingBackend(
-                self.latency_backend,
-                device=self.device,
-                model=self.model_spec,
-                placement=self.hbf_weight_placement,
-                offloaded=self.hbf_offloaded_weights,
-                moe_token_multiplier=(
-                    self.parallel_config.expert_parallel_replicas_per_group
-                    if self.parallel_config.enable_expert_parallel
-                    else 1
-                ),
-            )
+            self._stream_hbf_weights()  # hbf-plus
         self.owned_expert_ids = (
             self.expert_placement.experts_for_rank(self.rank_info)
             if self.expert_placement is not None
@@ -231,14 +213,10 @@ class LLMWorker(Worker):
             self.kv_transfer_config,
             self.cache_config,
         )
-        # hbf-plus: weights in the KV tier's stacks share its read lane
-        # (TokenSim/hbfplus/shared_stacks.py).
         if self.hbf_offloaded_weights is not None and (
             self.hbf_offloaded_weights.share_stacks
         ):
-            from TokenSim.hbfplus.shared_stacks import KVTierReadLane
-
-            self.latency_backend.lane = KVTierReadLane(self.env, self.connector)
+            self._share_tier_read_lane()  # hbf-plus
 
         if config.batching == "paged-attn":
             self.scheduler = LLMPagedAttnScheduler(
@@ -269,6 +247,39 @@ class LLMWorker(Worker):
 
         self.status = WorkerStatus.WAITING
         self.action = self.env.process(self.run())
+
+    def _apply_step_cost_profile(self, config, hardware) -> None:
+        """hbf-plus: price launches and all-reduces with the step-cost profile, if any.
+
+        See TokenSim/hbfplus/step_cost.py.
+        """
+        if config.step_cost_profile is not None:
+            profile = hardware.step_cost(config.step_cost_profile)
+            self.device = profile.apply_device(self.device)
+            self.placement = profile.apply_placement(self.placement)
+
+    def _stream_hbf_weights(self) -> None:
+        """hbf-plus: add the time of reading HBF-resident weights to every step."""
+        from TokenSim.hbfplus.weights import HBFWeightStreamingBackend
+
+        self.latency_backend = HBFWeightStreamingBackend(
+            self.latency_backend,
+            device=self.device,
+            model=self.model_spec,
+            placement=self.hbf_weight_placement,
+            offloaded=self.hbf_offloaded_weights,
+            moe_token_multiplier=(
+                self.parallel_config.expert_parallel_replicas_per_group
+                if self.parallel_config.enable_expert_parallel
+                else 1
+            ),
+        )
+
+    def _share_tier_read_lane(self) -> None:
+        """hbf-plus: weight reads queue in the KV tier's read lane."""
+        from TokenSim.hbfplus.shared_stacks import KVTierReadLane
+
+        self.latency_backend.lane = KVTierReadLane(self.env, self.connector)
 
     def workload(self):
         return self.scheduler.workload()

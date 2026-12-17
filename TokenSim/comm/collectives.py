@@ -122,6 +122,7 @@ class CollectiveModel:
             return measured
         return self.analytical(query)
 
+    # hbf-plus: measured all-reduce (docs/operator-latency-model.md, B200 measured all-reduce)
     def _allreduce_model(self, lookup: Any | None) -> "CollectiveModel | None":
         """Table-first all-reduce model of the topology's ``allreduce`` override."""
         override = self.topology.allreduce
@@ -459,6 +460,7 @@ class CollectiveModel:
         message_bytes: float,
     ) -> str:
         algorithm = query.algorithm if query.algorithm != "auto" else level_default
+        # hbf-plus: measured all-reduce (docs/operator-latency-model.md, B200 measured all-reduce)
         if algorithm == "custom_allreduce":
             if query.operation == "all_reduce":
                 # One-shot for small messages, two-shot for large ones.

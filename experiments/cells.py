@@ -27,12 +27,8 @@ def cell(
     label=None,
     **fields,
 ):
-    """The cell dictionary that run.py turns into TokenSim inputs.
-
-    ``policy`` is a name from systems.POLICIES or a dictionary of store
-    options (then ``label`` names it). ``extra`` holds extra TokenSim
-    arguments, and ``fields`` adds keys such as ``external`` (a converted
-    public trace) or ``hbf_weights`` (weights held in HBF).
+    """The cell dictionary that run.py turns into TokenSim inputs; its id joins model, trace, window, load, system and policy.
+    ``policy``: a systems.POLICIES name or a dict of store options named by ``label``; ``extra``: added TokenSim arguments.
     """
     policy_options = dict(POLICIES[policy]) if isinstance(policy, str) else dict(policy)
     policy_name = policy if isinstance(policy, str) else label

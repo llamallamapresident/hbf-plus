@@ -1,59 +1,7 @@
-"""Convert SemiAnalysis WEKA Claude Code traces to open-loop TokenSim JSONL.
+"""Convert the WEKA Claude Code traces (Apache 2.0) to open-loop TokenSim JSONL on ``--lanes`` lanes.
+Source, revisions, checksums, schema and rules: experiments/traces/README.md.
 
     python -I experiments/traces/weka.py weka_042026     # busiest 2 h, 64 lanes
-    python -I experiments/traces/weka.py weka_062126 --window-start-h 20
-    python -I experiments/traces/weka.py weka_042026 --window-hours 0   # all
-
-Defaults: 64 lanes, no gap cap, --max-context 131072 and the hour-aligned
-two-hour window with the most kept requests (the whole capped weka_042026
-timeline is 38,675 requests and 1.6 GB of JSONL, too large for the loader).
-
-Sources (Apache License 2.0, credit Callan Fox / SemiAnalysis):
-  weka_042026: huggingface.co/datasets/semianalysisai/cc-traces-weka-042026 at
-    ae1ab9b568b8b5896c561692c40a6703cf5f8525, traces.jsonl (657,123,440 bytes,
-    sha256 d9e30ba2120d624cb5818a7b19f0150b1181b18ba2e4fe0c05c64218713eed33).
-  weka_062126: huggingface.co/datasets/semianalysisai/cc-traces-weka-062126 at
-    23f152f6f0f9399a85901b89a6458def0ef16729, traces.jsonl (1,847,151,435 bytes,
-    sha256 29b6a19e751ff5230771519aab755f80a0f43a4ba9cf96b72d3a6a437ec99276).
-Download each with ``curl -L -o dataset/external/<name>/raw/traces.jsonl
-https://huggingface.co/datasets/semianalysisai/<repo>/resolve/<revision>/traces.jsonl``.
-
-Raw schema (as parsed by TokenSim/workload/agentx_support/parser.py): one trace
-tree per line with ``block_size`` 64 and ``hash_id_scope`` "local". Requests
-of type "n"/"s" carry ``t`` (s from trace start), ``in``, ``out``,
-``hash_ids`` (one per full 64-token block, chained within a trace: no id has
-two predecessors in the traces checked) and ``api_time``; "subagent" entries
-nest their own requests, whose ``t`` is relative to the spawn time when it is
-smaller than it (the parser's rule, kept here).
-
-Input length: weka_042026 records a tokenizer count, with hash_ids covering
-floor(in / 64) blocks. weka_062126 records ``in`` as 64 * len(hash_ids); its
-card says this block count overcounts the real prompt in the heavy
-prompt-cache tail by up to about 260K tokens and tracks it 1.00x on average.
-No billed token counts are released, so the true length cannot be recovered.
-The converter keeps ``in`` (the length the hash ids describe), reports the
-over-context counts on it, and the context cap below removes the affected
-tail first. Lengths are Claude tokenizer counts.
-
-Rules:
-  * Engine ids: each trace's hash ids are interned densely in first-appearance
-    order and offset by the distinct-id count of all earlier traces, giving a
-    collision-free global block ``g``; ``g`` becomes engine ids 4g..4g+3
-    (64 = 4 x 16), cut to input_length // 16, padded with fresh ids where the
-    input has a tail shorter than 64 tokens. Hash scope is local, so blocks are
-    never shared across traces (cross-session system-prompt reuse is lost).
-  * Open-loop timeline: traces are laid out on ``--lanes`` lanes in file order,
-    each starting when a lane frees up (the end of its previous trace, i.e.
-    last request time plus its api_time), as AgentX's recorded issue mode
-    fills a concurrency slot, but without waiting on simulated completions.
-    Lane j first opens at j / lanes of the mean trace duration.
-    Recorded within-trace gaps are kept unless ``--max-gap`` caps them.
-  * ``--max-context`` drops requests whose input plus output exceeds it
-    (default 131,072, Qwen3 with YaRN); 0 keeps everything.
-  * chat_id is the request's rank in time order. parent_chat_id is the
-    previous request of the same stream (main agent or one subagent), or for a
-    subagent's first request the last main request issued before the spawn,
-    when those are kept. turn is the 1-based index in the stream.
 """
 
 from __future__ import annotations
@@ -179,9 +127,7 @@ def cap_gaps(metas: list[Meta], spans, max_gap: float | None) -> None:
 
 def lay_out(metas: list[Meta], spans, lanes: int) -> None:
     """Assign each trace a start time on the first lane to become free.
-
-    Lane j opens at j * mean_duration / lanes, so the lanes do not all start
-    cold at t = 0 and the timeline is in steady state from the start.
+    Lane j opens at j x mean duration / lanes, so the timeline is in steady state from the start.
     """
     mean = sum(end - first for first, end in spans) / len(spans)
     heap = [(lane * mean / lanes, lane) for lane in range(lanes)]
@@ -342,6 +288,7 @@ def dataset_stats(metas: list[Meta], distinct: list[int]) -> dict:
 
 
 def main() -> None:
+    """Convert one WEKA trace and write the window and its statistics."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("name", choices=sorted(SOURCES))
     parser.add_argument("--lanes", type=int, default=64)

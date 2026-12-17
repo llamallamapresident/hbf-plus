@@ -1,7 +1,7 @@
 """Known-answer tests for the calibration's comparison and simulator inputs.
 
 They check the registered rule (keeps up, 15% gaps, saturated loads), that both
-sides use Russell's nearest-rank percentiles, the noise floor from the repeated
+sides use nearest-rank percentiles (`summarize.pct`), the noise floor from the repeated
 load, the measured-link bandwidth, and the cluster file's KV capacity.
 """
 
@@ -104,7 +104,7 @@ class SimulatorInputTest(unittest.TestCase):
             self.assertEqual(cluster["parallel_config"]["tensor_parallel_size"], 4)
             self.assertEqual(cluster["topology"], "pcie_8x_gen4")
 
-    def test_command_uses_russells_settings_and_the_subset_size(self):
+    def test_command_uses_the_server_settings_and_the_subset_size(self):
         with tempfile.TemporaryDirectory() as folder:
             subset = Path(folder) / "s.jsonl"
             subset.write_text('{"timestamp": 0}\n{"timestamp": 1}\n')
@@ -140,7 +140,7 @@ class ControlTest(unittest.TestCase):
         self.assertFalse(compare.keeps_up(queued, 0.05, "ttft"))
 
     def test_median_ttft_alone_would_pass_a_long_tail_the_slo_rule_catches(self):
-        # Codex's case: 49 of 100 requests wait 30 s, the median stays at 0.1 s.
+        # A slow minority: 49 of 100 requests wait 30 s, the median stays at 0.1 s.
         tail = compare.stats([0.1] * 51 + [30.0] * 49, [0.05] * 100, 100, 100.0)
         self.assertTrue(compare.keeps_up(tail, 0.9, "ttft"))
         self.assertFalse(compare.keeps_up(tail, 0.9))
@@ -205,7 +205,7 @@ class ControlTest(unittest.TestCase):
 
 
 class ValidityTest(unittest.TestCase):
-    """Codex's round 1 cases: incomplete or missing runs never get a verdict."""
+    """Incomplete or missing runs never get a verdict."""
 
     def test_incomplete_simulator_run_is_invalid_not_within(self):
         m = compare.stats([0.5] * 100, [0.05] * 100, 100, 600.0)

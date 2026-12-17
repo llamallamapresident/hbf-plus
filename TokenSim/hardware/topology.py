@@ -85,6 +85,7 @@ class GroupLayout:
         return self.lowest_common_level + 1
 
 
+# hbf-plus: measured all-reduce (docs/operator-latency-model.md, B200 measured all-reduce)
 @dataclass(frozen=True)
 class AllReduceOverride:
     """All-reduce pricing that replaces the levels' formula on one topology.

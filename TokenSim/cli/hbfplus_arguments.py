@@ -4,11 +4,7 @@ from __future__ import annotations
 
 
 def add_step_cost_arguments(parser) -> None:
-    """The fixed per-step cost profile (TokenSim/hbfplus/step_cost.py).
-
-    The default (None) keeps the device's launch costs and the topology's
-    all-reduce.
-    """
+    """``--step_cost_profile`` (hbfplus/step_cost.py); None keeps the device's costs."""
     parser.add_argument(
         "--step_cost_profile",
         type=str,
@@ -23,8 +19,7 @@ def add_step_cost_arguments(parser) -> None:
 def add_moe_arguments(parser) -> None:
     """Expert placement, synthetic or measured routing, and the expert count.
 
-    Defaults (None) keep TokenSim's behavior: linear placement, uniform
-    routing and upstream's ``pairs`` count of experts read per step.
+    Defaults (None) keep linear placement, uniform routing and the ``pairs`` count.
     """
     parser.add_argument(
         "--expert_placement_strategy",

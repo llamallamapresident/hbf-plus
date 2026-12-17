@@ -1,5 +1,0 @@
-component,measured,interpolated,extrapolated,formula,share of step time,missing shapes (most in one cell)
-gemm,14.7%,85.3%,0.0%,0.0%,11.6%,0
-attention,5.5%,94.5%,0.0%,0.0%,71.0%,0
-elementwise,0.0%,0.0%,0.0%,100.0%,6.0%,1024
-comm,0.0%,100.0%,0.0%,0.0%,11.5%,0

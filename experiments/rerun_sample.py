@@ -1,34 +1,11 @@
-"""Rerun a sample of finished cells and compare each with summary.csv.
+"""Rerun a sample of finished cells through run.py and compare each new summary row with summary.csv as text.
+Outcomes: equal, different (fields listed), skipped (an input missing here) or failed; exit 1 on different or
+failed. Wall time and code version are not compared (IGNORED). See experiments/README.md, "Rerunning a sample".
 
     python experiments/rerun_sample.py --n 30 --seed 2430     # pick, rerun, compare
     python experiments/rerun_sample.py --n 30 --list          # show the pick only
     python experiments/rerun_sample.py --experiments E2 E3C --n 6
     python experiments/rerun_sample.py --cells sample.txt     # "EXPERIMENT CELL_ID" lines
-
-The pick draws from the cells that have both a row in the reference summary
-(``--reference``, default experiments/results/summary.csv) and a cell in the
-matrix. It visits the experiments in a seeded random order and takes one cell
-from each per round until it has ``--n`` cells, so even a small sample spreads
-over the experiments. The same seed, reference and matrix give the same pick.
-
-Each picked cell runs through run.py's ``run_cell`` into ``--out`` (default: a
-new temporary directory), ``--workers`` cells at a time (default 2). A
-full-trace cell peaks near 3.7 GB of memory, so a 16 GB laptop runs two at
-once. A later run with the same ``--out`` resumes: finished cells are compared
-without running again.
-
-``summarize.row_for`` turns each rerun into a summary row, and the script
-compares every field with the reference row as text. The fields in ``IGNORED``
-are left out: the run's wall time and the code version, which differ between
-runs by design. Each cell ends in one of four outcomes.
-
-* equal: every compared field has the same text.
-* different: at least one compared field differs, and the fields are listed.
-* skipped: an input is missing on this machine (its trace, or torch for EPLB
-  expert placement), and the reason is printed.
-* failed: the simulator exited with an error; the cell's log.txt has it.
-
-The script exits with status 1 when a cell is different or failed.
 """
 
 from __future__ import annotations
@@ -64,9 +41,7 @@ def load_reference(path: Path) -> dict[Key, dict]:
 
 def matrix_cells() -> dict[Key, dict]:
     """Every cell of the matrix by (experiment, cell id).
-
-    EXTRA files its cells under the experiments they extend, so they appear
-    under those names, as in summary.csv.
+    EXTRA's cells appear under the experiments they extend, as in summary.csv.
     """
     return {
         (c["experiment"], c["id"]): c
@@ -79,10 +54,7 @@ def pick_cells(
     keys, n: int, seed: int, experiments: list[str] | None = None
 ) -> list[Key]:
     """``n`` keys spread over the experiments, the same for the same seed.
-
-    The experiments are visited in a seeded random order, one key from each
-    per round, and the keys within an experiment are shuffled with the same
-    random stream.
+    One key per experiment per round, experiments in a seeded random order, keys shuffled by the same stream.
     """
     groups: dict[str, list[Key]] = {}
     for key in sorted(keys):
@@ -133,10 +105,8 @@ def relative_difference(old: str, new: str) -> float:
 
 
 def compare_rows(reference: dict, rerun: dict) -> dict[str, tuple[str, str]]:
-    """Fields whose text differs, as {field: (reference, rerun)}.
-
-    A field missing from one row counts as empty text, which is what
-    csv.DictWriter writes for it. The fields in IGNORED are not compared.
+    """Fields whose text differs, as {field: (reference, rerun)}, leaving out IGNORED.
+    A field missing from one row counts as empty text, as csv.DictWriter writes it.
     """
     fields = [f for f in reference if f not in IGNORED]
     fields += [f for f in rerun if f not in reference and f not in IGNORED]
@@ -164,6 +134,7 @@ def outcome(cell: dict, out: Path, status: str, reference: dict) -> tuple[str, s
 
 
 def read_cell_list(path: Path) -> list[Key]:
+    """(experiment, cell id) keys from a file of "EXPERIMENT CELL_ID" lines; blank lines are skipped."""
     keys = []
     for number, line in enumerate(path.read_text().splitlines(), 1):
         parts = line.split()
@@ -186,6 +157,7 @@ def recorded_versions(reference: dict[Key, dict], keys: list[Key]) -> str:
 
 
 def parse_args(argv=None):
+    """The command-line options."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--n", type=int, default=30, help="cells to pick")
     parser.add_argument("--seed", type=int, default=2430, help="seed of the pick")
@@ -212,6 +184,7 @@ def parse_args(argv=None):
 
 
 def main(argv=None) -> int:
+    """Pick or read the cells, rerun the unfinished ones, compare each with its reference row and print the counts."""
     args = parse_args(argv)
     reference = load_reference(args.reference)
     cells = matrix_cells()

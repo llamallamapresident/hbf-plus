@@ -1,5 +1,0 @@
-Correction,traceA,traceB,coder,thinking
-as printed,1.22 / 0.88,1.06 / 1.05,1.34 / 0.86,1.47 / 0.83
-+ per-rank tier,1.04 / 1.03,0.86 / 1.31,1.20 / 0.99,1.43 / 0.89
-+ batched I/O,1.18 / 0.99,1.02 / 1.14,1.32 / 0.98,1.46 / 0.83
-+ access path and device model,1.18 / 0.99,1.03 / 1.10,1.32 / 0.97,1.46 / 0.84

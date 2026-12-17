@@ -6,7 +6,7 @@ It holds the launch, ramp and drain of every kernel, the synchronization between
 The fixed part decides how much halving HBM bandwidth slows a step, which is the change HBF Sucks?'s HBF-2 package makes.
 With no fixed part a step at half bandwidth takes twice as long, and a large fixed part hides most of the difference.
 
-This page describes the three latency models the report compares, how hbf-plus implements them, where each value comes from, and how they were checked.
+This page describes the three latency models the paper compares, how hbf-plus implements them, where each value comes from, and how they were checked.
 `python experiments/step_breakdown.py --profiles` prints the step times in the tables below, and `--ladder` prints the kernel fits and the kernel counts of the first two models.
 
 ## The latency models
@@ -24,7 +24,7 @@ The kernel count includes the 128 all-reduces, two per layer over 64 layers.
 `practice`'s 577 are the 834 less the 257 norm and residual kernels that its fusion removes, four per layer and the final norm.
 At batch 64 the half-HBM step takes 1.28 times as long under our runs, 1.29 times under `practice` and 1.39 times under `sota`.
 
-"TokenSim formula" is upstream TokenSim on topology `hgx_b200_8x_xdr`, which the report's comparison with the HBF Sucks? snapshot uses.
+"TokenSim formula" is upstream TokenSim on topology `hgx_b200_8x_xdr`, which our paper's comparison with the HBF Sucks? snapshot uses.
 "Our runs" is the model of every analytical cell in `experiments/results/summary.csv`: topology `hgx_b200_8x_xdr_measured` with the device's AIConfigurator calibration.
 `practice` and `sota` are step-cost profiles in `data/step_costs/`.
 
@@ -76,8 +76,8 @@ Under `practice` that chunk's step drops from 100 to 15 ms, and the main runs' m
 Both profiles set the key, and the main runs do not, so the main runs charge more fixed time per step than either profile at high load and on long cached prefixes.
 The `ragged` profile (`data/step_costs/ragged.yaml`) sets only this key on the main runs' model, so it measures what the accounting alone changes.
 
-A run without a profile reads none of these keys and gives the same results as before.
-`tests/test_step_cost.py` checks the loader, the fallbacks and every profile value by hand, and `experiments/rerun_sample.py` reproduces committed cells exactly.
+A run without a profile reads none of these keys, so the profiles change no other run's results.
+`tests/test_step_cost.py` checks the loader, the fallbacks and every profile value by hand, and `experiments/rerun_sample.py` reruns committed cells, FIXED's profile cells among them, and compares their rows ([Rerunning a sample](../experiments/README.md#rerunning-a-sample)).
 
 ## `practice`: what production engines run today
 
@@ -96,6 +96,17 @@ A measured kernel therefore includes the launch, ramp and drain that remain once
 
 `practice` comes within 2% of the measured-kernel rung of the kernel ladder (`step_breakdown.py --ladder`, rung 5) at batch 1, 3.78 against 3.84 ms.
 The rung keeps the two norm kernels that the all-reduce fusion removes.
+
+The ladder (`experiments/kernel_ladder.py`) adds one production optimization per rung and prices the decode step on the full-HBM (8 TB/s) and half-HBM (4 TB/s) packages: 0 as upstream (`hgx_b200_8x_xdr`, analytical model); 1 the measured all-reduce (`hgx_b200_8x_xdr_measured`); 2 CUDA graphs (the 3 µs per-kernel launch becomes the shortest measured kernel); 3 production fusion (the kernels TensorRT-LLM launches per layer, each charged one floor); 4 the fastest of the measured vLLM, SGLang and TensorRT-LLM tables for GEMMs, attention and all-reduce; 5 rung 4 with the HBM efficiency the tables imply; 6 speed of light (bytes / peak HBM bandwidth, no fixed cost).
+Rungs 0 and 1 are the backend's own step; the others reuse its operators and bytes.
+A measured kernel's time on the stock B200 (7.7 TB/s) splits into its HBM time, bytes / (7.7 TB/s × e), and a fixed rest; on a package of bandwidth B it takes the same fixed rest plus bytes / (B × e).
+Rung 4 uses the analytical model's e (0.8), rung 5 the fitted one; the elementwise kernels have no measured tables and keep the analytical bytes at their 0.7 efficiency.
+
+Assumptions a reader should check:
+
+- Fusion (rung 3) changes the kernel count only; every rung moves the bytes of the analytical model's operators, so fused kernels keep their inputs' and outputs' traffic.
+- A measured attention row times both kernels TensorRT-LLM launches for it (the KV-cache write and the decode kernel); if it times only the decode kernel, rungs 4 and 5 miss one floor per layer.
+- The half-HBM package exists in no table: rungs 4 and 5 scale only the HBM part of each measured kernel.
 
 Two outside measurements bear on `practice`.
 KernelSight-LM ([arXiv 2606.28565](https://arxiv.org/abs/2606.28565)) finds that AIConfigurator, calibrated on device with measured GEMM and attention tables, predicts vLLM's decode time per output token on GB200 within a 5% median error at TP up to 4.
@@ -147,7 +158,7 @@ At TP4 and batch 1 the megakernel runs 6% faster than vLLM (0.99 to 1.06 times a
 
 `experiments/matrix_fixed.py` defines the FIXED experiment.
 It reruns the package controls (`8H+SSD4`, `4H+SSD4`, `4H+4F`, `8H+4F`) and host DRAM in place of the SSDs (`8H+DRAM1T`) under `practice`, `sota` and the `ragged` control, with drop-in and asynchronous saves on traceA and traceB.
-It also reruns HBF Sucks?'s HBF-2 and SSD12 on traceA over E1's load grid.
+It also reruns HBF Sucks?'s HBF-2 and SSD12 on traceA at the three loads both sustain in E1 (0.5, 1.0 and 1.25, `PAPER_LOADS`).
 A cell's `label` in `summary.csv` names its profile.
 
 ```bash
@@ -175,7 +186,7 @@ The last column is `8H+SSD4`'s own drop-in capacity over the main runs'.
 | `practice` | -16% | +7% | +34% | +27% | 1.32 | 1.59 |
 | `sota` | -17% | +6% | +34% | +26% | 1.50 | 1.71 |
 
-* The fixed step cost moves the low-load latency ratio from 1.24 under `ragged` to 1.32 and 1.50, and all three stay below the paper's twofold slowdown.
+* The fixed step cost moves the low-load latency ratio from 1.24 under `ragged` to 1.32 and 1.50, and all three stay below HBF Sucks?'s twofold slowdown.
 * The fixed step cost barely moves capacity, because large batches near capacity spread it over many tokens.
   The loss from halving HBM is 16 to 18% under `ragged`, `practice` and `sota`.
 * The attention launch count moves capacity.

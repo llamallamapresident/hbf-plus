@@ -42,8 +42,13 @@ def profile(**analytical):
 class ProfileFileTest(unittest.TestCase):
     def test_the_shipped_profiles_load_with_their_sources(self):
         profiles = load_step_costs(ROOT / "data/step_costs")
-        self.assertEqual(set(profiles), {"practice", "ragged", "sota"})
+        self.assertEqual(set(profiles), {"nofixed", "practice", "ragged", "sota"})
         practice, sota = profiles["practice"], profiles["sota"]
+        # The snapshot control: no launch time, and every all-reduce costs 0 s.
+        nofixed = profiles["nofixed"].analytical
+        self.assertEqual(nofixed["gemm_launch_us"] + nofixed["attention_launch_us"], 0.0)
+        adjust = step_cost_allreduce(nofixed)
+        self.assertEqual([adjust(s) for s in (5e-6, 1e-3, 1.0)], [0.0, 0.0, 0.0])
         # The control changes the attention launch accounting and nothing else.
         self.assertEqual(dict(profiles["ragged"].analytical), {"ragged_attention": 1})
         self.assertIsNone(profiles["ragged"].allreduce)

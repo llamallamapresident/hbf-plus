@@ -1,8 +1,6 @@
-"""Paths, plot style and the table and capacity helpers every analysis uses.
+"""Shared helpers: load summary.csv, select rows, find SLO capacity, write tables and figures.
 
-``save`` and ``write_table`` read ``FIGS`` and ``TABLES`` when they write, so
-assigning new paths to them (or passing ``figs`` and ``tables`` to
-``analysis.main``) redirects the output.
+Every category module reads rows through these, so capacity and ratios mean the same everywhere.
 """
 
 from __future__ import annotations
@@ -10,6 +8,7 @@ from __future__ import annotations
 import csv
 import math
 import re
+import statistics
 from pathlib import Path
 
 import matplotlib
@@ -21,11 +20,11 @@ ROOT = Path(__file__).resolve().parents[2]
 SUMMARY = ROOT / "experiments/results/summary.csv"
 FIGS = ROOT / "experiments/figures"
 TABLES = ROOT / "experiments/tables"
-SLO_SHARE = 95.0
+SLO_PERCENT = 95.0  # % of requests within the SLO for a load to count as sustained
+LONG_SLO_PERCENT = 90.0  # the same on the public traces, whose attainment plateaus below 95%
 TRACES = ("traceA", "traceB", "coder", "thinking")
-# Full-trace request rates (requests per second) and mean output tokens.
-# Public traces: requests over the span of the converted window
-# (experiments/traces/, dataset/external/).
+BASELINE = "8H+SSD4"
+# Requests per second at load 1: requests over the span of each trace file.
 NATIVE_QPS = {
     "traceA": 43058 / 7199,
     "traceB": 172800 / 7200,
@@ -36,25 +35,27 @@ NATIVE_QPS = {
     "freeinference": 4737 / 7194.111,
     "weka": 3181 / 7194.476702,
 }
-# Fixed color and marker per system (dataviz reference palette, light mode).
-STYLE = {
-    "8H+SSD4": ("#257de0", "o"),
-    "4H+SSD4": ("#f47230", "s"),
-    "4H+4F": ("#00b894", "^"),
-    "8H+4F": ("#f2a600", "D"),
-    "2H+6F": ("#ee7fac", "v"),
-    "8H+SSD16": ("#008a17", "P"),
-    "4H+SSD16": ("#6a4ce2", "X"),
-    "paper-SSD12": ("#257de0", "o"),
-    "paper-HBF2": ("#00b894", "^"),
-}
 INK = "#191919"
 MUTED = "#666666"
 GRID = "#e6e6e6"
-# Package organizations compared for SLO capacity (E2, E2B).
-SYSTEMS = ("8H+SSD4", "4H+SSD4", "4H+4F", "8H+4F", "2H+6F")
-FIG2_ORDER = ("8H+4F", "8H+SSD16", "4H+SSD4", "4H+4F", "2H+6F")
-SYSTEMS_ALL = SYSTEMS + ("8H+SSD16", "4H+SSD16")
+# Tables the paper inputs as LaTeX; the rest are CSV only.
+REPORT_TABLES = {"t_cost", "t_endurance_compact"}
+# Names set in sans serif in the LaTeX tables.
+SYSTEM_NAMES = {
+    "8H+SSD4",
+    "4H+SSD4",
+    "4H+4F",
+    "8H+4F",
+    "2H+6F",
+    "8H+SSD16",
+    "4H+SSD16",
+    "7H+1F",
+    "6H+2F",
+    "5H+3F",
+    "3H+5F",
+    "8H+DRAM1T",
+    "8H+DRAM2T",
+}
 
 plt.rcParams.update(
     {
@@ -84,6 +85,7 @@ plt.rcParams.update(
 
 
 def num(x):
+    """A CSV field as a float, NaN when empty or not a number."""
     try:
         return float(x)
     except (TypeError, ValueError):
@@ -91,115 +93,24 @@ def num(x):
 
 
 def round_up(x: float, digits: int = 0) -> float:
-    """``x`` rounded up to ``digits`` decimals, for a maximum the report states
-    after "at most". A tolerance keeps exact values such as 2.0 from becoming 2.1."""
+    """``x`` rounded up to ``digits`` decimals; exact values such as 2.0 stay put."""
     scale = 10**digits
     return math.ceil(x * scale - 1e-9) / scale
 
 
 def at_most(x: float, digits: int = 0) -> str:
-    """``x`` rounded up and written with ``digits`` decimals, for a number the
-    report states after "at most"."""
+    """``x`` rounded up as text, for a number the paper states after "at most"."""
     return f"{round_up(x, digits):.{digits}f}"
 
 
 def load_rows():
+    """Every row of summary.csv as a dict of text fields."""
     with SUMMARY.open() as f:
         return list(csv.DictReader(f))
 
 
-README_FIGURES = {"f2_capacity", "f4_policies"}  # also written as PNG
-# Tables the report sets in LaTeX; every other table is written as CSV only.
-REPORT_TABLES = {
-    "t_paper_fix_wide",
-    "t_media_wide",
-    "t_capacity_policies",
-    "t_closed_loop_compact",
-    "t_endurance_compact",
-    "t_moe",
-    "t_cost",
-    "t_block",
-    "t_traces",
-    "t_trace_stats",
-    "t_dram_cost",
-    "t_step_cost",
-}
-
-
-def save(fig, name):
-    """Write ``name``.pdf without a timestamp, and a PNG for README figures."""
-    FIGS.mkdir(parents=True, exist_ok=True)
-    fig.savefig(
-        FIGS / f"{name}.pdf", bbox_inches="tight", metadata={"CreationDate": None}
-    )
-    if name in README_FIGURES:
-        fig.savefig(FIGS / f"{name}.png", bbox_inches="tight")
-    plt.close(fig)
-
-
-SYSTEM_NAMES = {
-    "8H+SSD4",
-    "4H+SSD4",
-    "4H+4F",
-    "8H+4F",
-    "2H+6F",
-    "8H+SSD16",
-    "4H+SSD16",
-    "7H+1F",
-    "6H+2F",
-    "5H+3F",
-    "3H+5F",
-    "8H+DRAM1T",
-    "8H+DRAM2T",
-}
-
-
-def write_table(
-    name, header, rows, caption_cols=None, header_tex=None, breaks=(), tex=True
-):
-    """Write ``name``.csv and a booktabs ``name``.tex.
-
-    ``caption_cols`` is the column spec (default: first column left, the rest
-    right). ``header_tex`` replaces the generated header row with raw LaTeX
-    (for grouped headers), and ``breaks`` lists row indices preceded by a rule.
-    ``tex=False`` writes only the CSV (long-form data the report does not set).
-    System names are set in sans serif, a leading hyphen becomes a minus sign
-    and a signed zero prints as 0.
-    """
-    TABLES.mkdir(parents=True, exist_ok=True)
-    with (TABLES / f"{name}.csv").open("w", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
-        writer.writerow(header)
-        writer.writerows(rows)
-    if not tex or name not in REPORT_TABLES:
-        (TABLES / f"{name}.tex").unlink(missing_ok=True)
-        return
-    cols = caption_cols or ("l" + "r" * (len(header) - 1))
-
-    def tex_cell(cell):
-        text = str(cell)
-        if text in SYSTEM_NAMES:
-            return f"\\textsf{{{text}}}"
-        if re.fullmatch(r"[+-]?0(\.0+)?%?", text):
-            return "0"
-        for char in ("%", "_", "$", "#", "&"):
-            text = text.replace(char, "\\" + char)
-        text = text.replace("+-", "$\\pm$")
-        if re.match(r"^-\d", text):
-            text = "$-$" + text[1:]
-        return text
-
-    head = header_tex or [" & ".join(tex_cell(h) for h in header) + " \\\\"]
-    lines = [f"\\begin{{tabular}}{{{cols}}}", "\\toprule", *head, "\\midrule"]
-    for i, row in enumerate(rows):
-        if i in breaks:
-            lines.append("\\midrule")
-        lines.append(" & ".join(tex_cell(c) for c in row) + " \\\\")
-    lines += ["\\bottomrule", "\\end{tabular}"]
-    (TABLES / f"{name}.tex").write_text("\n".join(lines) + "\n")
-
-
 def select(rows, **conditions):
+    """Rows whose fields equal the given values; a callable value tests the field."""
     out = []
     for row in rows:
         if all(
@@ -210,11 +121,9 @@ def select(rows, **conditions):
     return out
 
 
-def slo_capacity(points, share=SLO_SHARE):
+def slo_capacity(points, share=SLO_PERCENT):
     """Largest load with >= ``share``% of requests in SLO, interpolated between grid points.
-
-    ``points`` is [(load, slo_pct)]. Returns (load, censored): censored is
-    "low" when even the lowest load fails and "high" when the highest passes.
+    In: [(load, slo_pct)]. Out: (load, censored): "low" if the lowest load fails, "high" if the highest passes.
     """
     points = sorted(points)
     if not points:
@@ -227,11 +136,6 @@ def slo_capacity(points, share=SLO_SHARE):
     return points[-1][0], "high"
 
 
-def native_qps(trace):
-    """Requests per second at load 1."""
-    return NATIVE_QPS[trace]
-
-
 def capacity_table(
     rows,
     experiment,
@@ -241,7 +145,10 @@ def capacity_table(
     traces=TRACES,
     slo="slo_pct",
 ):
-    """SLO capacity (requests/s) per (system, trace); ``experiment`` may be a tuple."""
+    """SLO capacity per (system, trace) from the cells of ``experiment`` (a name or tuple).
+
+    Out: {(system, trace): (requests/s, censored, cells)}.
+    """
     experiments = (experiment,) if isinstance(experiment, str) else tuple(experiment)
     result = {}
     for system in systems:
@@ -257,5 +164,135 @@ def capacity_table(
             pts = [(num(r["load"]), num(r[slo])) for r in cells]
             if pts:
                 load, censored = slo_capacity(pts)
-                result[(system, trace)] = (load * native_qps(trace), censored, cells)
+                result[(system, trace)] = (load * NATIVE_QPS[trace], censored, cells)
     return result
+
+
+def geometric_mean(values):
+    """The geometric mean of positive ``values``."""
+    return math.exp(statistics.fmean(math.log(v) for v in values))
+
+
+def trace_ratios(caps, system, base=BASELINE, traces=TRACES):
+    """{trace: capacity of ``system`` over ``base``} where neither side is censored or missing."""
+    out = {}
+    for trace in traces:
+        a, b = caps.get((system, trace)), caps.get((base, trace))
+        if a and b and b[0] > 0 and not a[1] and not b[1]:
+            out[trace] = a[0] / b[0]
+    return out
+
+
+def capacity_ratios(caps, system, base=BASELINE):
+    """The ``trace_ratios`` values in trace order; a censored or missing trace is left out,
+    so the list's length is the number of traces used.
+    """
+    return list(trace_ratios(caps, system, base).values())
+
+
+def geo_ratio(caps, system, base=BASELINE):
+    """Geometric mean over the traces of ``capacity_ratios``; NaN when none is usable."""
+    ratios = capacity_ratios(caps, system, base)
+    return geometric_mean(ratios) if ratios else math.nan
+
+
+def save(fig, name):
+    """Write figure ``name``.pdf without a timestamp."""
+    FIGS.mkdir(parents=True, exist_ok=True)
+    fig.savefig(
+        FIGS / f"{name}.pdf", bbox_inches="tight", metadata={"CreationDate": None}
+    )
+    plt.close(fig)
+
+
+def tex_cell(cell) -> str:
+    """One table cell as LaTeX: sans-serif system names, escaped symbols, a true minus."""
+    text = str(cell)
+    if text in SYSTEM_NAMES:
+        return f"\\textsf{{{text}}}"
+    if re.fullmatch(r"[+-]?0(\.0+)?%?", text):
+        return "0"
+    for char in ("%", "_", "$", "#", "&"):
+        text = text.replace(char, "\\" + char)
+    text = text.replace("+-", "$\\pm$")
+    if re.match(r"^-\d", text):
+        text = "$-$" + text[1:]
+    return text
+
+
+def write_table(name, header, rows, header_tex=None):
+    """Write ``name``.csv, and ``name``.tex for a table in REPORT_TABLES.
+
+    ``header_tex`` replaces the LaTeX header row (for grouped headers).
+    """
+    TABLES.mkdir(parents=True, exist_ok=True)
+    with (TABLES / f"{name}.csv").open("w", newline="") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow(header)
+        writer.writerows(rows)
+    if name not in REPORT_TABLES:
+        (TABLES / f"{name}.tex").unlink(missing_ok=True)
+        return
+    cols = "l" + "r" * (len(header) - 1)
+    head = header_tex or [" & ".join(tex_cell(h) for h in header) + " \\\\"]
+    lines = [f"\\begin{{tabular}}{{{cols}}}", "\\toprule", *head, "\\midrule"]
+    lines += [" & ".join(tex_cell(c) for c in row) + " \\\\" for row in rows]
+    lines += ["\\bottomrule", "\\end{tabular}"]
+    (TABLES / f"{name}.tex").write_text("\n".join(lines) + "\n")
+
+
+SAVES = {
+    "dropin": "drop-in",
+    "async": "asynchronous",
+    "selective": "second-hit admission",
+    "writeback-reuse": "write-back with reuse",
+}
+# A censored arm or control turns a ratio into a bound.
+ARM_BOUND = {"high": ">", "low": "<"}
+CONTROL_BOUND = {"high": "<", "low": ">"}
+
+
+def ratio(arm, control):
+    """(text, value) of an arm's capacity over its control's; a bound has a NaN value.
+
+    In: two capacity_table entries (capacity, censored, cells) or None.
+    """
+    if not arm or not control or not control[0] > 0:
+        return "n/a", math.nan
+    marks = {ARM_BOUND.get(arm[1], ""), CONTROL_BOUND.get(control[1], "")} - {""}
+    if len(marks) > 1:
+        return "n/a", math.nan
+    value = arm[0] / control[0]
+    if marks:
+        return f"{marks.pop()}{value:.3f}", math.nan
+    return f"{value:.3f}", value
+
+
+def ratio_row(label, arms, arm, controls, control, traces=TRACES):
+    """``label``, one ratio per trace and their geometric mean; also the usable values."""
+    cells, values = [], []
+    for trace in traces:
+        text, value = ratio(arms.get((arm, trace)), controls.get((control, trace)))
+        cells.append(text)
+        if not math.isnan(value):
+            values.append(value)
+    mean = f"{geometric_mean(values):.3f}" if values else "n/a"
+    return [*label, *cells, mean], values
+
+
+def percent_range(values) -> str:
+    """Changes from ratios to one decimal, as "0.5 to 22.8\\%"; signed when it crosses zero."""
+    lo, hi = min(values) - 1, max(values) - 1
+    form = "+.1f" if lo < 0 <= hi else ".1f"
+    text = lambda v: f"{100 * v:{form}}".replace("-", "$-$")  # noqa: E731
+    return f"{text(lo)} to {text(hi)}\\%"
+
+
+def whole_percent(v) -> str:
+    """A fraction as a whole LaTeX percentage, "n/a" for NaN.
+    A negative value prints as ``$-$n\\%`` like the signed macros, and one that rounds to 0 as ``0\\%``.
+    """
+    if math.isnan(v):
+        return "n/a"
+    digits = f"{100 * abs(v):.0f}"
+    return f"$-${digits}\\%" if v < 0 and digits != "0" else f"{digits}\\%"

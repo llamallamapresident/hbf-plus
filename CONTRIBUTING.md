@@ -26,7 +26,6 @@ PYTHONPATH=$PWD:$PWD/examples/storage/hbf \
 ```
 
 Both printed paths must lie inside the current checkout.
-A branch without `TokenSim/__init__.py` still loads its missing `TokenSim` modules from the installed checkout until it is rebased.
 The plugin package `tokensim_hbf` has no such guard, so a plugin module missing from the current checkout loads from the installed checkout.
 A separate environment for each checkout avoids both cases.
 

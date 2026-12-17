@@ -1,6 +1,11 @@
+"""The offload (flash) tier: which blocks it holds and how long its I/O takes.
+
+Flow stage: KV store and flash tier. hbf-plus adds policies here, I/O timing in
+media_lanes.py and erase-unit reclaim in flash_log.py; defaults keep TokenSim's timing.
+"""
+
 from __future__ import annotations
 
-from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 
@@ -12,6 +17,7 @@ from TokenSim.storage.ssd import legacy_ssd_backend, legacy_ssd_profile
 from TokenSim.mooncake.config import MooncakeConfig
 from TokenSim.mooncake.flash_log import EraseUnitLog
 from TokenSim.mooncake.flash_planes import FlashPlanes
+from TokenSim.mooncake.media_lanes import MediaLanes
 
 
 @dataclass
@@ -37,23 +43,11 @@ class OffloadOperation:
 SSDOperation = OffloadOperation
 
 
-class OffloadTier(EraseUnitLog):
+class OffloadTier(EraseUnitLog, MediaLanes):
     """Offload tier simulated at block-count granularity.
 
     Only per-key block counts are tracked; per-block offsets/addressing are
     intentionally not simulated because no exported metric consumes them.
-
-    hbf-plus makes these behaviors configurable (TokenSim/hbfplus,
-    docs/hbf-plus.md). Policies: ``offload_eviction_policy`` picks the victim
-    order (default ``lru``, the original behavior), ``offload_admission_policy``
-    filters writes and ``write_budget_dwpd`` caps the write rate. Device model:
-    ``media_queue`` makes operations wait for a busy medium, ``media_queue_depth``
-    overlaps fixed latency across outstanding I/Os, ``media_rw`` decides how
-    reads and programs share the medium (``plane`` books programs on the
-    planes a key's pages occupy, flash_planes.py), ``media_erase`` erases each
-    flash block before its first program, ``gc_mode`` reclaims the flash log by
-    erase unit (flash_log.py), and ``read_reclaim_threshold`` counts
-    read-disturb rewrites. Every default keeps TokenSim's timing.
     """
 
     def __init__(self, config: MooncakeConfig, block_bytes: int):
@@ -75,29 +69,25 @@ class OffloadTier(EraseUnitLog):
         )
         self.profile = deepcopy(self.backend.describe())
         self._blocks: dict[str, int] = {}
-        self._reads: dict[str, int] = {}
+        self._reads: dict[str, int] = {}  # reads of each resident key
         self._used_blocks = 0
         self._protected_until = {}
-        self._busy_until: dict[tuple[str, object], float] = {}
+        self._busy_until: dict[tuple[str, object], float] = {}  # lane -> free at
         # hbf-plus batch_io: bytes already priced in the current batch per
         # direction, or None outside a batch, and when the batch was issued.
         self._batch: dict[str, int] | None = None
         self._batch_issue: dict[str, float] = {}
-        # Fixed (first-byte) latency per direction, for queue-depth overlap
-        # and the program a read waits behind.
-        # Extrapolated to zero bytes from 1- and 2-byte estimates (affine there).
-        self._fixed = {
-            op: (
-                max(0.0, 2 * self._latency(op, 1) - self._latency(op, 2))
-                if self.capacity_blocks > 0
-                else 0.0
-            )
-            for op in ("read", "write")
-        }
+        self._fixed = self._fixed_latencies()
         self._init_segments()
         self._planes = self._init_planes()
-        self._plane_at: dict[str, int] = {}
-        self._turn = 0
+        self._plane_at: dict[str, int] = {}  # key -> first plane of its pages
+        self._turn = 0  # next erase-unit group to take a key
+        self._init_policies()
+        self._reclaim_per_byte = self._read_reclaim_rate()
+
+    def _init_policies(self) -> None:
+        """The eviction order, the admission rule and the optional DWPD write budget."""
+        config = self.config
         self.policy = make_eviction_policy(
             config.offload_eviction_policy, max(1, self.logical_capacity)
         )
@@ -122,17 +112,22 @@ class OffloadTier(EraseUnitLog):
             if config.write_budget_dwpd
             else None
         )
+
+    def _read_reclaim_rate(self) -> float:
+        """Expected read-disturb rewrite bytes per byte read, 0 when off.
+
+        N pages are rewritten once per ``threshold`` page reads (Choi et al., CAL 2026).
+        """
         pages = self.profile.get("pages_per_block") or 256
-        threshold = config.read_reclaim_threshold
-        # Expected rewrite bytes per byte read: a block of N pages is rewritten
-        # once per ``threshold`` page reads (Choi et al., IEEE CAL 2026).
-        self._reclaim_per_byte = pages / threshold if threshold else 0.0
+        threshold = self.config.read_reclaim_threshold
+        return pages / threshold if threshold else 0.0
 
     # ------------------------------------------------------------------
-    # Plane bookings (media_rw="plane", media_erase). A key's pages take the
-    # next planes of its group in turn; programs and erases hold their planes.
+    # Plane bookings (media_rw="plane", media_erase): a key's pages take the
+    # next planes of its group; programs and erases hold their planes.
 
     def _init_planes(self) -> FlashPlanes | None:
+        """Plane bookings under ``media_rw: plane`` or ``media_erase``, else None."""
         if self.capacity_blocks <= 0 or not (
             self.config.media_rw == "plane" or self.config.media_erase
         ):
@@ -151,6 +146,7 @@ class OffloadTier(EraseUnitLog):
         )
 
     def _group_turn(self) -> int:
+        """The erase-unit group the next key goes to, round robin."""
         group = self._turn
         self._turn = (group + 1) % self.groups
         return group
@@ -165,66 +161,17 @@ class OffloadTier(EraseUnitLog):
         return start, pages
 
     def _placement(self, key: str):
+        """``key``'s (first plane, pages), or None without plane bookings."""
         start = self._plane_at.get(key) if self._planes is not None else None
         if start is None:
             return None
         return start, self._planes.page_count(self._blocks[key] * self.block_bytes)
 
-    # ------------------------------------------------------------------
-
-    @contextmanager
-    def batch(self):
-        """Price the operations inside as one I/O per direction (``batch_io``).
-
-        Each operation pays the marginal cost along one batched request, so a
-        batch of n blocks costs the backend's estimate for n blocks: one fixed
-        latency plus the bytes at the batch's effective bandwidth. This models
-        a deep-queue device (NVMe, or HBF's many outstanding page commands)
-        serving a request's blocks together. Without ``batch_io`` every block
-        pays the full fixed latency in turn, TokenSim's original behavior.
-        """
-        if not self.config.batch_io or self._batch is not None:
-            yield
-            return
-        self._batch = {}
-        self._batch_issue = {}
-        try:
-            yield
-        finally:
-            self._batch = None
-            self._batch_issue = {}
-
-    def _first_issue(self, operation: str, issue_at: float) -> float:
-        """When the batch holding this operation reached the device."""
-        if self._batch is None:
-            return issue_at
-        return self._batch_issue.setdefault(operation, issue_at)
-
-    def _service(
-        self, operation: str, nbytes: int, *, commit: bool = True, batched=True
-    ) -> tuple[float, float]:
-        """(fixed latency, transfer time) of an operation, marginal in a batch."""
-        if nbytes <= 0:
-            return 0.0, 0.0
-        if self._batch is None or not batched:
-            total = self._latency(operation, nbytes)
-            fixed = min(total, self._fixed[operation])
-            return fixed, total - fixed
-        before = self._batch.get(operation, 0)
-        after = before + nbytes
-        cost = self._latency(operation, after) - (
-            self._latency(operation, before) if before else 0.0
-        )
-        if commit:
-            self._batch[operation] = after
-        cost = max(0.0, cost)
-        fixed = 0.0 if before else min(cost, self._fixed[operation])
-        return fixed, cost - fixed
-
     def contains(self, key: str) -> bool:
         return key in self._blocks
 
     def read(self, key: str, *, now: float = 0.0, channel=None) -> SSDOperation:
+        """Read ``key`` at ``now``, waiting for the medium as ``media_queue`` says."""
         blocks = self._blocks.get(key, 0)
         bytes_ = blocks * self.block_bytes
         if key in self._blocks:
@@ -259,20 +206,55 @@ class OffloadTier(EraseUnitLog):
                 f"{self.tier.upper()} tier is not enabled or has zero capacity"
             )
         blocks = int(blocks)
-        if blocks > self.logical_capacity or (
-            self.gc != "none" and blocks > self.seg_blocks
-        ):
-            return self._refused(key, "capacity")
-        if key not in self._blocks:
-            if not self.admission.admit(key):
-                return self._refused(key, "admission")
-            if self.budget is not None and not self.budget.take(now):
-                return self._refused(key, "budget")
+        reason = self._refusal(key, blocks, now)
+        if reason is not None:
+            return self._refused(key, reason)
         bytes_ = blocks * self.block_bytes
         # Price the write before touching residents: a bad estimate must fail
         # without evicting anything.
         service = self._service("write", bytes_, commit=False)
         extra = blocks - self._blocks.get(key, 0)
+        evicted, unread, fits = self._make_room(key, extra, now)
+        if not fits:
+            return self._refused(key, "capacity", evicted, unread)
+        start = now if issue_at is None else issue_at
+        if self._batch is not None:
+            self._service("write", bytes_)  # commit this block to the batch
+        group = self._group_turn()
+        latency, wait = self._store(key, blocks, service, start, channel, group)
+        op = OffloadOperation(
+            tier=self.tier,
+            blocks=blocks,
+            bytes=bytes_,
+            latency=latency,
+            evicted_keys=evicted,
+            evicted_unread=unread,
+            queue_wait=wait,
+        )
+        self._place(key, blocks, start, op, channel, group)
+        return op
+
+    def _refusal(self, key: str, blocks: int, now: float) -> str | None:
+        """Why a write is refused before eviction: capacity, admission, budget or None.
+
+        A new key spends an admission check and a budget token.
+        """
+        if blocks > self.logical_capacity or (
+            self.gc != "none" and blocks > self.seg_blocks
+        ):
+            return "capacity"
+        if key not in self._blocks:
+            if not self.admission.admit(key):
+                return "admission"
+            if self.budget is not None and not self.budget.take(now):
+                return "budget"
+        return None
+
+    def _make_room(self, key: str, extra: int, now: float):
+        """Evict policy victims until ``extra`` more blocks fit.
+
+        Returns (evicted keys, how many were never read, whether the blocks fit).
+        """
         available = self.logical_capacity - self.used_blocks
         evicted: list[str] = []
         unread = 0
@@ -288,14 +270,12 @@ class OffloadTier(EraseUnitLog):
             unread += self._reads.get(victim, 0) == 0
             self._remove_existing(victim, from_policy=False)
             evicted.append(victim)
-        if extra > available:
-            return self._refused(key, "capacity", evicted, unread)
-        start = now if issue_at is None else issue_at
-        if self._batch is not None:
-            self._service("write", bytes_)  # commit this block to the batch
+        return evicted, unread, extra <= available
+
+    def _store(self, key, blocks, service, start, channel, group):
+        """Make ``key`` resident on its group's planes; return (latency, queue wait)."""
         rewrite = key in self._blocks
         self._remove_existing(key, from_policy=not rewrite)
-        group = self._group_turn()
         planes = self._claim(key, blocks, group)
         latency, wait = self._queued(
             "write", service, start, channel, planes, self._first_issue("write", start)
@@ -307,23 +287,14 @@ class OffloadTier(EraseUnitLog):
             self.policy.access(key)
         else:
             self.policy.insert(key)
-        op = OffloadOperation(
-            tier=self.tier,
-            blocks=blocks,
-            bytes=bytes_,
-            latency=latency,
-            evicted_keys=evicted,
-            evicted_unread=unread,
-            queue_wait=wait,
-        )
-        self._place(key, blocks, start, op, channel, group)
-        return op
+        return latency, wait
 
     @property
     def used_blocks(self) -> int:
         return self._used_blocks
 
     def _refused(self, key, reason, evicted=None, unread=0) -> OffloadOperation:
+        """A zero-block operation whose ``evicted_keys`` end with the refused key."""
         return OffloadOperation(
             tier=self.tier,
             blocks=0,
@@ -335,6 +306,7 @@ class OffloadTier(EraseUnitLog):
         )
 
     def _remove_existing(self, key: str, *, from_policy: bool = True) -> None:
+        """Forget ``key``: its blocks, log slot, planes, policy entry, pin and reads."""
         self._unplace(key)
         self._plane_at.pop(key, None)
         self._used_blocks -= self._blocks.pop(key, 0)
@@ -342,84 +314,6 @@ class OffloadTier(EraseUnitLog):
             self.policy.remove(key)
         self._protected_until.pop(key, None)
         self._reads.pop(key, None)
-
-    def _queued(self, operation, cost, issue_at, channel, planes=None, earliest=None):
-        """Latency of one operation including any wait for the medium.
-
-        ``cost`` is (fixed latency, transfer time). With ``media_queue`` off
-        the operation never waits (TokenSim). Otherwise each medium serves its
-        lanes in issue order. ``media_rw`` picks the lanes: separate read and
-        write lanes ("split"), one shared lane ("shared"), separate lanes
-        where a read still waits out the page program in service
-        ("read_priority", flash without program suspend), or separate lanes
-        where a read waits for every program and erase booked on its planes
-        ("plane"). With ``media_queue_depth`` above one, fixed latency
-        overlaps across that many outstanding I/Os and only the transfer
-        holds the lane. ``planes`` is the (first plane, pages) of the key,
-        or "all" for a read striped over every plane (weights held in HBF),
-        and ``earliest`` the time its batch reached the device.
-        """
-        fixed, transfer = cost
-        service = fixed + transfer
-        earliest = issue_at if earliest is None else earliest
-        mode = self.config.media_queue
-        if mode == "none" or service <= 0:
-            return service, 0.0
-        where = channel if mode == "per_rank" else None
-        rw = self.config.media_rw
-        lane = ("rw" if rw == "shared" else operation, where)
-        start = max(issue_at, self._busy_until.get(lane, 0.0))
-        # When the medium lets this I/O's command begin.
-        media = start
-        if rw == "read_priority" and operation == "read" and fixed > 0:
-            # Only an I/O's first command waits; the rest of a batch follows it.
-            program = self._fixed["write"]
-            busy = self._busy_until.get(("write", where), 0.0)
-            if program > 0 and busy > start:
-                # Programs run back to back; the one in service finishes first.
-                media = start + (busy - start) % program
-        depth = self.config.media_queue_depth
-        if depth > 1:
-            # The fixed latency runs from issue, overlapped with up to
-            # ``depth`` outstanding commands; the bytes wait for the lane. A
-            # command held behind a program starts its fixed latency after it.
-            first = media if media > start else issue_at
-            done = max(first + fixed, start) + transfer
-            self._busy_until[lane] = max(done, start + fixed / depth)
-        else:
-            done = media + service
-            self._busy_until[lane] = done
-        if planes is not None and self._planes is not None:
-            done = self._on_planes(operation, planes, done, transfer, earliest)
-        latency = done - issue_at
-        return latency, max(0.0, latency - service)
-
-    def _on_planes(self, operation, planes, done, transfer, earliest):
-        """Hold a read behind its planes' bookings, or book a write's programs.
-
-        The lanes keep their own byte schedule, so a read waiting for a busy
-        plane does not hold up reads of other planes.
-        """
-        full = self._fixed[operation]
-        if operation == "read":
-            if self.config.media_rw != "plane":
-                return done
-            if planes == "all":
-                # The last plane to free holds a few pages: one more sense.
-                ready = self._planes.ready_all()
-                return max(done, ready + full) if ready > earliest else done
-            ready = self._planes.ready(*planes)
-            if ready > earliest:
-                done = max(done, ready + full + transfer)
-            return done
-        arrived = min(done - full - transfer, earliest)
-        return self._planes.program(*planes, arrived, done)
-
-    def _read_latency(self, bytes_: int) -> float:
-        return self._latency("read", bytes_)
-
-    def _write_latency(self, bytes_: int) -> float:
-        return self._latency("write", bytes_)
 
     def _latency(self, operation, nbytes):
         if nbytes <= 0:
@@ -442,7 +336,12 @@ class OffloadTier(EraseUnitLog):
                 "write_blocking": True,
                 "write_persistence": "blocking",
             }
-        profile["hbfplus"] = {
+        profile["hbfplus"] = self._hbfplus_description()
+        return profile
+
+    def _hbfplus_description(self) -> dict:
+        """The hbf-plus options and derived geometry, as recorded in result.json."""
+        description = {
             "eviction_policy": self.config.offload_eviction_policy,
             "admission_policy": self.config.offload_admission_policy,
             "write_budget_dwpd": self.config.write_budget_dwpd,
@@ -465,11 +364,9 @@ class OffloadTier(EraseUnitLog):
             "tier_planes": self._planes.planes if self._planes is not None else None,
         }
         if self.budget is not None:
-            # Only budgeted runs carry it, so other results keep their fields.
-            profile["hbfplus"][
-                "write_budget_capacity_bytes"
-            ] = self.budget_capacity_bytes
-        return profile
+            # The field is written only when a budget is set.
+            description["write_budget_capacity_bytes"] = self.budget_capacity_bytes
+        return description
 
 
 SSDTier = OffloadTier

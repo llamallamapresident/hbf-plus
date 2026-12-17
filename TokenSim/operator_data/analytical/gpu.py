@@ -38,9 +38,8 @@ class GPURooflineModel:
         )
         launch_us = float(params.get("kernel_launch_us", 4.0))
         memory_efficiency = float(params.get("memory_efficiency", 0.85))
-        # hbf-plus: a step-cost profile may price launches per table and per
-        # elementwise operator (TokenSim/hbfplus/step_cost.py); absent keys
-        # keep kernel_launch_us.
+        # hbf-plus: step-cost profiles price launches per table and operator
+        # (TokenSim/hbfplus/step_cost.py); absent keys keep kernel_launch_us.
         gemm_launch_us = float(params.get("gemm_launch_us", launch_us))
         attention_launch_us = float(params.get("attention_launch_us", launch_us))
         gated = bool(context.get("gated", True))

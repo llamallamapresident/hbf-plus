@@ -1,36 +1,8 @@
-"""Device parameter scenarios for one HBF stack, read from scenarios.csv.
+"""Device parameter sets for one HBF stack, read from scenarios.csv (one row per parameter, one column per set).
+``whole_set`` turns a column into systems.hbf overrides and raises when a bound caps a stated rate, except for
+stress sets; ``delivered`` gives each bound and the rate a stack delivers (docs/hbf-plus.md, "Device scenarios").
 
     python experiments/scenarios.py    # the table, and what each set delivers
-
-scenarios.csv holds one row per per-stack parameter and one column per
-parameter set, in the row's ``unit``: ``base`` (the experiments' default
-stack, preset ``hbfsim_mbzuai``), ``min`` and ``max`` (each parameter's range
-in the sources) and whole sets such as ``optimistic`` and ``pessimistic``.
-``column`` turns a set into the per-stack override dictionary, in the
-plugin's keys and units, that ``systems.hbf(hbm, stacks, preset,
-**overrides)`` takes. Capacity (512 GiB), page size (4 KiB), dies and erase
-time (2 ms) stay at the preset in every set, so the table leaves them out.
-
-A stack delivers, in each direction, the smallest of its array rate, its
-package link and the rate its power budget sustains, (power_budget_w -
-idle_power_w) / (energy per bit x 8 bits), and the experiments' command
-credits add a fourth bound that no set reaches (tokensim_hbf.backend).
-
-* A whole set describes one device, so it must deliver the rates it states.
-  ``whole_set`` raises ScenarioError when a bound would cap a stated rate,
-  in either direction, instead of letting the simulator lower it silently.
-* A stress set (STRESS_SETS, the ``max`` column) puts every parameter at
-  its largest value in the sources, which no single device states together.
-  ``whole_set`` passes it as written, the bounds set what it delivers, and
-  ``delivered`` and each cell's offload profile record that rate, as for a
-  tornado setting.
-* A tornado setting changes one parameter and keeps the rest at base.
-  Power budget and energy per bit act on the simulation only through the
-  power bound, so their settings may lower a delivered rate on purpose.
-  Every Setting records what the stack delivers and which bound binds.
-
-Planes follow the program rate and program time (``systems._planes_for``).
-Reads do not book planes, so the read rate needs no plane count.
 """
 
 from __future__ import annotations
@@ -49,7 +21,6 @@ REQUIRED = ("base", "min", "max")
 # Sets of range ends rather than devices: they run with the rates the bounds
 # leave them instead of raising (whole_set).
 STRESS_SETS = ("max",)
-ENDS = ("min", "max")  # the tornado's two settings per parameter
 DIRECTIONS = ("read", "write")
 
 
@@ -97,18 +68,6 @@ class Row:
     source: str
 
 
-@dataclass(frozen=True)
-class Setting:
-    """One tornado setting: base with one parameter at its min or its max."""
-
-    name: str  # "<parameter>-<min|max>"
-    parameter: str
-    end: str
-    value: float  # in the table's unit
-    overrides: dict  # per-stack plugin keys, every parameter
-    bounds: dict  # delivered(overrides)
-
-
 def load(path: Path = TABLE) -> dict[str, Row]:
     """The table as {parameter: Row}, with units, values and ranges checked."""
     with open(path, newline="") as f:
@@ -142,6 +101,7 @@ def load(path: Path = TABLE) -> dict[str, Row]:
 
 
 def _row(name: str, unit: str, texts: dict, source: str, table: dict) -> Row:
+    """One parameter's row: checks its name, unit and source, and parses each set's value."""
     if name not in PARAMETERS:
         raise ScenarioError(
             f"unknown parameter {name!r}; expected one of {list(PARAMETERS)}"
@@ -196,11 +156,8 @@ def column(name: str, table: dict[str, Row] | None = None) -> dict:
 
 
 def delivered(overrides: dict) -> dict:
-    """Per direction: every bound of one stack, the binding one and the rate it delivers.
-
-    The rates come from the plugin itself (HBFConfig's bandwidth bounds) with
-    the experiments' device options, so they are what a run's offload
-    profile reports for the same stack.
+    """Per direction: every bandwidth bound of one stack, the binding one and the rate it delivers.
+    Read from the plugin's HBFConfig with the experiments' device options, as a run's offload profile reports.
     """
     from systems import device_tier_options, hbf
     from tokensim_hbf.backend import HBFBackend
@@ -247,35 +204,13 @@ def whole_set(name: str, table: dict[str, Row] | None = None) -> dict:
     return overrides
 
 
-def tornado(table: dict[str, Row] | None = None) -> list[Setting]:
-    """Each parameter at its min and its max with the rest at base, skipping ends equal to base."""
-    table = table or load()
-    base = {p: row.values["base"] for p, row in table.items()}
-    settings = []
-    for parameter, row in table.items():
-        for end in ENDS:
-            value = row.values[end]
-            if value == row.values["base"]:
-                continue
-            overrides = per_stack({**base, parameter: value})
-            settings.append(
-                Setting(
-                    f"{parameter}-{end}",
-                    parameter,
-                    end,
-                    value,
-                    overrides,
-                    delivered(overrides),
-                )
-            )
-    return settings
-
-
 def _heading(name: str) -> str:
+    """A set's column heading, marked when it is a stress set."""
     return name.capitalize() + (" (stress)" if name in STRESS_SETS else "")
 
 
 def _number(value: float) -> str:
+    """A value with thousands separators, without a trailing .0."""
     return f"{int(value):,}" if float(value).is_integer() else f"{value:,}"
 
 
@@ -293,6 +228,7 @@ def markdown(table: dict[str, Row]) -> str:
 
 
 def _rates(label: str, overrides: dict, bounds: dict) -> str:
+    """One printed line: each direction's array rate, delivered rate and binding bound."""
     planes = overrides.get("planes", "preset")
     parts = [f"{label:32s}"]
     for direction in DIRECTIONS:
@@ -305,9 +241,11 @@ def _rates(label: str, overrides: dict, bounds: dict) -> str:
 
 
 def main() -> None:
+    """Print the table and what each set delivers."""
     from systems import hbf
 
     def planes(overrides):
+        """The overrides after the plane count follows the program rate."""
         return hbf(1, 1, PRESET, **overrides).tier_overrides
 
     table = load()
@@ -322,10 +260,6 @@ def main() -> None:
         elif capped(bounds):
             line += "  capped, so whole_set raises"
         print(line)
-    print("\nTornado settings: stated -> delivered per stack (binding bound)")
-    for setting in tornado(table):
-        line = _rates(setting.name, planes(setting.overrides), setting.bounds)
-        print(line + ("  capped" if capped(setting.bounds) else ""))
 
 
 if __name__ == "__main__":

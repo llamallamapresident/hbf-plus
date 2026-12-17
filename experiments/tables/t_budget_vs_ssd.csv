@@ -1,9 +1,0 @@
-System,Saves,traceA,traceB,coder,thinking,Geometric mean,Unbudgeted geometric mean
-8H+4F,drop-in,1.018,1.001,1.008,1.016,1.011,1.129
-8H+4F,write-back with reuse,1.004,1.001,1.003,1.000,1.002,1.002
-8H+4F-tlc,drop-in,1.003,1.017,1.001,1.017,1.009,1.129
-8H+4F-tlc,write-back with reuse,1.000,1.001,1.000,1.000,1.000,1.002
-4H+4F,drop-in,0.867,0.890,0.873,0.831,0.865,0.966
-4H+4F,write-back with reuse,0.786,0.929,0.801,0.827,0.834,0.792
-4H+4F-tlc,drop-in,0.770,0.930,0.775,0.835,0.825,0.966
-4H+4F-tlc,write-back with reuse,0.752,0.929,0.783,0.827,0.820,0.792
