@@ -3,6 +3,11 @@ Runs 400 traceA requests with a GPU KV cache small enough to evict to the HBF ti
 both, compares every shared result field, and writes experiments/validation/regression.txt.
 
     python experiments/validation/validate_regression.py --upstream PATH/TO/TokenSim@ca65c0c --upstream-python PY
+
+Without the two options it uses /tmp/hbfplus-upstream, which these commands create (about a minute):
+
+    mkdir /tmp/hbfplus-upstream && git archive ca65c0c | tar -x -C /tmp/hbfplus-upstream
+    cd /tmp/hbfplus-upstream && uv venv --python 3.12 && uv pip install -e . -e examples/storage/hbf
 """
 
 from __future__ import annotations
@@ -117,14 +122,17 @@ def same_values(upstream, fork) -> bool:
 def main():
     """Run both checkouts, compare their shared result fields and write the report."""
     parser = argparse.ArgumentParser()
-    parser.add_argument("--upstream", required=True)
-    parser.add_argument("--upstream-python", required=True)
+    parser.add_argument("--upstream", default="/tmp/hbfplus-upstream")
+    parser.add_argument("--upstream-python", help="default: the upstream checkout's .venv")
     parser.add_argument(
         "--moe",
         action="store_true",
         help="compare Qwen3-235B-A22B with expert parallelism 8 instead",
     )
     args = parser.parse_args()
+    args.upstream_python = args.upstream_python or str(Path(args.upstream) / ".venv/bin/python")
+    if not Path(args.upstream_python).exists():
+        sys.exit(f"no upstream environment at {args.upstream_python}; see this file's docstring to create one")
     work = Path(tempfile.mkdtemp())
     (work / "kv.json").write_text(json.dumps(KV))
     cluster = json.loads(json.dumps(CLUSTER))

@@ -54,7 +54,8 @@ python experiments/run.py E2 E3C --workers 12       # simulate (skips finished c
 python experiments/summarize.py                     # or --only E2 E3C to replace just those rows
 python experiments/analyze.py                       # tables, Figure 1, numbers.tex
 python experiments/rerun_sample.py --experiments WINDOWS E2 --n 1 --seed 2430   # rerun one cell and compare
-python experiments/demo.py                          # about a minute: six cells live, three checked against summary.csv, three paper numbers rebuilt
+python experiments/demo.py                          # about a minute: drop-in vs background writes live, checked by hand and against summary.csv
+python experiments/demo.py --load 1.3               # the same at a load nobody stored; lands between the stored 1.0 and 1.5 rows
 ```
 
 `analyze.py` alone rebuilds every table and macro from the committed `summary.csv` in a few seconds.
