@@ -1,19 +1,23 @@
-"""A short tour of the pipeline: run a few cells live, check them against the committed rows, rebuild paper numbers.
+"""A short tour: run the drop-in and background-write comparison live, check it by hand, and rebuild paper numbers.
 
-    python experiments/demo.py            # about 2 minutes on a laptop (6 cells, 3 at a time)
-    python experiments/demo.py --rows     # only part 3, from the committed summary.csv (seconds)
+    python experiments/demo.py               # load 1.5, the load WINDOWS stored (about a minute)
+    python experiments/demo.py --load 1.2    # any load the TA picks (about a minute); 1.0 to 1.5 lands between stored rows
+    python experiments/demo.py --rows        # only the paper numbers, from the committed summary.csv (seconds)
 
-Part 1 runs six cells on traceA's first 20-minute window at 1.5 times its arrival rate.
-Part 2 compares the three cells that WINDOWS also ran with their committed summary.csv rows.
-Part 3 recomputes three paper numbers from the committed rows and prints the numbers.tex line next to each.
+The live part replays traceA's first 20-minute window on five systems and prints, in order:
+the mean request latency of each, the write time computed by hand from the model and device numbers next to the
+simulator's, and a comparison with the committed summary.csv rows.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -34,73 +38,122 @@ from analysis.package import SYSTEMS  # noqa: E402
 from analysis.reproduction import in_slo_e2e_ratios  # noqa: E402
 from cells import cell  # noqa: E402
 from rerun_sample import compare_rows  # noqa: E402
-from run import cell_dir, run_cell  # noqa: E402
+from run import ROOT, cell_dir, run_cell  # noqa: E402
 from summarize import row_for  # noqa: E402
-from systems import DEFAULT, System  # noqa: E402
+from systems import DEFAULT, GPUS, System  # noqa: E402
+from tokensim_hbf.presets import PRESETS  # noqa: E402
 
 OUT = Path("/tmp/hbfplus-demo")
-WINDOW, LOAD = 0, 1.5
+WINDOW = 0
+STORED_LOADS = (1.0, 1.5)  # the loads WINDOWS ran on window 0
+WRITES = {"dropin": "the next step starts after the KV write finishes", "async": "KV writes run in the background"}
 
 
-def demo_cells() -> list[dict]:
-    """Six cells on one window and load: three as WINDOWS ran them, two with background writes, one with no tier."""
-    on_window = dict(trace="traceA", window=WINDOW, load=LOAD)
-    no_tier = System(name="8H", hbm_stacks=8, tier="none")
+def demo_cells(load: float) -> list[dict]:
+    """Five cells: 8H+SSD4 and 8H+4F with each write mode, and 8H with no store. Drop-in cells match WINDOWS's."""
+    on_window = dict(trace="traceA", window=WINDOW, load=load)
+    experiment = "WINDOWS" if load in STORED_LOADS else "DEMO"
+    no_store = System(name="8H", hbm_stacks=8, tier="none")
     return [
-        cell("WINDOWS", DEFAULT["8H+SSD4"], **on_window),
-        cell("WINDOWS", DEFAULT["8H+4F"], **on_window),
-        cell("WINDOWS", DEFAULT["4H+SSD4"], **on_window),
+        cell(experiment, DEFAULT["8H+SSD4"], **on_window),
+        cell(experiment, DEFAULT["8H+4F"], **on_window),
         cell("DEMO", DEFAULT["8H+SSD4"], "async", **on_window),
         cell("DEMO", DEFAULT["8H+4F"], "async", **on_window),
-        cell("DEMO", no_tier, "off", **on_window),
+        cell("DEMO", no_store, "off", **on_window),
     ]
 
 
-def run_live(cells: list[dict]) -> list[dict]:
-    """Run the cells into OUT (a finished cell is reused) and return their summary rows."""
-    with ThreadPoolExecutor(max_workers=3) as pool:
+def run_live(cells: list[dict]) -> dict:
+    """Run the cells into OUT at once (a finished cell is reused), and return their rows by (system, policy)."""
+    with ThreadPoolExecutor(max_workers=5) as pool:
         for cell_id, status, wall in pool.map(lambda c: run_cell(c, OUT), cells):
-            print(f"  {status:5s} {wall:5.0f} s  {cell_id}")
-    return [row_for(cell_dir(c, OUT)) for c in cells]
+            print(f"  {status:5s} {wall:4.0f} s  {cell_id}")
+    rows = [row_for(cell_dir(c, OUT)) for c in cells]
+    return {(r["system"], r["policy"]): r for r in rows}
 
 
-def print_live_table(rows: list[dict]) -> None:
-    """One line per cell: latency, share in SLO and the step time spent waiting on the tier."""
-    print(f"\n  {'system':9s} {'writes':7s} {'mean E2E':>9s} {'in SLO':>8s} {'write wait':>11s} {'read wait':>10s} {'tokens read back':>17s}")
-    for r in rows:
-        print(
-            f"  {r['system']:9s} {r['policy']:7s} {num(r['e2e_mean_s']):8.2f}s {num(r['slo_pct']):7.2f}% "
-            f"{num(r['save_wait_s']):10.1f}s {num(r['load_wait_s']):9.1f}s {num(r.get('flash_hit_tokens')) or 0:17,.0f}"
-        )
-    by = {(r["system"], r["policy"]): r for r in rows}
-    wait = lambda s, p: num(by[(s, p)]["save_wait_s"])  # noqa: E731
-    e2e = lambda s, p: num(by[(s, p)]["e2e_mean_s"])  # noqa: E731
-    print(
-        f"\n  Drop-in: steps wait {wait('8H+SSD4', 'dropin'):.1f} s in total on SSD writes and"
-        f" {wait('8H+4F', 'dropin'):.1f} s on HBF writes; mean E2E {e2e('8H+SSD4', 'dropin'):.2f} s against"
-        f" {e2e('8H+4F', 'dropin'):.2f} s."
-    )
-    print(
-        f"  Async: the write waits are {wait('8H+SSD4', 'async'):.1f} s and {wait('8H+4F', 'async'):.1f} s, and mean E2E is"
-        f" {e2e('8H+SSD4', 'async'):.2f} s and {e2e('8H+4F', 'async'):.2f} s; with no tier at all it is {e2e('8H', 'off'):.2f} s."
-    )
-    print(
-        f"  Half the HBM (4H+SSD4): mean E2E {e2e('4H+SSD4', 'dropin'):.2f} s, and"
-        f" {num(by[('4H+SSD4', 'dropin')]['flash_hit_tokens']):,.0f} prompt tokens come back from the SSDs"
-        f" because less KV fits in HBM."
-    )
+def simulated_kv_bytes_per_token(load: float) -> int:
+    """The KV bytes per token per GPU that the simulator used, from the 8H+SSD4 cell's result.json."""
+    result = json.loads((cell_dir(demo_cells(load)[0], OUT) / "result.json").read_text())
+    return result["kv_cache_bytes_per_token_per_rank"]
 
 
-def part_reproduce(rows: list[dict]) -> None:
-    """Compare the live WINDOWS cells with their committed summary.csv rows, column by column."""
-    committed = {(r["experiment"], r["cell"]): r for r in load_rows()}
-    for r in rows:
-        if r["experiment"] != "WINDOWS":
+def bar(seconds: float, longest: float, width: int = 40) -> str:
+    """A bar whose length is proportional to ``seconds``."""
+    return "#" * round(width * seconds / longest)
+
+
+def show_latency(rows: dict) -> None:
+    """Mean time from arrival to last token, as bars on one scale, grouped by write mode."""
+    longest = max(num(r["e2e_mean_s"]) for r in rows.values())
+    for policy, label in (("dropin", WRITES["dropin"]), ("async", WRITES["async"]), ("off", "no store at all")):
+        print(f"\n  {label}:")
+        for (system, p), r in rows.items():
+            if p == policy:
+                e2e = num(r["e2e_mean_s"])
+                print(f"    {system:8s} {e2e:5.2f} s  {bar(e2e, longest)}")
+    worst = min(num(r["slo_pct"]) for r in rows.values())
+    print(f"\n  In every run at least {worst:.2f}% of requests met the SLO (first token within 2 s, at most 0.2 s between tokens).")
+
+
+def kv_bytes_per_token_per_gpu() -> int:
+    """K and V for every layer and KV head, from the model file, split over the GPUs."""
+    model = yaml.safe_load((ROOT / "data/models/qwen3-32b.yaml").read_text())
+    assert model["kv_cache_dtype"] == "bf16"
+    return 2 * model["num_layers"] * model["num_key_value_heads"] * model["head_dim"] * 2 // GPUS
+
+
+def write_rate_per_gpu(name: str) -> tuple[float, str]:
+    """Bytes per second one GPU can write to the system's store, from the device preset and the device count."""
+    system = DEFAULT[name]
+    per_device = PRESETS[system.preset]["seq_write_bandwidth_bytes_per_s"]
+    rate = per_device * system.rank_devices
+    if system.tier == "ssd":
+        how = f"{system.devices:g} drives x {per_device / 1e9:g} GB/s shared by {GPUS} GPUs"
+    else:
+        how = f"{system.devices:g} stacks x {per_device / 1e9:g} GB/s on each GPU"
+    return rate, f"{how} = {rate / 1e9:.2f} GB/s"
+
+
+def show_write_check(rows: dict, load: float) -> None:
+    """The write time by hand (bytes written / write rate) next to the time the simulator held steps back for writes."""
+    by_hand = kv_bytes_per_token_per_gpu()
+    print("\n  KV stored per token on one GPU, by hand:")
+    print(f"    2 (K and V) x 64 layers x 8 KV heads x 128 values x 2 bytes / {GPUS} GPUs = {by_hand:,} bytes")
+    print(f"    simulator: {simulated_kv_bytes_per_token(load):,} bytes")
+    for name in ("8H+SSD4", "8H+4F"):
+        r = rows[(name, "dropin")]
+        written = num(r["flash_write_bytes"]) / GPUS
+        rate, how = write_rate_per_gpu(name)
+        print(f"\n  {name}: one GPU wrote {written / 1e9:.1f} GB of KV to the store during the run (simulator count)")
+        print(f"    write rate, by hand: {how}")
+        print(f"    so the writes need at least {written / 1e9:.1f} GB / {rate / 1e9:.2f} GB/s = {written / rate:.1f} s")
+        print(f"    simulator: steps held back {num(r['save_wait_s']):.1f} s in total waiting for writes")
+    held = max(num(rows[(n, "async")]["save_wait_s"]) for n in ("8H+SSD4", "8H+4F"))
+    print(f"\n  With background writes, steps are held back {held:.1f} s, so both systems match the server with no store.")
+
+
+def show_against_stored(rows: dict, load: float) -> None:
+    """At a stored load: column-by-column equality with summary.csv. Elsewhere: the result between the stored loads."""
+    committed = load_rows()
+    for name in ("8H+SSD4", "8H+4F"):
+        live = rows[(name, "dropin")]
+        if load in STORED_LOADS:
+            reference = select(committed, experiment="WINDOWS", cell=live["cell"])[0]
+            diffs = compare_rows(reference, live)
+            verdict = "every column equal" if not diffs else f"{len(diffs)} columns differ: {sorted(diffs)}"
+            print(f"  {name}: {verdict} ({len(reference)} columns; wall time and code version left out)")
             continue
-        reference = committed[("WINDOWS", r["cell"])]
-        diffs = compare_rows(reference, r)
-        verdict = "equal" if not diffs else f"{len(diffs)} columns differ: {sorted(diffs)}"
-        print(f"  {r['cell']}: {verdict} ({len(reference)} columns, wall time and code version left out)")
+        stored = {
+            l: num(select(committed, experiment="WINDOWS", trace="traceA", window=str(WINDOW), load=str(l),
+                          system=name, policy="dropin")[0]["e2e_mean_s"])
+            for l in STORED_LOADS
+        }
+        e2e = num(live["e2e_mean_s"])
+        lo, hi = STORED_LOADS
+        between = stored[lo] <= e2e <= stored[hi] if lo <= load <= hi else None
+        verdict = {True: "between them, as expected", False: "NOT between them", None: "outside the stored range"}[between]
+        print(f"  {name}: {e2e:.2f} s at load {load:g}; stored {stored[lo]:.2f} s at {lo:g} and {stored[hi]:.2f} s at {hi:g}: {verdict}")
 
 
 def numbers_tex(name: str) -> str:
@@ -148,15 +201,20 @@ def part_paper_numbers() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--rows", action="store_true", help="only part 3, from the committed rows")
+    parser.add_argument("--load", type=float, default=1.5, help="arrival rate as a multiple of the trace's (default 1.5)")
+    parser.add_argument("--rows", action="store_true", help="only the paper numbers, from the committed rows")
     args = parser.parse_args()
     if not args.rows:
-        print(f"1) Six cells on traceA window {WINDOW} at {LOAD}x its arrival rate, run now into {OUT}")
-        rows = run_live(demo_cells())
-        print_live_table(rows)
-        print("\n2) The three cells WINDOWS also ran, against their committed summary.csv rows")
-        part_reproduce(rows)
-    print("\n3) Paper numbers rebuilt from the committed summary.csv")
+        print(f"Qwen3-32B on 8 B200 GPUs. traceA's first 20 minutes, replayed at {args.load:g} times its arrival rate.")
+        print(f"Five simulations at once, into {OUT}:")
+        rows = run_live(demo_cells(args.load))
+        print("\n1) Mean time from a request's arrival to its last token")
+        show_latency(rows)
+        print("\n2) Why the systems differ only when writes hold the next step: write time by hand and in the simulator")
+        show_write_check(rows, args.load)
+        print("\n3) The drop-in runs against the committed summary.csv")
+        show_against_stored(rows, args.load)
+    print("\n4) Paper numbers rebuilt from the committed summary.csv")
     part_paper_numbers()
 
 
