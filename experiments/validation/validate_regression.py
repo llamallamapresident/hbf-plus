@@ -4,10 +4,12 @@ both, compares every shared result field, and writes experiments/validation/regr
 
     python experiments/validation/validate_regression.py --upstream PATH/TO/TokenSim@ca65c0c --upstream-python PY
 
-Without the two options it uses /tmp/hbfplus-upstream, which these commands create (about a minute):
+Without the two options it uses tmp/upstream in this repository (git ignores tmp/). Create it once, from the
+repository root, with network access (about a minute):
 
-    mkdir /tmp/hbfplus-upstream && git archive ca65c0c | tar -x -C /tmp/hbfplus-upstream
-    cd /tmp/hbfplus-upstream && uv venv --python 3.12 && uv pip install -e . -e examples/storage/hbf
+    mkdir -p tmp/upstream && git archive ca65c0c | tar -x -C tmp/upstream
+    cd tmp/upstream && uv venv --python 3.12 && uv pip install -e . -e examples/storage/hbf \
+        --extra-index-url https://download.pytorch.org/whl/cpu
 """
 
 from __future__ import annotations
@@ -122,7 +124,7 @@ def same_values(upstream, fork) -> bool:
 def main():
     """Run both checkouts, compare their shared result fields and write the report."""
     parser = argparse.ArgumentParser()
-    parser.add_argument("--upstream", default="/tmp/hbfplus-upstream")
+    parser.add_argument("--upstream", default=str(ROOT / "tmp/upstream"))
     parser.add_argument("--upstream-python", help="default: the upstream checkout's .venv")
     parser.add_argument(
         "--moe",
