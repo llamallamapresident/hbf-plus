@@ -80,7 +80,7 @@ Every other macro follows the same path: rows selected from `summary.csv`, a cap
 
 ## How we know it works
 
-- **Upstream match.** `experiments/validation/validate_regression.py` runs the same configuration through upstream TokenSim (`ca65c0c`) and this fork with every option at its default; all 108 compared result fields match, for a dense model and for Qwen3-235B-A22B with expert parallelism ([docs/hbf-plus.md](docs/hbf-plus.md#validation)).
+- **Upstream match.** `experiments/validation/validate_regression.py` runs the same configuration through upstream TokenSim (`ca65c0c`) and this fork with every option at its default; 105 of the 108 result fields match (the other 3 hold wall-clock time and checkout paths, so the script skips them), for a dense model and for Qwen3-235B-A22B with expert parallelism ([docs/hbf-plus.md](docs/hbf-plus.md#validation)).
   The eviction ports match libCacheSim (`experiments/validation/policies.csv`).
 - **Tests.** `python -m pytest tests -q` gives 357 passed with the `eplb` extra installed, and 356 passed and 1 skipped (EPLB) without PyTorch.
   `tests/test_hbfplus*.py` hold known answers for the simulator changes, and `tests/test_experiments_*.py` for the pipeline, including both cell-folder layouts (`test_experiments_summarize.py`).

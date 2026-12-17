@@ -490,7 +490,7 @@ The policy steps keep their request streams and miss ratios in a scratch directo
 The streams are two Zipf streams (alpha 0.8 and 1.0, 20,000 objects, 200,000 requests, seed 0) and the first 4,000 requests of Bailian traceA as KV block accesses (each prompt's 16-token block ids, prefix-chained as TokenSim keys), replayed into caches of unit-size objects.
 Pass the same `--work <dir>` to every step when `lcs` runs on another system, such as Windows Subsystem for Linux (WSL).
 `experiments/validation/` keeps the outputs.
-The fork matches upstream TokenSim on all 108 compared result fields, for the dense model (`regression.txt`) and, with `--moe`, for Qwen3-235B-A22B with expert parallelism 8 (`regression_moe.txt`).
+The fork matches upstream TokenSim on 105 of the 108 result fields (the script skips wall-clock time and two fields holding checkout paths), for the dense model (`regression.txt`) and, with `--moe`, for Qwen3-235B-A22B with expert parallelism 8 (`regression_moe.txt`).
 The B200 measured all-reduce ([operator-latency-model.md](operator-latency-model.md#b200-measured-all-reduce)) is opt-in: the regression's `hgx_b200_8x_xdr` topology and B200 device files keep upstream's values, so the defaults still reproduce upstream.
 The experiments opt in through the `hgx_b200_8x_xdr_measured` topology.
 One difference remains with every option at its default: a write of several blocks under one key that is refused for lack of space still evicts the victims it gathered, where upstream evicts none.

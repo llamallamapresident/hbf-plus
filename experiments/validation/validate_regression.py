@@ -156,10 +156,11 @@ def main():
             dst.write(line)
     upstream = run(args.upstream_python, args.upstream, work, "upstream")
     fork = run(sys.executable, ROOT, work, "fork")
+    skipped = {"simulator_wall_time", "cluster", "latency_backends"}  # wall clock, and paths that differ between checkouts
     lines, same = [], True
     for key in sorted(upstream):
-        if key in {"simulator_wall_time", "cluster", "latency_backends"}:
-            continue  # wall clock, and paths that differ between checkouts
+        if key in skipped:
+            continue
         equal = key in fork and same_values(upstream[key], fork[key])
         same &= equal
         if not equal:
@@ -167,7 +168,8 @@ def main():
                 f"DIFF {key}: upstream={str(upstream[key])[:80]} fork={str(fork.get(key))[:80]}"
             )
     lines.append(
-        f"{len(upstream)} upstream fields compared (fields the fork adds are ignored); "
+        f"{len(set(upstream) - skipped)} of {len(upstream)} upstream fields compared "
+        f"(skipped: {', '.join(sorted(skipped & set(upstream)))}; fields the fork adds are ignored); "
         f"result: {'IDENTICAL' if same else 'DIFFERENT'}"
     )
     lines.append(

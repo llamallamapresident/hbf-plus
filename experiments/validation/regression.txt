@@ -1,2 +1,2 @@
-108 upstream fields compared (fields the fork adds are ignored); result: IDENTICAL
+105 of 108 upstream fields compared (skipped: cluster, latency_backends, simulator_wall_time; fields the fork adds are ignored); result: IDENTICAL
 duration 146.778 s, flash hit tokens 1168, flash writes 28290 blocks
