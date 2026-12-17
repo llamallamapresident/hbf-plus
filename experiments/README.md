@@ -93,9 +93,19 @@ A cell is finished when `result.json` exists.
 A cell takes 1 to 30 minutes of one core.
 The matrix has 4,083 single-node cells, and `summary.csv` holds the 4,081 that finished.
 They took about 980 core-hours by their recorded wall times (`sim_wall_s`).
-NOTIER's 8 cells and E6F's 4 ran on a laptop (Apple M4 Pro, 48 GB) one or two at a time in about 1.5 of those hours.
+NOTIER's 8 cells and E6F's 4 ran on a laptop (Apple M4 Pro, 48 GB) one at a time in 0.9 of those hours.
 Machines short of memory can rerun failed cells with fewer workers.
 An AGX cell holds all 392 WEKA trees in memory and peaks near 4 GB, so AGX needs at most one worker per 4 GB of memory.
+
+### Code version of the committed rows
+
+Every row's `code_commit` is a commit in this repository:
+
+- 3,119 rows at `93c6e86` and 192 MEAS and MEASA rows at `9dc8ae5`, with `code_dirty` False.
+- All 758 FIXED rows carry `code_dirty=True`: 578 at `07192c8` and 180 at `0f09a6c`, so the tree that ran them had uncommitted changes.
+  A rerun of 4 FIXED cells with committed code (`rerun_sample.py --experiments FIXED --n 4 --seed 7`, at `cb52e74`) gave `equal` for all 4: `traceA_wfull_x3_8Hp4F_async_ragged`, `traceA_wfull_x2.5_8Hp4F_dropin_ragged`, `traceB_wfull_x1.25_8HpSSD4_async_practice` and `traceB_wfull_x3.75_4HpSSD4_async_sota` (all `qwen3-32b`).
+- The 12 NOTIER and E6F rows were rerun at `10810d7` (`run.py NOTIER E6F`, then `summarize.py --only NOTIER` and `--only E6F`) and committed with `code_dirty` False.
+  Every latency and SLO column equals the earlier rows, whose commits were not in this repository; `duration_s`, the per-second rates derived from it and `hbf_weight_lane_wait_s` differ in the last digits (relative 1e-16, and 1e-6 for the lane wait of about 2e-8 s), and `NOTIERGAIN`, `MOEFINEHALF`, `MOEFINEALL` and `MOECONSBASE` are unchanged.
 
 ### Rerunning a sample
 
@@ -116,12 +126,18 @@ The same seed, `summary.csv` and matrix give the same pick.
 Each cell runs through `run_cell` of `run.py` into a new temporary directory, so `experiments/results/` stays unchanged.
 `--out DIR` keeps the reruns in `DIR`, and a later run with the same `DIR` compares the finished cells without running them again.
 
-A full-trace cell peaks near 3.7 GB of memory, so a laptop with 16 GB runs two cells at once, the default of `--workers`.
+A full-trace cell held up to 8.8 GB resident in the reruns below (`ps` RSS), so a laptop with 16 GB runs one cell at a time; two, the default of `--workers`, need about 18 GB free.
 With the Bailian traces, and without the public traces or `torch`, 22 of the 30 cells of the default pick run.
 Their committed wall times add up to 5.4 hours, about 2.7 hours on two workers.
 
 `summarize.row_for` turns each rerun into a summary row, and the script compares it with the committed row field by field as text.
 The comparison leaves out the run's wall time (`sim_wall_s`) and its code version (`code_commit` and `code_dirty`).
+Samples rerun with the code in this repository, all `equal`:
+
+- `--experiments WINDOWS E2 E3 E3C FIXED --n 6 --seed 2430`: 6 cells, before and after the code-review cleanup.
+- `--experiments FIXED --n 4 --seed 7`: 4 cells (above).
+- Six E4 `gccopy` cells on traceA after reclaim began visiting an erase unit's keys in write order: cap32G arc-always, lfu-always and lru-second_hit, cap128G s3fifo-always, fifo-always and fifo-second_hit.
+
 Each cell is reported as one of the following outcomes.
 
 - `equal`: every compared field has the same text.
