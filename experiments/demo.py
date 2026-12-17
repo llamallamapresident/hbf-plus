@@ -43,7 +43,7 @@ from summarize import row_for  # noqa: E402
 from systems import DEFAULT, GPUS, System  # noqa: E402
 from tokensim_hbf.presets import PRESETS  # noqa: E402
 
-OUT = Path("/tmp/hbfplus-demo")
+OUT = ROOT / "tmp/demo"  # git ignores tmp/
 WINDOW = 0
 STORED_LOADS = (1.0, 1.5)  # the loads WINDOWS ran on window 0
 WRITES = {"dropin": "the next step starts after the KV write finishes", "async": "KV writes run in the background"}
