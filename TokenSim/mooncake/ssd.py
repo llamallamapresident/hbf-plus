@@ -113,6 +113,7 @@ class OffloadTier(EraseUnitLog, MediaLanes):
             else None
         )
 
+    # read reclaim: rewrite bytes per byte read = pages_per_block / threshold
     def _read_reclaim_rate(self) -> float:
         """Expected read-disturb rewrite bytes per byte read, 0 when off.
 

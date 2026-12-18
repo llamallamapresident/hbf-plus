@@ -122,7 +122,7 @@ class CollectiveModel:
             return measured
         return self.analytical(query)
 
-    # hbf-plus: measured all-reduce (docs/operator-latency-model.md, B200 measured all-reduce)
+    # all-reduce timing: measured B200 table first, formula outside its sizes
     def _allreduce_model(self, lookup: Any | None) -> "CollectiveModel | None":
         """Table-first all-reduce model of the topology's ``allreduce`` override."""
         override = self.topology.allreduce

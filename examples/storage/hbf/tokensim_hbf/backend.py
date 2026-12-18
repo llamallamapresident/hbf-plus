@@ -134,19 +134,23 @@ class HBFConfig:
                 object.__setattr__(self, name, min(getattr(self, name), caps[binding]))
         object.__setattr__(self, "binding_bounds", bounds)
 
+    # command credits: bandwidth cap = bytes in flight / command latency
     def _credit_bound(self, direction):
         """Bytes in flight over the command latency, or None when off."""
         if not (self.command_credits and self.channels):
             return None
         latency_us = getattr(self, f"{direction}_latency_us")
         if direction == "read":
+            # reads also wait for ECC decode
             latency_us += self.ecc_decode_latency_us or 0.0
         if latency_us <= 0:
             return None
+        # outstanding commands: stacks x channels x credits, command_bytes each
         in_flight = self.stacks * self.channels * self.command_credits
         return in_flight * self.command_bytes / (latency_us * 1e-6)
 
 
+# device presets: one device's preset + overrides, capacity and bandwidth x stacks
 def build_config(config: dict) -> HBFConfig:
     """Merge a preset with explicit options, then scale by ``stacks``.
 
@@ -157,11 +161,13 @@ def build_config(config: dict) -> HBFConfig:
     """
     options = dict(config)
     preset = options.pop("preset", None)
+    # no preset: options are absolute, as in TokenSim's HBF configs
     if preset is None:
         return HBFConfig(**options)
     stacks = options.pop("stacks", 1.0)
     per_device = expand_preset(preset, 1.0)
     per_device.update(options)
+    # scale capacity and bandwidth keys by the stack count
     for key in SCALED_KEYS:
         if per_device.get(key) is not None:
             per_device[key] = per_device[key] * stacks

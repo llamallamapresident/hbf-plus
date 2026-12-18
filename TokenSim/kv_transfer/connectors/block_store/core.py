@@ -116,7 +116,7 @@ class BlockStore(TransferPaths, BlockTransferPlans, SavePath, BaseKVConnector):
         if self._write_back:
             manager.on_evict = self._on_gpu_evict
 
-    # queue evicted prompt blocks eligible for write_back
+    # write-back: write a block to flash when HBM evicts it
     def _on_gpu_evict(self, gpu_key) -> None:
         """Queue an evicted prompt block for demotion if it had enough GPU hits."""
         # recover the store key and clear gpu block tracking
@@ -125,7 +125,7 @@ class BlockStore(TransferPaths, BlockTransferPlans, SavePath, BaseKVConnector):
         if pool_key is None:
             return  # skip untracked prompt keys
         self.mooncake_stats.write_back_offered_blocks += 1
-        # skip blocks with fewer gpu hits than write_back_min_hits
+        # reuse-aware: skip blocks with fewer GPU hits than write_back_min_hits
         if hits < self.options.write_back_min_hits:
             self.mooncake_stats.write_back_skipped_cold_blocks += 1
             return

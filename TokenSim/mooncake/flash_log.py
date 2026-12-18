@@ -159,13 +159,14 @@ class EraseUnitLog:
         else:
             self._closed[group].add(unit)
 
-    # reclaim flash space by dropping or copying blocks
+    # garbage collection: reclaim the closed unit with the fewest live blocks
     def _collect(self, group, now, op, channel=None, force=False) -> None:
         """Reclaim the closed unit with the fewest live blocks, dropping or copying."""
         victim = self._pick_victim(group)
         op.gc_segments += 1
         # A fully live victim frees nothing by copying, so it is dropped.
         drop = self.gc == "drop" or self._seg_valid[victim] >= self.seg_blocks
+        # each live key is copied to the open unit, or dropped from the store
         for key in list(self._seg_keys[victim]):
             blocks = self._blocks[key]
             pinned = self._protected_until.get(key, 0) > now
@@ -181,6 +182,7 @@ class EraseUnitLog:
                 op.evicted_keys.append(key)
                 self._remove_existing(key)
                 continue
+            # copy: read it, then program it again (_relocate)
             op.gc_copied += blocks
             self._relocate(key, blocks, now, channel, group)
         self._free[group].append(victim)

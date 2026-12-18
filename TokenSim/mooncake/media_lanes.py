@@ -119,7 +119,7 @@ class MediaLanes:
                 return start + (busy - start) % program
         return start
 
-    # hold a lane: depth > 1 overlaps first-byte latency, bytes serialize
+    # command overlap: depth > 1 overlaps startups, bytes still share the lane
     def _book_lane(self, lane, issue_at, start, media, fixed, transfer, service):
         """Hold ``lane`` for the operation and return when it completes.
 
@@ -142,7 +142,7 @@ class MediaLanes:
             self._busy_until[lane] = done
         return done
 
-    # plane model: reads wait on busy planes, writes book program time
+    # flash planes: reads wait on busy planes, writes book program time
     def _on_planes(self, operation, planes, done, transfer, earliest):
         """Hold a read behind its planes' bookings, or book a write's programs.
 
