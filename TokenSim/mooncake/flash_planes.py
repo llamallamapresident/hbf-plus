@@ -105,15 +105,18 @@ class FlashPlanes:
             finish = max(finish, float(begin.max()))
         return finish
 
+    # erase operations: delay a program past erasing each block it opens
     def _wait_for_erases(self, planes, count, busy, begin, earliest) -> None:
         """Delay ``begin`` (in place) past the erase of each block these pages open."""
         before = self.pages[planes]  # a view: the += below counts the pages
+        # a block opens when a program writes its first page
         if isinstance(count, int) and count == 1:
             opened = (before % self.pages_per_block == 0).astype(np.int64)
         else:
             opened = self._opened_blocks(before, count)
         erases = int(opened.sum())
         if erases:
+            # erase starts when the plane frees, program begins after it
             erased = np.maximum(busy, earliest) + opened * self.erase_s
             np.maximum(begin, np.where(opened > 0, erased, begin), out=begin)
             self.erases += erases

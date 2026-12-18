@@ -23,7 +23,7 @@ class AsyncWriteBuffer:
         self.bytes_in_flight = 0
         self.peak_bytes = 0  # most bytes held once a step may continue
 
-    # resume the step when pending writes fit
+    # bounded write buffer: step stalls only until pending writes fit
     def admit(self, now: float, blocks: Iterable[tuple[float, int]]) -> float:
         """Add a write's ``(done_at, nbytes)`` blocks; return when the step resumes.
 

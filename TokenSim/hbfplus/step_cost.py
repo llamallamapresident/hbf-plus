@@ -81,7 +81,7 @@ def step_cost_allreduce(
     return adjust
 
 
-# value the launches eliminated by ragged batching
+# attention launches: time saved by one launch per phase per layer
 def ragged_attention_saving_us(
     analytical: Mapping[str, float], prefill_shapes: int, decode_shapes: int
 ) -> float:

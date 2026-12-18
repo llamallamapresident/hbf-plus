@@ -36,7 +36,7 @@ class SavePath:
             return 0.0
         return latency
 
-    # include one prompt save in the step wait
+    # background writes: drop-in waits for the put, save_async only for buffer room
     def _save_plan(self, plan, latency: float, overlap: bool) -> float:
         """Write one prompt save; return the step's wait ``latency`` including it.
 
@@ -60,7 +60,7 @@ class SavePath:
         blocking_latency = plan.latency + max(store_timing.blocking_latency, link)
         before = latency
         if self.options.save_async:
-            # hbf-plus: wait for buffer room while blocks become readable on completion
+            # hbf-plus save_async: step waits only for write-buffer room
             done = start + max(store_timing.blocking_latency, link)
             latency += self._write_buffer_wait(keys, done, latency)
             # count write time remaining after the step resumes
@@ -68,7 +68,7 @@ class SavePath:
                 0.0, done - latency
             )
         else:
-            # accumulate the slowest parallel save or the sum of serial saves
+            # drop-in: step waits for the whole put, max if overlapped, else summed
             latency = (
                 max(latency, blocking_latency)
                 if overlap
