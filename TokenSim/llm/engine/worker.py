@@ -349,29 +349,26 @@ class LLMWorker(Worker):
                             raise SimulationStateError(
                                 f"worker {self.id} received STEP while {self.status}"
                             )
-                        # schedule a batch and start fetching its external KV
+                        # 1. load: schedule a batch and wait for its KV reads from the external store
                         running, load_latency = self.prepare_step()
                         if not running and self.connector.async_offload:
                             # Transfers advance independently; a worker with
                             # only loading/capacity-blocked requests must yield.
                             self.status = WorkerStatus.WAITING
                             continue
-                        # wait for blocking loads before reading KV in compute
                         if load_latency:
                             yield self.env.timeout(load_latency)
-                        # drop requests canceled during the load wait
                         running = [req for req in running if not req.cancel_requested]
                         if running:
-                            # forward-pass time for the remaining batch
+                            # 2. compute: wait the forward-pass time for the batch
                             latency = self.dynamic_batch(running)
                             if latency:
                                 yield self.env.timeout(latency)
-                            # advance tokens and start saving the new prompt KV
+                            # 3. save: advance tokens and write new KV (drop-in waits for the write, async only if the buffer is full)
                             save_latency = self.complete_step(running, latency)
-                            # drop-in waits for the save and background writes can stall for room
                             if save_latency:
                                 yield self.env.timeout(save_latency)
-                            # report transfer state so the scheduler can update its queues
+                            # 4. report: pass finished loads and saves to the scheduler
                             self.finalize_connector_step()
                             running = self.scheduler.running
 
