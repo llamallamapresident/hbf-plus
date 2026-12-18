@@ -4,7 +4,7 @@ hbf-plus is a fork of [TokenSim](https://github.com/pku-lemonade/TokenSim)'s `hb
 It revisits "HBF Sucks?" (arXiv 2608.11668) with swappable cache policies, a device model drawn from the published HBF simulators, and public traces.
 Each addition cites the code or paper it follows.
 Every addition is an option whose default reproduces upstream TokenSim, for dense and mixture-of-experts (MoE) models alike ([docs/hbf-plus.md](docs/hbf-plus.md#validation)).
-The paper is "HBF Might Not Suck"; [WALKTHROUGH.md](WALKTHROUGH.md) explains how the simulator works and how each of its numbers is made.
+The paper is "HBF Might Not Suck" ([paper/hbf-might-not-suck.pdf](paper/hbf-might-not-suck.pdf), as submitted); [WALKTHROUGH.md](WALKTHROUGH.md) explains how the simulator works and how each of its numbers is made.
 
 ## Repository layout
 
