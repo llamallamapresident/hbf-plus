@@ -58,7 +58,7 @@ class KVTierReadLane:
         ``fixed_seconds`` is the first-byte latency, overlapped as for KV reads.
         """
         tier = self._tier()
-        # skip lane booking when there is no device work to charge
+        # no bytes or no KV tier: nothing to book on the lane
         if seconds <= 0.0 or tier is None:
             return 0.0
         fixed = min(fixed_seconds, seconds)  # keep the remaining byte time nonnegative

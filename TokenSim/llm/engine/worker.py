@@ -362,7 +362,7 @@ class LLMWorker(Worker):
                         # drop requests canceled during the load wait
                         running = [req for req in running if not req.cancel_requested]
                         if running:
-                            # price the forward pass for the surviving batch
+                            # forward-pass time for the remaining batch
                             latency = self.dynamic_batch(running)
                             if latency:
                                 yield self.env.timeout(latency)

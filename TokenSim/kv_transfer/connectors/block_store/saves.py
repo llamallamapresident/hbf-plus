@@ -71,7 +71,7 @@ class SavePath:
                 if overlap
                 else latency + blocking_latency
             )
-        # record transfer cost and this plan's share of the modeled save wait
+        # log transfer time and the save wait this plan added
         self._record_plan(plan, total_latency, latency - before, "save")
         return latency
 

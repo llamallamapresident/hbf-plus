@@ -54,28 +54,28 @@ class MediaLanes:
             return issue_at
         return self._batch_issue.setdefault(operation, issue_at)
 
-    # charge first-byte latency once per batch direction
+    # (first-byte latency, transfer time) of one I/O, marginal within the batch
     def _service(
         self, operation: str, nbytes: int, *, commit: bool = True, batched=True
     ) -> tuple[float, float]:
         """(fixed latency, transfer time) of an operation, marginal in a batch."""
         if nbytes <= 0:
             return 0.0, 0.0
-        # standalone I/O pays its own first-byte latency
+        # unbatched: latency(nbytes), split into first-byte and transfer
         if self._batch is None or not batched:
             total = self._latency(operation, nbytes)
             fixed = min(total, self._fixed[operation])
             return fixed, total - fixed
-        # price this block as the cost of growing the batch in its direction
+        # batched: block time = latency(batch + nbytes) - latency(batch)
         before = self._batch.get(operation, 0)
         after = before + nbytes
         cost = self._latency(operation, after) - (
             self._latency(operation, before) if before else 0.0
         )
-        if commit:  # timing probes leave the batch size alone
+        if commit:  # commit=False times the block without growing the batch
             self._batch[operation] = after
         cost = max(0.0, cost)
-        # only the opening block pays the batch's first-byte cost
+        # first-byte latency goes to the batch's first block only
         fixed = 0.0 if before else min(cost, self._fixed[operation])
         return fixed, cost - fixed
 
@@ -119,7 +119,7 @@ class MediaLanes:
                 return start + (busy - start) % program
         return start
 
-    # overlap command setup when queue depth allows
+    # hold a lane: depth > 1 overlaps first-byte latency, bytes serialize
     def _book_lane(self, lane, issue_at, start, media, fixed, transfer, service):
         """Hold ``lane`` for the operation and return when it completes.
 
@@ -134,15 +134,15 @@ class MediaLanes:
             # overlapped with up to ``depth`` commands; the bytes wait for the lane.
             first = media if media > start else issue_at
             done = max(first + fixed, start) + transfer
-            # bound the command issue rate by queue depth over first-byte latency
+            # next command no sooner than first-byte latency / depth after start
             self._busy_until[lane] = max(done, start + fixed / depth)
         else:
-            # with one slot, the lane stays occupied through setup and transfer
+            # depth 1: lane busy through first-byte latency and transfer
             done = media + service
             self._busy_until[lane] = done
         return done
 
-    # book programs and delay reads on busy planes
+    # plane model: reads wait on busy planes, writes book program time
     def _on_planes(self, operation, planes, done, transfer, earliest):
         """Hold a read behind its planes' bookings, or book a write's programs.
 
@@ -151,18 +151,18 @@ class MediaLanes:
         """
         full = self._fixed[operation]
         if operation == "read":
-            # only the plane model delays reads for plane bookings
+            # reads see plane contention only when media_rw is plane
             if self.config.media_rw != "plane":
                 return done
             if planes == "all":
                 # The last plane to free holds a few pages: one more sense.
                 ready = self._planes.ready_all()
                 return max(done, ready + full) if ready > earliest else done
-            # wait out programs and erases on the planes this block touches
+            # read starts after programs and erases on its planes finish
             ready = self._planes.ready(*planes)
             if ready > earliest:
                 done = max(done, ready + full + transfer)
             return done
-        # let an erase begin as early as device arrival before booking programs
+        # book programs from the batch's arrival at the device at the latest
         arrived = min(done - full - transfer, earliest)
         return self._planes.program(*planes, arrived, done)
