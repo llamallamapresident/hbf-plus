@@ -318,18 +318,17 @@ def profile_parts(hw: HardwareContext, batch: int, context: int, tp: int = TP):
 def format_profiles(batch: int, context: int, results: dict, tp: int = TP) -> list:
     """Printed lines of one batch and context: each step-cost profile's step, fixed cost and parts."""
     lines = [
-        f"Batch {batch}, {context:,} cached tokens per sequence, TP{tp}. "
-        "Times in ms on the full-HBM package unless marked.",
-        f"{'':18}{'full':>8}{'half':>8}{'half/full':>10}{'fixed':>8}"
-        f"{'launches':>10}{'all-red.':>10}{'compute':>9}",
+        f"Batch {batch}, {context:,} cached tokens per sequence, TP{tp}, ms per decode step",
+        f"{'':18}{'full HBM':>10}{'HBM reads':>11}{'fixed':>8}{'launches':>10}{'all-reduces':>13}"
+        f"{'compute':>9}{'half HBM':>10}{'slowdown':>10}",
     ]
     for label, packages in results.items():
         full, half = packages["full"], packages["half"]
         lines.append(
-            f"{label:18}{full['total'] / 1e3:>8.3f}{half['total'] / 1e3:>8.3f}"
-            f"{half['total'] / full['total']:>10.4f}{full['fixed'] / 1e3:>8.3f}"
-            f"{full['launches'] / 1e3:>10.3f}{full['allreduce'] / 1e3:>10.3f}"
-            f"{(full['compute'] + full['overhead']) / 1e3:>9.3f}"
+            f"{label:18}{full['total'] / 1e3:>10.3f}{(full['total'] - full['fixed']) / 1e3:>11.3f}"
+            f"{full['fixed'] / 1e3:>8.3f}{full['launches'] / 1e3:>10.3f}{full['allreduce'] / 1e3:>13.3f}"
+            f"{(full['compute'] + full['overhead']) / 1e3:>9.3f}{half['total'] / 1e3:>10.3f}"
+            f"{half['total'] / full['total']:>9.2f}x"
         )
     return lines
 
@@ -358,8 +357,8 @@ def print_ladder(hw: HardwareContext, batches, contexts) -> None:
 def main(argv: list[str] | None = None) -> None:
     """Print the breakdown, the profiles or the kernel ladder for the chosen batches and contexts."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--batches", type=int, nargs="+", default=[1, 64])
-    parser.add_argument("--contexts", type=int, nargs="+", default=[1024, 4096])
+    parser.add_argument("--batches", type=int, nargs="+", help="default 1 and 64; 1 for --profiles")
+    parser.add_argument("--contexts", type=int, nargs="+", help="default 1,024 and 4,096; 1,024 for --profiles")
     parser.add_argument(
         "--ladder",
         action="store_true",
@@ -376,16 +375,21 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     hw = HardwareContext.load(ROOT / "data")
     if args.ladder:
-        print_ladder(hw, args.batches, args.contexts)
+        print_ladder(hw, args.batches or [1, 64], args.contexts or [1024, 4096])
         return
     if args.profiles:
-        print("Qwen3-32B decode step under each step-cost profile, analytical compute.")
-        for context in args.contexts:
-            for batch in args.batches:
+        print("Table 3: one Qwen3-32B decode step on a B200 node under each fixed-cost profile")
+        print("  full HBM = 8 stacks (8 TB/s) per GPU, half HBM = 4 stacks (4 TB/s)")
+        print("  full HBM step = HBM reads + fixed, and fixed = launches + all-reduces + compute beyond memory time")
+        print("  slowdown = half HBM step / full HBM step: halving HBM doubles only the HBM reads")
+        for context in args.contexts or [1024]:
+            for batch in args.batches or [1]:
                 print()
                 parts = profile_parts(hw, batch, context, args.tp)
                 print("\n".join(format_profiles(batch, context, parts, args.tp)))
+        print("\nSmaller fixed cost leaves HBM reads a bigger share of the step, so halving HBM costs more.")
         return
+    args.batches, args.contexts = args.batches or [1, 64], args.contexts or [1024, 4096]
     print("Qwen3-32B decode step, TP8 on one 8-GPU B200 node, analytical compute.")
     print(f"full = {PACKAGES['full']} (8 TB/s), half = {PACKAGES['half']} (4 TB/s).")
     for context in args.contexts:
