@@ -316,19 +316,17 @@ def profile_parts(hw: HardwareContext, batch: int, context: int, tp: int = TP):
 
 # Table 3 rows: step, fixed cost, parts per profile
 def format_profiles(batch: int, context: int, results: dict, tp: int = TP) -> list:
-    """Printed lines of one batch and context: each step-cost profile's step, fixed cost and parts."""
+    """Printed lines of one batch and context: each profile's step on both packages, the penalty and its split."""
     lines = [
-        f"Batch {batch}, {context:,} cached tokens per sequence, TP{tp}, ms per decode step",
-        f"{'':18}{'full HBM':>10}{'HBM reads':>11}{'fixed':>8}{'launches':>10}{'all-reduces':>13}"
-        f"{'compute':>9}{'half HBM':>10}{'slowdown':>10}",
+        f"batch {batch}, {context:,} cached tokens per sequence, TP{tp}, ms per decode step",
+        f"{'':18}{'8 HBM stacks':>13}{'4 HBM stacks':>14}{'penalty':>9}   {'HBM reads':>9}{'fixed':>8}",
     ]
     for label, packages in results.items():
         full, half = packages["full"], packages["half"]
         lines.append(
-            f"{label:18}{full['total'] / 1e3:>10.3f}{(full['total'] - full['fixed']) / 1e3:>11.3f}"
-            f"{full['fixed'] / 1e3:>8.3f}{full['launches'] / 1e3:>10.3f}{full['allreduce'] / 1e3:>13.3f}"
-            f"{(full['compute'] + full['overhead']) / 1e3:>9.3f}{half['total'] / 1e3:>10.3f}"
-            f"{half['total'] / full['total']:>9.2f}x"
+            f"{label:18}{full['total'] / 1e3:>13.3f}{half['total'] / 1e3:>14.3f}"
+            f"{100 * (half['total'] / full['total'] - 1):>+8.0f}%"
+            f"   {(full['total'] - full['fixed']) / 1e3:>9.3f}{full['fixed'] / 1e3:>8.3f}"
         )
     return lines
 
@@ -378,16 +376,14 @@ def main(argv: list[str] | None = None) -> None:
         print_ladder(hw, args.batches or [1, 64], args.contexts or [1024, 4096])
         return
     if args.profiles:
-        print("Table 3: one Qwen3-32B decode step on a B200 node under each fixed-cost profile")
-        print("  full HBM = 8 stacks (8 TB/s) per GPU, half HBM = 4 stacks (4 TB/s)")
-        print("  full HBM step = HBM reads + fixed, and fixed = launches + all-reduces + compute beyond memory time")
-        print("  slowdown = half HBM step / full HBM step: halving HBM doubles only the HBM reads")
+        print("Table 3: how much slower a decode step gets with half the HBM (what HBF-2 does)")
+        print("fixed = launches + all-reduces, unchanged by halving HBM, and it shrinks down the rows")
         for context in args.contexts or [1024]:
             for batch in args.batches or [1]:
                 print()
                 parts = profile_parts(hw, batch, context, args.tp)
                 print("\n".join(format_profiles(batch, context, parts, args.tp)))
-        print("\nSmaller fixed cost leaves HBM reads a bigger share of the step, so halving HBM costs more.")
+        print("\nsmaller fixed cost -> HBM reads are more of the step -> bigger penalty for halving HBM")
         return
     args.batches, args.contexts = args.batches or [1, 64], args.contexts or [1024, 4096]
     print("Qwen3-32B decode step, TP8 on one 8-GPU B200 node, analytical compute.")
