@@ -61,6 +61,7 @@ PARTS = {
 HBM_PARTS = ("weights", "kv", "activations")
 
 
+# 8 TP ranks on the 8 GPUs of one node
 def node_placement(topology, tp: int = TP) -> TopologyPlacement:
     """TP rank r on device r of the node."""
     return TopologyPlacement(
@@ -68,6 +69,7 @@ def node_placement(topology, tp: int = TP) -> TopologyPlacement:
     )
 
 
+# all-reduce pricing for a setting, optionally a profile's
 def collectives(
     hw: HardwareContext, setting: str, device_id: str, profile=None, tp: int = TP
 ):
@@ -97,6 +99,7 @@ def collectives(
     return model, placement.topology
 
 
+# latency model of rank 0 on one package
 def decode_backend(
     hw: HardwareContext, setting: str, package: str, profile=None, tp: int = TP
 ):
@@ -133,6 +136,7 @@ def decode_backend(
     )
 
 
+# a batch of sequences each decoding one token
 def decode_requests(batch: int, context: int) -> list[SimpleNamespace]:
     """``batch`` sequences, each with ``context`` cached tokens, decoding one token."""
     return [
@@ -148,6 +152,7 @@ def decode_requests(batch: int, context: int) -> list[SimpleNamespace]:
     ]
 
 
+# every kernel in one dense decode step
 def operators(backend, batch: int, context: int) -> list[tuple[int, str, dict, str]]:
     """(count per step, table, key, name) of every kernel in a dense decode step.
     Mirrors StepComposition._compose for a dense model with standard attention; step_parts checks the total.
@@ -201,6 +206,7 @@ def operators(backend, batch: int, context: int) -> list[tuple[int, str, dict, s
     return ops
 
 
+# split one decode step into memory, launch and all-reduce
 def step_parts(backend, batch: int, context: int) -> dict[str, float]:
     """One decode step's parts in microseconds, plus the total and two memos."""
     parts = dict.fromkeys(PARTS, 0.0)
@@ -243,6 +249,7 @@ def step_parts(backend, batch: int, context: int) -> dict[str, float]:
     }
 
 
+# step parts for each setting on both packages
 def breakdown(hw: HardwareContext, batch: int, context: int) -> dict:
     """Parts for every (setting, package) pair."""
     return {
@@ -254,6 +261,7 @@ def breakdown(hw: HardwareContext, batch: int, context: int) -> dict:
     }
 
 
+# printed table for one batch and context
 def format_block(batch: int, context: int, results: dict) -> list[str]:
     """Printed lines of one batch and context: each part under every setting and package."""
     columns = [(s, p) for s in SETTINGS for p in PACKAGES]
@@ -306,6 +314,7 @@ def profile_parts(hw: HardwareContext, batch: int, context: int, tp: int = TP):
     }
 
 
+# Table 3 rows: step, fixed cost, parts per profile
 def format_profiles(batch: int, context: int, results: dict, tp: int = TP) -> list:
     """Printed lines of one batch and context: each step-cost profile's step, fixed cost and parts."""
     lines = [
@@ -325,6 +334,7 @@ def format_profiles(batch: int, context: int, results: dict, tp: int = TP) -> li
     return lines
 
 
+# kernel optimization ladder output
 def print_ladder(hw: HardwareContext, batches, contexts) -> None:
     """The kernel optimization ladder for every batch and context."""
     sys.path.insert(0, str(ROOT / "experiments"))
@@ -344,6 +354,7 @@ def print_ladder(hw: HardwareContext, batches, contexts) -> None:
             print(f"Fastest engine: {winners}")
 
 
+# CLI: breakdown, --profiles (Table 3) or --ladder
 def main(argv: list[str] | None = None) -> None:
     """Print the breakdown, the profiles or the kernel ladder for the chosen batches and contexts."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])

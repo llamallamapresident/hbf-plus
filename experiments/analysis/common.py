@@ -84,6 +84,7 @@ plt.rcParams.update(
 )
 
 
+# parse a CSV field, NaN when empty
 def num(x):
     """A CSV field as a float, NaN when empty or not a number."""
     try:
@@ -92,23 +93,27 @@ def num(x):
         return math.nan
 
 
+# round up for 'at most' numbers in the paper
 def round_up(x: float, digits: int = 0) -> float:
     """``x`` rounded up to ``digits`` decimals; exact values such as 2.0 stay put."""
     scale = 10**digits
     return math.ceil(x * scale - 1e-9) / scale
 
 
+# rounded-up text for 'at most' claims
 def at_most(x: float, digits: int = 0) -> str:
     """``x`` rounded up as text, for a number the paper states after "at most"."""
     return f"{round_up(x, digits):.{digits}f}"
 
 
+# read the committed summary.csv
 def load_rows():
     """Every row of summary.csv as a dict of text fields."""
     with SUMMARY.open() as f:
         return list(csv.DictReader(f))
 
 
+# filter rows by field values
 def select(rows, **conditions):
     """Rows whose fields equal the given values; a callable value tests the field."""
     out = []
@@ -175,6 +180,7 @@ def capacity_table(
     return result
 
 
+# average ratios across traces
 def geometric_mean(values):
     """The geometric mean of positive ``values``."""
     return math.exp(statistics.fmean(math.log(v) for v in values))
@@ -192,6 +198,7 @@ def trace_ratios(caps, system, base=BASELINE, traces=TRACES):
     return out
 
 
+# per-trace ratios in trace order, bounds left out
 def capacity_ratios(caps, system, base=BASELINE):
     """The ``trace_ratios`` values in trace order; a censored or missing trace is left out,
     so the list's length is the number of traces used.
@@ -199,12 +206,14 @@ def capacity_ratios(caps, system, base=BASELINE):
     return list(trace_ratios(caps, system, base).values())
 
 
+# one system's gain over the baseline, all traces
 def geo_ratio(caps, system, base=BASELINE):
     """Geometric mean over the traces of ``capacity_ratios``; NaN when none is usable."""
     ratios = capacity_ratios(caps, system, base)
     return geometric_mean(ratios) if ratios else math.nan
 
 
+# write a figure PDF reproducibly
 def save(fig, name):
     """Write figure ``name``.pdf without a timestamp."""
     FIGS.mkdir(parents=True, exist_ok=True)
@@ -214,6 +223,7 @@ def save(fig, name):
     plt.close(fig)
 
 
+# format one table cell for LaTeX
 def tex_cell(cell) -> str:
     """One table cell as LaTeX: sans-serif system names, escaped symbols, a true minus."""
     text = str(cell)
@@ -229,6 +239,7 @@ def tex_cell(cell) -> str:
     return text
 
 
+# write a table as CSV and LaTeX
 def write_table(name, header, rows, header_tex=None):
     """Write ``name``.csv, and ``name``.tex for a table in REPORT_TABLES.
 
@@ -261,6 +272,7 @@ ARM_BOUND = {"high": ">", "low": "<"}
 CONTROL_BOUND = {"high": "<", "low": ">"}
 
 
+# one capacity ratio as text and value
 def ratio(arm, control):
     """(text, value) of an arm's capacity over its control's; a bound has a NaN value.
 
@@ -277,6 +289,7 @@ def ratio(arm, control):
     return f"{value:.3f}", value
 
 
+# one table row: per-trace ratios and their mean
 def ratio_row(label, arms, arm, controls, control, traces=TRACES):
     """``label``, one ratio per trace and their geometric mean; also the usable values."""
     cells, values = [], []
@@ -289,6 +302,7 @@ def ratio_row(label, arms, arm, controls, control, traces=TRACES):
     return [*label, *cells, mean], values
 
 
+# ratios as a range of percent changes
 def percent_range(values) -> str:
     """Changes from ratios to one decimal, as "0.5 to 22.8\\%"; signed when it crosses zero."""
     lo, hi = min(values) - 1, max(values) - 1
@@ -297,6 +311,7 @@ def percent_range(values) -> str:
     return f"{text(lo)} to {text(hi)}\\%"
 
 
+# fraction as a whole LaTeX percentage
 def whole_percent(v) -> str:
     """A fraction as a whole LaTeX percentage, "n/a" for NaN.
     A negative value prints as ``$-$n\\%`` like the signed macros, and one that rounds to 0 as ``0\\%``.
