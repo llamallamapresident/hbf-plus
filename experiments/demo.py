@@ -3,10 +3,14 @@
     python experiments/demo.py               # load 1.5, the load WINDOWS stored (about a minute)
     python experiments/demo.py --load 1.2    # any load the TA picks (about a minute); 1.0 to 1.5 lands between stored rows
     python experiments/demo.py --rows        # only the paper numbers, from the committed summary.csv (seconds)
+    python experiments/demo.py --full        # Figure 1's traceA points from 16 full-trace runs (about 20 minutes)
 
 The live part replays traceA's first 20-minute window on five systems and prints, in order:
 the mean request latency of each, the write time computed by hand from the model and device numbers next to the
 simulator's, and a comparison with the committed summary.csv rows.
+
+--full reruns all of traceA for four systems with each write mode, at the two loads around each system's
+committed SLO crossing, and computes their SLO capacity relative to 8H+SSD4 from the new runs.
 """
 
 from __future__ import annotations
@@ -37,7 +41,7 @@ from analysis.common import (  # noqa: E402
 from analysis.package import SYSTEMS  # noqa: E402
 from analysis.reproduction import in_slo_e2e_ratios  # noqa: E402
 from cells import cell  # noqa: E402
-from rerun_sample import compare_rows  # noqa: E402
+from rerun_sample import compare_rows, matrix_cells  # noqa: E402
 from run import ROOT, cell_dir, run_cell  # noqa: E402
 from summarize import row_for  # noqa: E402
 from systems import DEFAULT, GPUS, System  # noqa: E402
@@ -63,13 +67,17 @@ def demo_cells(load: float) -> list[dict]:
     ]
 
 
-def run_live(cells: list[dict]) -> dict:
-    """Run the cells into OUT at once (a finished cell is reused), and return their rows by (system, policy)."""
-    with ThreadPoolExecutor(max_workers=5) as pool:
+def run_cells(cells: list[dict], workers: int) -> list[dict]:
+    """Run the cells into OUT (a finished cell is reused, shown as skip), and return their summary rows."""
+    with ThreadPoolExecutor(max_workers=workers) as pool:
         for cell_id, status, wall in pool.map(lambda c: run_cell(c, OUT), cells):
-            print(f"  {status:5s} {wall:4.0f} s  {cell_id}")
-    rows = [row_for(cell_dir(c, OUT)) for c in cells]
-    return {(r["system"], r["policy"]): r for r in rows}
+            print(f"  {status:5s} {wall:4.0f} s  {cell_id}", flush=True)
+    return [row_for(cell_dir(c, OUT)) for c in cells]
+
+
+def run_live(cells: list[dict]) -> dict:
+    """Run the five cells at once, and return their rows by (system, policy)."""
+    return {(r["system"], r["policy"]): r for r in run_cells(cells, 5)}
 
 
 def simulated_kv_bytes_per_token(load: float) -> int:
@@ -199,11 +207,60 @@ def part_paper_numbers() -> None:
     print(f"     geometric mean {gain:.4f}, a gain of {100 * (gain - 1):.1f}%    {numbers_tex('MEDIAGAIN')}")
 
 
+FULL_SYSTEMS = ("8H+SSD4", "4H+SSD4", "4H+4F", "8H+4F")  # Figure 1's base, half HBM, half HBM + HBF, HBF beside full HBM
+FULL_SETS = {"dropin": "E2", "async": "E3C"}  # the experiment holding each write mode's traceA cells
+
+
+def full_cells() -> list[dict]:
+    """traceA's cells at the two committed loads around each system's first SLO crossing, per write mode.
+    Every lower load keeps at least 95% in the SLO, so these two loads alone give the same interpolated capacity.
+    """
+    committed, cells = load_rows(), matrix_cells()
+    picked = []
+    for policy, experiment in FULL_SETS.items():
+        for system in FULL_SYSTEMS:
+            pts = sorted(select(committed, experiment=experiment, trace="traceA", system=system, policy=policy),
+                         key=lambda r: num(r["load"]))
+            i = next(i for i, (a, b) in enumerate(zip(pts, pts[1:]))
+                     if num(a["slo_pct"]) >= SLO_PERCENT > num(b["slo_pct"]))
+            picked += [cells[(experiment, r["cell"])] for r in pts[i:i + 2]]
+    return picked
+
+
+def show_full(live: list[dict]) -> None:
+    """Each new run against its committed row, then SLO capacity relative to 8H+SSD4 from the new runs and the committed ones."""
+    committed = load_rows()
+    print("\n1) Each new run against its committed summary.csv row")
+    for r in live:
+        reference = select(committed, experiment=r["experiment"], cell=r["cell"])[0]
+        diffs = compare_rows(reference, r)
+        verdict = "every column equal" if not diffs else f"{len(diffs)} columns differ: {sorted(diffs)}"
+        print(f"  {r['system']:8s} {r['policy']:6s} load {num(r['load']):4g}  {num(r['slo_pct']):6.2f}% in SLO  {verdict}")
+    print("\n2) traceA's SLO capacity (requests/s at 95% in SLO) relative to 8H+SSD4 with the same write timing")
+    print("   Figure 1 plots this ratio for each trace; its dots are the geometric mean over four traces.")
+    for policy, experiment in FULL_SETS.items():
+        new = capacity_table(live, experiment, FULL_SYSTEMS, policy=policy, traces=("traceA",))
+        old = capacity_table(committed, experiment, FULL_SYSTEMS, policy=policy, traces=("traceA",))
+        print(f"\n  {WRITES[policy]}:")
+        for system in FULL_SYSTEMS:
+            new_ratio = trace_ratios(new, system, traces=("traceA",))["traceA"]
+            old_ratio = trace_ratios(old, system, traces=("traceA",))["traceA"]
+            print(f"    {system:8s} {new[(system, 'traceA')][0]:6.2f} requests/s  ratio {new_ratio:.3f}"
+                  f"  (committed rows: {old_ratio:.3f})")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--load", type=float, default=1.5, help="arrival rate as a multiple of the trace's (default 1.5)")
     parser.add_argument("--rows", action="store_true", help="only the paper numbers, from the committed rows")
+    parser.add_argument("--full", action="store_true", help="Figure 1's traceA points from full-trace runs")
+    parser.add_argument("--workers", type=int, default=8, help="simulations at once for --full (default 8)")
     args = parser.parse_args()
+    if args.full:
+        cells = full_cells()
+        print(f"Qwen3-32B on 8 B200 GPUs. All of traceA, {len(cells)} simulations, {args.workers} at once, into {OUT}:")
+        show_full(run_cells(cells, args.workers))
+        return
     if not args.rows:
         print(f"Qwen3-32B on 8 B200 GPUs. traceA's first 20 minutes, replayed at {args.load:g} times its arrival rate.")
         print(f"Five simulations at once, into {OUT}:")

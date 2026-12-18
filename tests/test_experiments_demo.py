@@ -26,6 +26,24 @@ def test_drop_in_cells_at_a_stored_load_are_the_windows_cells():
     assert all(c["experiment"] == "DEMO" for c in demo.demo_cells(1.2))
 
 
+def test_full_cells_bracket_each_committed_crossing():
+    cells = demo.full_cells()
+    assert len(cells) == 16 and all(c.get("full_trace") for c in cells)
+    ids = {c["id"] for c in cells}
+    # 8H+SSD4 drop-in crosses 95% between loads 1.5 (100%) and 1.75 (75.3%)
+    assert {"qwen3-32b_traceA_wfull_x1.5_8HpSSD4_dropin", "qwen3-32b_traceA_wfull_x1.75_8HpSSD4_dropin"} <= ids
+
+
+def test_full_capacity_ratios_from_committed_rows(capsys):
+    rows = demo.load_rows()
+    demo.show_full([demo.select(rows, experiment=c["experiment"], cell=c["id"])[0] for c in demo.full_cells()])
+    out = capsys.readouterr().out
+    assert "8H+4F     10.74 requests/s  ratio 1.158  (committed rows: 1.158)" in out
+    assert "4H+SSD4    7.76 requests/s  ratio 0.837" in out
+    assert "8H+4F     10.79 requests/s  ratio 1.006" in out
+    assert "columns differ" not in out
+
+
 def test_kv_bytes_per_token_by_hand():
     # Qwen3-32B: K and V, 64 layers, 8 KV heads, 128 values, 2 bytes (bf16), over 8 GPUs
     assert demo.kv_bytes_per_token_per_gpu() == 2 * 64 * 8 * 128 * 2 // 8 == 32_768
