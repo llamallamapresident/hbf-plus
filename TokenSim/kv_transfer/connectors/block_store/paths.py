@@ -19,7 +19,7 @@ class TransferPaths:
             * self.options.transfer_utilization
         )
 
-    # account for host, network, or package link time
+    # fix 3: time KV over its tier's own link, not always cross-node
     def _transfer_latency(self, transfer, *, offload: bool = False):
         """Time to move a transfer between the GPU and the store.
 
@@ -28,20 +28,20 @@ class TransferPaths:
         of it times ``parallel_paths`` and the network link's usable rate, and ``parallel_paths`` 1.
         """
         path = self.options.offload_path
-        # package path: media model already times HBF bytes, add link latency only
+        # HBF on package: media model times the bytes, add package-link latency
         if path == "package" and offload:
             return self.options.package_link_latency_us / 1e6  # microseconds to seconds
         if self.host_link is None:
             return transfer.latency
         host_latency = self.host_link.latency_us / 1e6
-        # local offload: host link bytes timed separately to overlap media I/O
+        # SSD behind host PCIe: link bytes overlap media I/O (_link_seconds)
         if path == "local" and offload:
             return host_latency
-        # host link latency + bytes, then the network for remote paths
+        # host PCIe latency + bytes, the whole path for local and package
         host = host_latency + self._host_bytes_seconds(transfer)
         if path in {"local", "package"} or self.options.mode == "embedded":
             return host
-        # cap the aggregate store rate at the usable network bandwidth
+        # store path (upstream TokenSim): add the cross-node network, capped at its rate
         transfer.bandwidth_bytes_per_s = min(
             transfer.bandwidth_bytes_per_s * transfer.parallel_paths,
             self.network_link.bandwidth_per_direction_bytes_per_s
