@@ -251,7 +251,8 @@ def show_full(live: list[dict]) -> None:
         if diffs:
             differ.append(f"  {r['system']} {r['policy']} load {num(r['load']):g}: {len(diffs)} columns differ: {sorted(diffs)}")
     print(f"\n{len(live) - len(differ)} of {len(live)} new runs equal their committed summary.csv rows")
-    print(*differ, sep="\n")
+    if differ:
+        print(*differ, sep="\n")
     print("\ntraceA SLO capacity relative to 8H+SSD4 with the same write timing (Figure 1 plots this ratio)")
     for policy, experiment in FULL_SETS.items():
         # interpolate from the rerun bracket and from the stored load grid
