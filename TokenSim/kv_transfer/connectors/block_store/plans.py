@@ -13,14 +13,17 @@ from ..metadata import ConnectorTransferPlan
 class BlockTransferPlans:
     """Uniform block-store transfer plans, cache namespaces and serialized keys."""
 
+    # build a tier read plan for this worker
     def _build_load_plan(
         self,
         req: Request,
         load_info: dict[str, Any],
     ) -> ConnectorTransferPlan:
+        # size the matched blocks and select the source tier
         blocks = int(load_info["blocks"])
         bytes_ = blocks * self.block_bytes
         tier = load_info.get("tier") or "memory"
+        # describe the transfer from the store tier to gpu memory
         transfer = self.transfer_engine.create_transfer(
             source_segment=Segment(
                 name=f"store-{tier}", tier="dram" if tier == "memory" else tier
@@ -32,9 +35,11 @@ class BlockTransferPlans:
             kind="store",
             topology="cross_node",
         )
+        # retain the matched pool keys and serialize them for metadata
         pool_keys = list(load_info["keys"][:blocks])
         self._request_keys[req.id] = pool_keys
         keys = [key.to_string() for key in pool_keys]
+        # store path latency and overlapping local link byte time separately
         return ConnectorTransferPlan(
             request_ids=[req.id],
             request_block_counts={req.id: blocks},
@@ -54,9 +59,11 @@ class BlockTransferPlans:
             },
         )
 
+    # build a store write plan for computed blocks
     def _build_save_plan(
         self, req: Request, keys: list[PoolKey]
     ) -> ConnectorTransferPlan | None:
+        # select the full prompt blocks computed through this step
         computed = min(req.prefill_len, req.num_computed_tokens + req.step_tokens)
         full_blocks = min(len(keys), computed // self.block_size)
         if full_blocks == 0:
@@ -64,15 +71,15 @@ class BlockTransferPlans:
         pool_keys = keys[:full_blocks]
         key_strings = self._key_strings_for_request(req)[:full_blocks]
         if self._aligned:
-            # Reference semantics: an existence prefilter runs before the put
-            # (worker-side batch_is_exist) so only missing keys are written
-            # and transferred.
+            # mirror the worker's batch_is_exist before put
+            # transfer and write only keys missing from the store
             missing = self.service.store.missing_indices(pool_keys)
             if not missing:
                 self._request_keys[req.id] = pool_keys
                 return None
             pool_keys = [pool_keys[i] for i in missing]
             key_strings = [key_strings[i] for i in missing]
+        # register the selected keys and size the gpu-to-store transfer
         self._request_keys[req.id] = pool_keys
         blocks = len(pool_keys)
         bytes_ = blocks * self.block_bytes
@@ -84,14 +91,15 @@ class BlockTransferPlans:
             kind="store",
             topology="cross_node",
         )
+        # record path latency and separate local link byte time in the plan
         return ConnectorTransferPlan(
             request_ids=[req.id],
             request_block_counts={req.id: blocks},
             source_worker_id=self.config.kv_rank,
             blocks=blocks,
             bytes=bytes_,
-            # Saves land in the offload tier when there is one (the host
-            # tier is a pass-through unless the system has host DRAM).
+            # time the offload path for writes to an enabled offload tier
+            # the host tier is a pass-through when it has no dram capacity
             latency=self._transfer_latency(
                 transfer, offload=self.options.enable_offload
             ),
@@ -110,12 +118,15 @@ class BlockTransferPlans:
             },
         )
 
+    # return the request's pool keys
     def _keys_for_request(self, req: Request) -> list[PoolKey]:
         return self._request_key_bundle(req)[0]
 
+    # return the request's serialized pool keys
     def _key_strings_for_request(self, req: Request) -> list[str]:
         return self._request_key_bundle(req)[1]
 
+    # encode cache layout and model identity
     @cached_property
     def store_namespace(self):
         cache = self.cache_config
@@ -132,9 +143,11 @@ class BlockTransferPlans:
         ]
         return "@layout:" + json.dumps(shape, separators=(",", ":"))
 
+    # cache structured and serialized request keys
     def _request_key_bundle(self, req: Request) -> tuple[list[PoolKey], list[str]]:
         bundle = self._keys_cache.get(req.id)
         if bundle is None:
+            # namespace prefix keys by model layout, tenant, group, and rank
             keys = pool_keys_for_request(
                 req,
                 model_name=self.model_name,
@@ -150,11 +163,12 @@ class BlockTransferPlans:
             self._keys_cache[req.id] = bundle
         return bundle
 
+    # resolve a plan's structured pool keys
     def _pool_keys_from_plan(self, plan: ConnectorTransferPlan) -> list[PoolKey]:
         pool_keys = plan.extra.get("pool_keys")
         if pool_keys is not None:
             return list(pool_keys)
-        # Fallback for plans built elsewhere; only live requests are indexed.
+        # resolve externally built plans against live request keys
         key_lookup = {
             key.to_string(): key for keys in self._request_keys.values() for key in keys
         }
@@ -165,6 +179,7 @@ class BlockTransferPlans:
                 result.append(key)
         return result
 
+    # select plans by connector or supported tier
     def _own_plans(
         self, plans: list[ConnectorTransferPlan]
     ) -> list[ConnectorTransferPlan]:
