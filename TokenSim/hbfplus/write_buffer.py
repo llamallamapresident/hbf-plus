@@ -28,18 +28,22 @@ class AsyncWriteBuffer:
 
         Over capacity, the step waits until the earliest blocks finish and the rest fit.
         """
+        # reclaim staging bytes from writes that already finished
         self._release(now)
+        # hold each pending block's bytes until its completion time
         for done_at, nbytes in blocks:
             if nbytes > 0 and done_at > now:
                 heapq.heappush(self._blocks, (done_at, self._order, int(nbytes)))
                 self._order += 1
                 self.bytes_in_flight += int(nbytes)
         resume = now
+        # stall the step until enough of the earliest completions free space
         if self.capacity_bytes is not None:
             while self.bytes_in_flight > self.capacity_bytes:
                 done, _, size = heapq.heappop(self._blocks)
                 self.bytes_in_flight -= size
                 resume = max(resume, done)
+        # measure occupancy after any backpressure wait
         self.peak_bytes = max(self.peak_bytes, self.bytes_in_flight)
         return resume
 

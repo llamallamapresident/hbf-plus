@@ -115,14 +115,17 @@ class BlockStore(TransferPaths, BlockTransferPlans, SavePath, BaseKVConnector):
 
     def _on_gpu_evict(self, gpu_key) -> None:
         """Queue an evicted prompt block for demotion if it had enough GPU hits."""
+        # clear GPU residency bookkeeping and recover the store key
         pool_key = self._gpu_to_pool.pop(gpu_key, None)
         hits = self._gpu_hits.pop(gpu_key, 0)
         if pool_key is None:
             return  # not a prompt block this connector has seen
         self.mooncake_stats.write_back_offered_blocks += 1
+        # reuse-gated write-back spares flash writes for cold GPU blocks
         if hits < self.options.write_back_min_hits:
             self.mooncake_stats.write_back_skipped_cold_blocks += 1
             return
+        # defer the transfer so this step can batch its demotions
         self._pending_demotions.append(pool_key)
 
     def bind_runtime(self, worker):

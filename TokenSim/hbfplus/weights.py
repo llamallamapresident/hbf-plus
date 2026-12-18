@@ -95,6 +95,7 @@ def _routed_expert_weights(cache_config, placement) -> OffloadedWeights:
     model = cache_config.model_spec
     weight_bytes = dtype_bytes(model.dtype)
     expert_placement = cache_config.expert_placement
+    # restrict the placement to this worker's pipeline layers and experts
     layers = len(
         expert_placement.moe_layers_for_pp_rank(cache_config.rank_info.pp_rank)
     )
@@ -102,14 +103,15 @@ def _routed_expert_weights(cache_config, placement) -> OffloadedWeights:
     ep = expert_placement.ep_rank_count
     # Without expert parallelism every rank holds a TP shard of each expert.
     shard = 1 if ep > 1 else cache_config.parallel_config.tensor_parallel_size
+    # turn routing shares into per-token probabilities split across replicas
     top_k = model.moe.num_experts_per_tok
     shares = routing_weights(model.moe.routing, model.moe.num_experts, top_k)
     copies = replica_counts(expert_placement.rank_to_experts)
     probabilities = sorted(
         min(1.0, top_k * shares[e] / copies.get(e, 1)) for e in local
     )
-    count = int(round(placement.fraction * len(local)))
-    per_unit = model.expert_params() / shard
+    count = int(round(placement.fraction * len(local)))  # whole experts per layer
+    per_unit = model.expert_params() / shard  # parameters per expert on this rank
     return OffloadedWeights(
         kind="routed_experts",
         layers=layers,
@@ -228,16 +230,19 @@ class HBFWeightStreamingBackend(LatencyBackend):
         info = self.offloaded
         if tokens <= 0 or info.layers == 0 or info.bytes_per_layer <= 0:
             return 0.0, 0.0
+        # count bytes for wear and compute seconds for the roofline comparison
         touched_bytes, flops = self._touched_per_layer(tokens)
         compute = flops / self.peak
         self.read_bytes += touched_bytes * info.layers
+        # compare the HBF and HBM rooflines for the same offloaded work
         read = touched_bytes / self.hbf_bandwidth
         slow = max(read, compute)
         fast = max(touched_bytes / self.hbm_bandwidth, compute)
         extra = max(0.0, slow - fast) * info.layers
+        # without prefetch, expose the first-byte latency of every layer
         if not self.placement.prefetch:
             extra += info.layers * self.placement.read_latency_us * 1e-6
-        return extra, read * info.layers
+        return extra, read * info.layers  # added step time and raw byte time
 
     def _touched_per_layer(self, tokens: int) -> tuple[float, float]:
         """(HBF-resident bytes, flops) one layer of a ``tokens``-token step touches.
@@ -246,14 +251,16 @@ class HBFWeightStreamingBackend(LatencyBackend):
         """
         info = self.offloaded
         if info.kind == "routed_experts":
-            group_tokens = tokens * self.moe_token_multiplier
+            group_tokens = tokens * self.moe_token_multiplier  # tokens in the EP group
+            # assume independent token routes to count experts read at least once
             touched = sum(
                 1.0 - (1.0 - p) ** group_tokens for p in info.unit_probabilities
             )
             touched_bytes = touched * info.bytes_per_unit
             # Token-expert pairs that land on this rank's HBF-resident experts.
             pairs = group_tokens * sum(info.unit_probabilities)
-            return touched_bytes, 2.0 * pairs * info.params_per_unit
+            return touched_bytes, 2.0 * pairs * info.params_per_unit  # multiply and add
+        # dense layers read their whole offloaded slice and apply it to every token
         flops = 2.0 * tokens * info.params_per_unit * info.units_per_layer
         return info.bytes_per_layer, flops
 

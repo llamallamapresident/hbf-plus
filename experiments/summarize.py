@@ -281,14 +281,18 @@ def run_fields(folder, cell) -> dict:
 def row_for(folder: Path) -> dict | None:
     """The summary row of one cell folder (either layout), or None before result.json exists."""
     result_path = folder / "result.json"
+    # exclude unfinished cells from the summary
     if not result_path.exists():
         return None
     cell = json.loads(settings_file(folder, "cell.json").read_text())
     result = json.loads(result_path.read_text())
+    # derive the latency and SLO fields used in the paper comparisons
     row = latency_fields(cell, result)
+    # scale rank counters to node traffic for the flash endurance estimates
     metrics = rank_metrics(result)
     if metrics:
         row.update(flash_fields(cell, result, metrics))
+    # attach write stalls, weight streaming, expert balance and run metadata
     row.update(write_path_fields(result))
     row.update(weight_fields(result))
     row.update(moe_fields(result))

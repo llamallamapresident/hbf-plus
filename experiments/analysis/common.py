@@ -128,11 +128,14 @@ def slo_capacity(points, share=SLO_PERCENT):
     points = sorted(points)
     if not points:
         return math.nan, "none"
+    # report a grid bound if even the lightest load misses the SLO target
     if points[0][1] < share:
         return points[0][0], "low"
+    # interpolate the load at the first downward crossing of the SLO target
     for (l0, s0), (l1, s1) in zip(points, points[1:]):
         if s0 >= share > s1:
             return l0 + (l1 - l0) * (s0 - share) / (s0 - s1), ""
+    # capacity is at least the highest tested load if no crossing was observed
     return points[-1][0], "high"
 
 
@@ -153,6 +156,7 @@ def capacity_table(
     result = {}
     for system in systems:
         for trace in traces:
+            # compare loads with the model and write policy held fixed
             cells = select(
                 rows,
                 experiment=lambda e: e in experiments,
@@ -161,9 +165,10 @@ def capacity_table(
                 policy=policy,
                 model=model,
             )
-            pts = [(num(r["load"]), num(r[slo])) for r in cells]
+            pts = [(num(r["load"]), num(r[slo])) for r in cells]  # load is a multiplier
             if pts:
                 load, censored = slo_capacity(pts)
+                # convert to requests per second and keep the source cells
                 result[(system, trace)] = (load * NATIVE_QPS[trace], censored, cells)
     return result
 
@@ -178,6 +183,7 @@ def trace_ratios(caps, system, base=BASELINE, traces=TRACES):
     out = {}
     for trace in traces:
         a, b = caps.get((system, trace)), caps.get((base, trace))
+        # require two bracketed crossings so a grid bound never sets the ratio
         if a and b and b[0] > 0 and not a[1] and not b[1]:
             out[trace] = a[0] / b[0]
     return out

@@ -292,8 +292,10 @@ PROFILE_ROWS = (
 
 def profile_parts(hw: HardwareContext, batch: int, context: int, tp: int = TP):
     """Step parts on both packages for each row of PROFILE_ROWS."""
+    # hold the decode workload fixed to compare profiles on full and half HBM
     return {
         label: {
+            # price launches and all-reduces with the selected settings
             package: step_parts(
                 decode_backend(hw, setting, package, profile, tp), batch, context
             )

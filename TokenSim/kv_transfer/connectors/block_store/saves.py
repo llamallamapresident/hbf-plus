@@ -38,6 +38,7 @@ class SavePath:
         In turn, or with ``overlap_loads`` together with the step's other saves.
         """
         keys = self._pool_keys_from_plan(plan)
+        # serial saves inherit the wait from the previous plans in this step
         start = plan.latency if overlap else latency + plan.latency
         store_timing = self.service.store.put_with_timing(
             keys,
@@ -48,6 +49,7 @@ class SavePath:
             admission_policy=self.options.admission_policy,
             channel=self.config.kv_rank,
         )
+        # local link bytes stream while the store serves the write
         link = plan.extra.get("link_s", 0.0)
         total_latency = plan.latency + max(store_timing.accounting_latency, link)
         blocking_latency = plan.latency + max(store_timing.blocking_latency, link)
@@ -62,11 +64,13 @@ class SavePath:
                 0.0, done - latency
             )
         else:
+            # accumulate the slowest parallel save or the sum of serial saves
             latency = (
                 max(latency, blocking_latency)
                 if overlap
                 else latency + blocking_latency
             )
+        # record transfer cost and this plan's share of the modeled save wait
         self._record_plan(plan, total_latency, latency - before, "save")
         return latency
 

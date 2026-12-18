@@ -60,18 +60,21 @@ class MediaLanes:
         """(fixed latency, transfer time) of an operation, marginal in a batch."""
         if nbytes <= 0:
             return 0.0, 0.0
+        # standalone I/O pays its own first-byte latency
         if self._batch is None or not batched:
             total = self._latency(operation, nbytes)
             fixed = min(total, self._fixed[operation])
             return fixed, total - fixed
+        # price this block as the cost of growing the batch in its direction
         before = self._batch.get(operation, 0)
         after = before + nbytes
         cost = self._latency(operation, after) - (
             self._latency(operation, before) if before else 0.0
         )
-        if commit:
+        if commit:  # timing probes leave the batch size alone
             self._batch[operation] = after
         cost = max(0.0, cost)
+        # only the opening block pays the batch's first-byte cost
         fixed = 0.0 if before else min(cost, self._fixed[operation])
         return fixed, cost - fixed
 
@@ -129,8 +132,10 @@ class MediaLanes:
             # overlapped with up to ``depth`` commands; the bytes wait for the lane.
             first = media if media > start else issue_at
             done = max(first + fixed, start) + transfer
+            # bound the command issue rate by queue depth over first-byte latency
             self._busy_until[lane] = max(done, start + fixed / depth)
         else:
+            # with one slot, the lane stays occupied through setup and transfer
             done = media + service
             self._busy_until[lane] = done
         return done
@@ -143,15 +148,18 @@ class MediaLanes:
         """
         full = self._fixed[operation]
         if operation == "read":
+            # only the plane model delays reads for plane bookings
             if self.config.media_rw != "plane":
                 return done
             if planes == "all":
                 # The last plane to free holds a few pages: one more sense.
                 ready = self._planes.ready_all()
                 return max(done, ready + full) if ready > earliest else done
+            # wait out programs and erases on the planes this block touches
             ready = self._planes.ready(*planes)
             if ready > earliest:
                 done = max(done, ready + full + transfer)
             return done
+        # let an erase begin as early as device arrival before booking programs
         arrived = min(done - full - transfer, earliest)
         return self._planes.program(*planes, arrived, done)

@@ -126,19 +126,19 @@ class CollectiveModel:
     def _allreduce_model(self, lookup: Any | None) -> "CollectiveModel | None":
         """Table-first all-reduce model of the topology's ``allreduce`` override."""
         override = self.topology.allreduce
-        if override is None:
+        if override is None:  # use the normal collective model
             return None
-        if lookup is None:
+        if lookup is None:  # an explicit override requires its measured table
             raise ConfigurationError(
                 f"topology {self.topology.topology_id!r} prices all-reduce from "
                 f"{override.table!r}; pass that package's lookup as allreduce_lookup"
             )
-        node = replace(
+        node = replace(  # use the fitted link and algorithm at the node level
             self.topology.levels[0],
             link=override.link,
             collective_algorithm=override.algorithm,
         )
-        formula = replace(
+        formula = replace(  # clear the override to stop recursive model creation
             self.topology, levels=(node, *self.topology.levels[1:]), allreduce=None
         )
         # Sizes outside the table follow the formula; misses go unrecorded.
