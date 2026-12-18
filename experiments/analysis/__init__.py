@@ -12,6 +12,7 @@ from . import common
 from . import agents, cost, moe, package, reproduction, robustness, step_cost, writes
 
 
+# write numbers.tex, the paper's macros
 def write_numbers(values: dict) -> None:
     """numbers.tex: one LaTeX macro per value, \\newcommand{\\NAME}{value}."""
     lines = ["\\newcommand{\\" + k + "}{" + v + "}" for k, v in values.items()]
