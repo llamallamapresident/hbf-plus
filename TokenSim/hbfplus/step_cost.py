@@ -81,6 +81,7 @@ def step_cost_allreduce(
     return adjust
 
 
+# value the launches eliminated by ragged batching
 def ragged_attention_saving_us(
     analytical: Mapping[str, float], prefill_shapes: int, decode_shapes: int
 ) -> float:
@@ -149,6 +150,7 @@ class StepCostProfile:
             sources=sources,
         )
 
+    # overlay calibrated costs on the gpu roofline
     def apply_device(self, device):
         """``device`` with this profile's analytical parameters.
 

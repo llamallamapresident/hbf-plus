@@ -54,6 +54,7 @@ class MediaLanes:
             return issue_at
         return self._batch_issue.setdefault(operation, issue_at)
 
+    # charge first-byte latency once per batch direction
     def _service(
         self, operation: str, nbytes: int, *, commit: bool = True, batched=True
     ) -> tuple[float, float]:
@@ -118,6 +119,7 @@ class MediaLanes:
                 return start + (busy - start) % program
         return start
 
+    # overlap command setup when queue depth allows
     def _book_lane(self, lane, issue_at, start, media, fixed, transfer, service):
         """Hold ``lane`` for the operation and return when it completes.
 
@@ -140,6 +142,7 @@ class MediaLanes:
             self._busy_until[lane] = done
         return done
 
+    # book programs and delay reads on busy planes
     def _on_planes(self, operation, planes, done, transfer, earliest):
         """Hold a read behind its planes' bookings, or book a write's programs.
 

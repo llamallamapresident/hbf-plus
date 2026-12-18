@@ -106,6 +106,7 @@ def E1M():
     return cells
 
 
+# sweep loads for the drop-in package comparison
 def E2():
     """Package organization with the default (HBFSim MBZUAI) device, drop-in policy."""
     return [
@@ -138,6 +139,7 @@ def E3():
     ]
 
 
+# rerun the capacity sweep with background writes
 def E3C():
     """SLO capacity under asynchronous saves: the E2 and E2B comparison with async."""
     systems = list(DEFAULT.values()) + [STRONG_SSD["8H+SSD16"]]

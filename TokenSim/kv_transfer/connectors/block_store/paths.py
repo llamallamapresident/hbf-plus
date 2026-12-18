@@ -19,6 +19,7 @@ class TransferPaths:
             * self.options.transfer_utilization
         )
 
+    # account for host, network, or package link time
     def _transfer_latency(self, transfer, *, offload: bool = False):
         """Time to move a transfer between the GPU and the store.
 

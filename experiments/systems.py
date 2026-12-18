@@ -36,6 +36,7 @@ DEVICE_MODEL = frozenset({"path", "overlap", "rw", "gc", "erase", "reclaim", "cr
 NO_DEVICE_MODEL = frozenset()
 
 
+# hardware and storage assumptions for an experiment cell
 @dataclass(frozen=True)
 class System:
     name: str
@@ -61,6 +62,7 @@ class System:
         """The device file of the GPU: an explicit one or the B200 with this many HBM stacks."""
         return self.device_id or HBM_DEVICE[self.hbm_stacks]
 
+    # apportion shared capacity and bandwidth across gpus
     @property
     def rank_devices(self) -> float:
         """Devices whose capacity and bandwidth the simulated rank sees."""
@@ -319,6 +321,7 @@ def topology_for(extra_args: list[str]) -> str:
     return TOPOLOGY if backend == "analytical" else UPSTREAM_TOPOLOGY
 
 
+# map the package to simulator workers and topology
 def cluster_config(
     system: System,
     *,

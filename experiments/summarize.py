@@ -278,6 +278,7 @@ def run_fields(folder, cell) -> dict:
     return fields
 
 
+# turn a finished simulation into paper metrics
 def row_for(folder: Path) -> dict | None:
     """The summary row of one cell folder (either layout), or None before result.json exists."""
     result_path = folder / "result.json"

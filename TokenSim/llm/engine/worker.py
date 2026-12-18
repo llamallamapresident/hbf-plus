@@ -315,6 +315,7 @@ class LLMWorker(Worker):
         )
         return self.parallel_communicator.estimate_point_to_point(bytes_, remote_id)
 
+    # drive batch scheduling, compute, and kv transfer waits
     def run(self):
         coordinator = getattr(self.engine, "dp_coordinator", None)
         if coordinator is not None and self.id in coordinator.worker_ids:

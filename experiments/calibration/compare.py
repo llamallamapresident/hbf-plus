@@ -204,6 +204,7 @@ def missing_row(load: float, what: str) -> dict:
     return {"load": load, "valid": False, "ttft_verdict": what, "tpot_verdict": what}
 
 
+# align measured and simulated results by offered load
 def compare(
     manifest: list[dict],
     measured: Path,

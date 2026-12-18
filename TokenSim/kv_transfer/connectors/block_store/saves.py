@@ -32,6 +32,7 @@ class SavePath:
             return 0.0
         return latency
 
+    # translate a prompt write into step wait
     def _save_plan(self, plan, latency: float, overlap: bool) -> float:
         """Write one prompt save; return the step's wait ``latency`` including it.
 

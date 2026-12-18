@@ -206,6 +206,7 @@ def collect_result(out: Path, code: int) -> str:
     return "ok"
 
 
+# persist inputs and results for resumable simulations
 def run_cell(cell: dict, results: Path = RESULTS) -> tuple[str, str, float]:
     """Run one cell into ``results``/<experiment>/<id>/ unless it is finished."""
     out = cell_dir(cell, results)

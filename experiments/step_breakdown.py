@@ -290,6 +290,7 @@ PROFILE_ROWS = (
 )
 
 
+# compare decode components on full and half hbm
 def profile_parts(hw: HardwareContext, batch: int, context: int, tp: int = TP):
     """Step parts on both packages for each row of PROFILE_ROWS."""
     # hold the decode workload fixed to compare profiles on full and half HBM

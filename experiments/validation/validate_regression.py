@@ -105,6 +105,7 @@ def run(python, cwd, work, tag):
     return json.loads(Path(glob.glob(str(work / tag / "result_*.json"))[0]).read_text())
 
 
+# check upstream results despite extra fork metrics
 def same_values(upstream, fork) -> bool:
     """Every upstream field and sub-field equals the fork's; the fork may add fields."""
     # compare every upstream key and allow extra fork metrics at any depth

@@ -293,6 +293,7 @@ class LLMEngine(Worker):
             )
         return pool_cls(workers)
 
+    # dispatch requests to each replica's lead rank
     def _is_schedulable_worker(self, worker: LLMWorker) -> bool:
         if self.parallel_config.world_size == 1:
             return True

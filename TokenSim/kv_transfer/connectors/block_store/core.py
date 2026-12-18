@@ -113,6 +113,7 @@ class BlockStore(TransferPaths, BlockTransferPlans, SavePath, BaseKVConnector):
         if self._write_back:
             manager.on_evict = self._on_gpu_evict
 
+    # queue evicted prompt blocks that qualify for writeback
     def _on_gpu_evict(self, gpu_key) -> None:
         """Queue an evicted prompt block for demotion if it had enough GPU hits."""
         # clear GPU residency bookkeeping and recover the store key

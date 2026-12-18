@@ -51,6 +51,7 @@ class KVTierReadLane:
         service = getattr(self.connector, "service", None)
         return service.store.offload if service is not None else None
 
+    # expose weight reads to contention with kv
     def charge(self, seconds: float, fixed_seconds: float = 0.0) -> float:
         """Book ``seconds`` of weight reads from now; return the wait for the lane.
 
