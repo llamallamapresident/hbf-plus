@@ -53,6 +53,7 @@ STORED_LOADS = (1.0, 1.5)  # the loads WINDOWS ran on window 0
 WRITES = {"dropin": "the next step starts after the KV write finishes", "async": "KV writes run in the background"}
 
 
+# isolate media and write timing at fixed hbm
 def demo_cells(load: float) -> list[dict]:
     """Five cells: 8H+SSD4 and 8H+4F with each write mode, and 8H with no store. Drop-in cells match WINDOWS's."""
     on_window = dict(trace="traceA", window=WINDOW, load=load)
@@ -70,6 +71,7 @@ def demo_cells(load: float) -> list[dict]:
     ]
 
 
+# resume simulations and collect paper summary rows
 def run_cells(cells: list[dict], workers: int) -> list[dict]:
     """Run the cells into OUT (a finished cell is reused, shown as skip), and return their summary rows."""
     # run unfinished cells in separate simulator processes
@@ -80,22 +82,26 @@ def run_cells(cells: list[dict], workers: int) -> list[dict]:
     return [row_for(cell_dir(c, OUT)) for c in cells]
 
 
+# index window results by system and write policy
 def run_live(cells: list[dict]) -> dict:
     """Run the five cells at once, and return their rows by (system, policy)."""
     return {(r["system"], r["policy"]): r for r in run_cells(cells, 5)}
 
 
+# retrieve the simulator value for the hand check
 def simulated_kv_bytes_per_token(load: float) -> int:
     """The KV bytes per token per GPU that the simulator used, from the 8H+SSD4 cell's result.json."""
     result = json.loads((cell_dir(demo_cells(load)[0], OUT) / "result.json").read_text())
     return result["kv_cache_bytes_per_token_per_rank"]
 
 
+# put request latencies on a shared visual scale
 def bar(seconds: float, longest: float, width: int = 40) -> str:
     """A bar whose length is proportional to ``seconds``."""
     return "#" * round(width * seconds / longest)
 
 
+# compare mean request latency across write modes
 def show_latency(rows: dict) -> None:
     """Mean time from arrival to last token, as bars on one scale, grouped by write mode."""
     longest = max(num(r["e2e_mean_s"]) for r in rows.values())
@@ -109,6 +115,7 @@ def show_latency(rows: dict) -> None:
     print(f"\n  In every run at least {worst:.2f}% of requests met the SLO (first token within 2 s, at most 0.2 s between tokens).")
 
 
+# derive cache size from model dimensions and sharding
 def kv_bytes_per_token_per_gpu() -> int:
     """K and V for every layer and KV head, from the model file, split over the GPUs."""
     model = yaml.safe_load((ROOT / "data/models/qwen3-32b.yaml").read_text())
@@ -116,6 +123,7 @@ def kv_bytes_per_token_per_gpu() -> int:
     return 2 * model["num_layers"] * model["num_key_value_heads"] * model["head_dim"] * 2 // GPUS
 
 
+# account for shared drives and per-gpu stacks
 def write_rate_per_gpu(name: str) -> tuple[float, str]:
     """Bytes per second one GPU can write to the system's store, from the device preset and the device count."""
     system = DEFAULT[name]
@@ -128,6 +136,7 @@ def write_rate_per_gpu(name: str) -> tuple[float, str]:
     return rate, f"{how} = {rate / 1e9:.2f} GB/s"
 
 
+# compare bandwidth lower bounds with step stalls
 def show_write_check(rows: dict, load: float) -> None:
     """The write time by hand (bytes written / write rate) next to the time the simulator held steps back for writes."""
     # derive the rank's KV size from model dimensions to check the simulator
@@ -149,6 +158,7 @@ def show_write_check(rows: dict, load: float) -> None:
     print(f"\n  With background writes, steps are held back {held:.1f} s, so both systems match the server with no store.")
 
 
+# check exact reruns or bracket new latencies
 def show_against_stored(rows: dict, load: float) -> None:
     """At a stored load: column-by-column equality with summary.csv. Elsewhere: the result between the stored loads."""
     committed = load_rows()
@@ -175,6 +185,7 @@ def show_against_stored(rows: dict, load: float) -> None:
         print(f"  {name}: {e2e:.2f} s at load {load:g}; stored {stored[lo]:.2f} s at {lo:g} and {stored[hi]:.2f} s at {hi:g}: {verdict}")
 
 
+# fetch the published macro for comparison
 def numbers_tex(name: str) -> str:
     """The numbers.tex line that defines ``name``."""
     for line in (TABLES / "numbers.tex").read_text().splitlines():
@@ -183,6 +194,7 @@ def numbers_tex(name: str) -> str:
     return f"(no {name} in numbers.tex)"
 
 
+# derive the latency ratio and capacity claims
 def part_paper_numbers() -> None:
     """Rebuild 1.22, traceA's 8H+SSD4 capacity and the 13% from the committed rows."""
     rows = load_rows()
@@ -222,6 +234,7 @@ FULL_SYSTEMS = ("8H+SSD4", "4H+SSD4", "4H+4F", "8H+4F")  # Figure 1's base, half
 FULL_SETS = {"dropin": "E2", "async": "E3C"}  # the experiment holding each write mode's traceA cells
 
 
+# select loads bracketing crossings for the capacity figure
 def full_cells() -> list[dict]:
     """traceA's cells at the two committed loads around each system's first SLO crossing, per write mode.
     Every lower load keeps at least 95% in the SLO, so these two loads alone give the same interpolated capacity.
@@ -240,6 +253,7 @@ def full_cells() -> list[dict]:
     return picked
 
 
+# verify reruns and reconstruct normalized figure capacities
 def show_full(live: list[dict]) -> None:
     """Each new run against its committed row, then SLO capacity relative to 8H+SSD4 from the new runs and the committed ones."""
     committed = load_rows()
@@ -265,6 +279,7 @@ def show_full(live: list[dict]) -> None:
                   f"  (committed rows: {old_ratio:.3f})")
 
 
+# dispatch the walkthrough selected on the command line
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--load", type=float, default=1.5, help="arrival rate as a multiple of the trace's (default 1.5)")

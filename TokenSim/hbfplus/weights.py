@@ -88,6 +88,7 @@ def offloaded_weights(cache_config, placement: HBFWeightPlacement) -> OffloadedW
     return _dense_ffn_weights(cache_config, placement)
 
 
+# place the least used local experts in hbf
 def _routed_expert_weights(cache_config, placement) -> OffloadedWeights:
     """The rank's ``fraction`` coldest experts under the routing distribution."""
     from TokenSim.hbfplus.moe import replica_counts, routing_weights
@@ -225,6 +226,7 @@ class HBFWeightStreamingBackend(LatencyBackend):
         """Seconds the HBF reads add to a step of ``tokens`` tokens."""
         return self.step_cost(tokens)[0]
 
+    # compare memory rooflines for the same offloaded work
     def step_cost(self, tokens: int) -> tuple[float, float]:
         """(seconds added to a step of ``tokens``, seconds of HBF weight reads)."""
         info = self.offloaded
@@ -244,6 +246,7 @@ class HBFWeightStreamingBackend(LatencyBackend):
             extra += info.layers * self.placement.read_latency_us * 1e-6
         return extra, read * info.layers  # added step time and raw byte time
 
+    # count distinct expert reads and per-token compute
     def _touched_per_layer(self, tokens: int) -> tuple[float, float]:
         """(HBF-resident bytes, flops) one layer of a ``tokens``-token step touches.
 

@@ -159,6 +159,7 @@ class EraseUnitLog:
         else:
             self._closed[group].add(unit)
 
+    # reclaim flash space by dropping or copying blocks
     def _collect(self, group, now, op, channel=None, force=False) -> None:
         """Reclaim the closed unit with the fewest live blocks, dropping or copying."""
         victim = self._pick_victim(group)

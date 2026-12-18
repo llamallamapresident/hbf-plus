@@ -121,6 +121,7 @@ def select(rows, **conditions):
     return out
 
 
+# interpolate the first downward crossing or report bounds
 def slo_capacity(points, share=SLO_PERCENT):
     """Largest load with >= ``share``% of requests in SLO, interpolated between grid points.
     In: [(load, slo_pct)]. Out: (load, censored): "low" if the lowest load fails, "high" if the highest passes.
@@ -139,6 +140,7 @@ def slo_capacity(points, share=SLO_PERCENT):
     return points[-1][0], "high"
 
 
+# convert load thresholds to requests per second
 def capacity_table(
     rows,
     experiment,
@@ -178,6 +180,7 @@ def geometric_mean(values):
     return math.exp(statistics.fmean(math.log(v) for v in values))
 
 
+# normalize bracketed capacities to the matching baseline
 def trace_ratios(caps, system, base=BASELINE, traces=TRACES):
     """{trace: capacity of ``system`` over ``base``} where neither side is censored or missing."""
     out = {}

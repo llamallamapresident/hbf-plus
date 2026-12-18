@@ -18,6 +18,7 @@ def write_numbers(values: dict) -> None:
     (common.TABLES / "numbers.tex").write_text("\n".join(lines) + "\n")
 
 
+# generate figures, tables, and macros from summary rows
 def main(figs: Path | str | None = None, tables: Path | str | None = None) -> dict:
     """Write every table, Figure 1 and numbers.tex; ``figs`` and ``tables`` redirect the output."""
     if figs is not None:

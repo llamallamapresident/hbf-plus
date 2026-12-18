@@ -38,6 +38,7 @@ class SecondHitAdmit(AdmissionRule):
         self.history_limit = max(1, int(capacity_blocks * history_factor))
         self.history: OrderedDict[Key, int] = OrderedDict()  # key -> offers so far
 
+    # spare flash writes for blocks rarely offered
     def admit(self, key):
         count = self.history.pop(key, 0) + 1  # remove the old LRU position
         # qualify the block for admission after enough offers

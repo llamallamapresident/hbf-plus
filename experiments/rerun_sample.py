@@ -39,6 +39,7 @@ def load_reference(path: Path) -> dict[Key, dict]:
         return {(row["experiment"], row["cell"]): row for row in csv.DictReader(f)}
 
 
+# recover run configurations from summary row identifiers
 def matrix_cells() -> dict[Key, dict]:
     """Every cell of the matrix by (experiment, cell id).
     EXTRA's cells appear under the experiments they extend, as in summary.csv.
@@ -104,6 +105,7 @@ def relative_difference(old: str, new: str) -> float:
     return abs(x - y) / max(abs(x), abs(y))
 
 
+# detect result drift excluding run metadata
 def compare_rows(reference: dict, rerun: dict) -> dict[str, tuple[str, str]]:
     """Fields whose text differs, as {field: (reference, rerun)}, leaving out IGNORED.
     A field missing from one row counts as empty text, as csv.DictWriter writes it.
