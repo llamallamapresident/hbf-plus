@@ -17,7 +17,8 @@ from __future__ import annotations
 
 import argparse
 import sys
-from concurrent.futures import ThreadPoolExecutor
+import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -77,11 +78,26 @@ def demo_cells(load: float) -> list[dict]:
 
 # resume simulations and collect paper summary rows
 def run_cells(cells: list[dict], workers: int) -> list[dict]:
-    """Run the cells into OUT (a finished cell is reused, shown as skip), and return their summary rows."""
-    # run unfinished cells in separate simulator processes
+    """Run the cells into OUT (a finished cell is reused), and return their summary rows."""
+    # run unfinished cells in separate simulator processes, printing each as it finishes
+    began = time.monotonic()
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        for cell_id, status, wall in pool.map(lambda c: run_cell(c, OUT), cells):
-            print(f"  {status:5s} {wall:4.0f} s  {cell_id}", flush=True)
+        pending = {pool.submit(run_cell, c, OUT): c for c in cells}
+        finished = 0
+        while pending:
+            done, _ = wait(pending, timeout=30, return_when=FIRST_COMPLETED)
+            secs = int(time.monotonic() - began)
+            clock = f"{secs // 60}:{secs % 60:02d}"
+            # heartbeat while every running simulation is still going
+            if not done:
+                print(f"  {clock}  {min(workers, len(pending))} running, {finished} of {len(cells)} done", flush=True)
+            for future in done:
+                c = pending.pop(future)
+                _, status, wall = future.result()
+                finished += 1
+                how = {"ok": f"simulated in {wall:.0f} s", "skip": "saved result reused"}.get(status, f"FAILED ({status})")
+                print(f"  {clock}  [{finished}/{len(cells)}] {how}: {c['system'].name} "
+                      f"{c['policy_name']} at {c['load']:g}x load", flush=True)
     # use the same row builder as the committed summary
     return [row_for(cell_dir(c, OUT)) for c in cells]
 
