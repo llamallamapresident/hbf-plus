@@ -150,7 +150,7 @@ class StepCostProfile:
             sources=sources,
         )
 
-    # overlay calibrated costs on the gpu roofline
+    # device with this profile's analytical roofline parameters
     def apply_device(self, device):
         """``device`` with this profile's analytical parameters.
 
@@ -163,7 +163,7 @@ class StepCostProfile:
                 f"step-cost profile {self.profile_id!r} prices the GPU roofline "
                 f"model, not device family {device.family!r}"
             )
-        # keep hardware specs and overlay only the calibrated cost parameters
+        # same hardware specs, profile's analytical parameters override
         return replace(
             device,
             analytical={**device.analytical, **self.analytical},

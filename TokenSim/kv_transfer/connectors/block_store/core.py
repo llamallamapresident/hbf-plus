@@ -122,7 +122,7 @@ class BlockStore(TransferPaths, BlockTransferPlans, SavePath, BaseKVConnector):
         if pool_key is None:
             return  # not a prompt block this connector has seen
         self.mooncake_stats.write_back_offered_blocks += 1
-        # reuse-gated write-back spares flash writes for cold GPU blocks
+        # skip blocks with fewer GPU cache hits than write_back_min_hits
         if hits < self.options.write_back_min_hits:
             self.mooncake_stats.write_back_skipped_cold_blocks += 1
             return

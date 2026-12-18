@@ -69,7 +69,7 @@ def node_placement(topology, tp: int = TP) -> TopologyPlacement:
     )
 
 
-# all-reduce pricing for a setting, optionally a profile's
+# collective model for a setting, optionally a profile's
 def collectives(
     hw: HardwareContext, setting: str, device_id: str, profile=None, tp: int = TP
 ):
@@ -304,7 +304,7 @@ def profile_parts(hw: HardwareContext, batch: int, context: int, tp: int = TP):
     # hold the decode workload fixed to compare profiles on full and half HBM
     return {
         label: {
-            # price launches and all-reduces with the selected settings
+            # launch and all-reduce times from the setting and profile
             package: step_parts(
                 decode_backend(hw, setting, package, profile, tp), batch, context
             )
@@ -314,7 +314,7 @@ def profile_parts(hw: HardwareContext, batch: int, context: int, tp: int = TP):
     }
 
 
-# Table 3 rows: step, fixed cost, parts per profile
+# Table 3 rows: 8 vs 4 HBM stacks, penalty, HBM reads, fixed
 def format_profiles(batch: int, context: int, results: dict, tp: int = TP) -> list:
     """Printed lines of one batch and context: each profile's step on both packages, the penalty and its split."""
     lines = [

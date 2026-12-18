@@ -70,7 +70,7 @@ def demo_cells(load: float) -> list[dict]:
         cell(experiment, DEFAULT["8H+4F"], **on_window),
         cell("DEMO", DEFAULT["8H+SSD4"], "async", **on_window),
         cell("DEMO", DEFAULT["8H+4F"], "async", **on_window),
-        # use the no-store run to see the cost of external KV traffic
+        # no-store baseline: latency without external KV traffic
         cell("DEMO", no_store, "off", **on_window),
     ]
 
