@@ -2,11 +2,11 @@
 
     python experiments/demo.py               # load 1.5, the load WINDOWS stored (about a minute)
     python experiments/demo.py --load 1.2    # any load the TA picks (about a minute); 1.0 to 1.5 lands between stored rows
-    python experiments/demo.py --rows        # only the paper numbers, from the committed summary.csv (seconds)
+    python experiments/demo.py --rows        # instead: the paper numbers rebuilt from the committed summary.csv (seconds)
     python experiments/demo.py --full        # Figure 1's traceA points from 16 full-trace runs (about 20 minutes)
 
 The live part replays traceA's first 20-minute window on five systems and prints, in order:
-the mean request latency of each, the write time computed by hand from the model and device numbers next to the
+one table (mean latency, write stalls, share in SLO), the blocking-write stalls computed by hand next to the
 simulator's, and a comparison with the committed summary.csv rows.
 
 --full reruns all of traceA for four systems with each write mode, at the two loads around each system's
@@ -16,12 +16,9 @@ committed SLO crossing, and computes their SLO capacity relative to 8H+SSD4 from
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-
-import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -51,6 +48,13 @@ OUT = ROOT / "tmp/demo"  # git ignores tmp/
 WINDOW = 0
 STORED_LOADS = (1.0, 1.5)  # the loads WINDOWS ran on window 0
 WRITES = {"dropin": "the next step starts after the KV write finishes", "async": "KV writes run in the background"}
+LABELS = {  # the five live configurations, in table order
+    ("8H+SSD4", "dropin"): "SSD, blocking writes",
+    ("8H+4F", "dropin"): "HBF, blocking writes",
+    ("8H+SSD4", "async"): "SSD, background writes",
+    ("8H+4F", "async"): "HBF, background writes",
+    ("8H", "off"): "no external store",
+}
 
 
 # isolate media and write timing at fixed hbm
@@ -88,39 +92,14 @@ def run_live(cells: list[dict]) -> dict:
     return {(r["system"], r["policy"]): r for r in run_cells(cells, 5)}
 
 
-# retrieve the simulator value for the hand check
-def simulated_kv_bytes_per_token(load: float) -> int:
-    """The KV bytes per token per GPU that the simulator used, from the 8H+SSD4 cell's result.json."""
-    result = json.loads((cell_dir(demo_cells(load)[0], OUT) / "result.json").read_text())
-    return result["kv_cache_bytes_per_token_per_rank"]
-
-
-# put request latencies on a shared visual scale
-def bar(seconds: float, longest: float, width: int = 40) -> str:
-    """A bar whose length is proportional to ``seconds``."""
-    return "#" * round(width * seconds / longest)
-
-
-# compare mean request latency across write modes
-def show_latency(rows: dict) -> None:
-    """Mean time from arrival to last token, as bars on one scale, grouped by write mode."""
-    longest = max(num(r["e2e_mean_s"]) for r in rows.values())
-    for policy, label in (("dropin", WRITES["dropin"]), ("async", WRITES["async"]), ("off", "no store at all")):
-        print(f"\n  {label}:")
-        for (system, p), r in rows.items():
-            if p == policy:
-                e2e = num(r["e2e_mean_s"])
-                print(f"    {system:8s} {e2e:5.2f} s  {bar(e2e, longest)}")
-    worst = min(num(r["slo_pct"]) for r in rows.values())
-    print(f"\n  In every run at least {worst:.2f}% of requests met the SLO (first token within 2 s, at most 0.2 s between tokens).")
-
-
-# derive cache size from model dimensions and sharding
-def kv_bytes_per_token_per_gpu() -> int:
-    """K and V for every layer and KV head, from the model file, split over the GPUs."""
-    model = yaml.safe_load((ROOT / "data/models/qwen3-32b.yaml").read_text())
-    assert model["kv_cache_dtype"] == "bf16"
-    return 2 * model["num_layers"] * model["num_key_value_heads"] * model["head_dim"] * 2 // GPUS
+# latency, write stalls and SLO share per configuration
+def show_table(rows: dict) -> None:
+    """One line per configuration: mean request latency, total time steps waited for writes, share of requests in SLO."""
+    print(f"\n  {'':24s}{'mean latency':>13s}{'write stalls':>14s}{'in SLO':>9s}")
+    for key, label in LABELS.items():
+        r = rows[key]
+        stalls = "-" if key[1] == "off" else f"{num(r['save_wait_s']):.1f} s"
+        print(f"  {label:24s}{num(r['e2e_mean_s']):11.2f} s{stalls:>14s}{num(r['slo_pct']):8.1f}%")
 
 
 # account for shared drives and per-gpu stacks
@@ -133,35 +112,26 @@ def write_rate_per_gpu(name: str) -> tuple[float, str]:
         how = f"{system.devices:g} drives x {per_device / 1e9:g} GB/s shared by {GPUS} GPUs"
     else:
         how = f"{system.devices:g} stacks x {per_device / 1e9:g} GB/s on each GPU"
-    return rate, f"{how} = {rate / 1e9:.2f} GB/s"
+    return rate, how
 
 
 # compare bandwidth lower bounds with step stalls
-def show_write_check(rows: dict, load: float) -> None:
-    """The write time by hand (bytes written / write rate) next to the time the simulator held steps back for writes."""
-    # derive the rank's KV size from model dimensions to check the simulator
-    by_hand = kv_bytes_per_token_per_gpu()
-    print("\n  KV stored per token on one GPU, by hand:")
-    print(f"    2 (K and V) x 64 layers x 8 KV heads x 128 values x 2 bytes / {GPUS} GPUs = {by_hand:,} bytes")
-    print(f"    simulator: {simulated_kv_bytes_per_token(load):,} bytes")
-    # compare the bandwidth-only lower bound with the drop-in step wait
-    for name in ("8H+SSD4", "8H+4F"):
+def show_write_check(rows: dict) -> None:
+    """Blocking-write stalls by hand (bytes one GPU wrote / its write rate) next to the simulator's."""
+    print("\n  blocking-write stalls by hand, bytes one GPU wrote / its write rate:")
+    for name, medium in (("8H+SSD4", "SSD"), ("8H+4F", "HBF")):
         r = rows[(name, "dropin")]
         written = num(r["flash_write_bytes"]) / GPUS  # node bytes to rank bytes
         rate, how = write_rate_per_gpu(name)
-        print(f"\n  {name}: one GPU wrote {written / 1e9:.1f} GB of KV to the store during the run (simulator count)")
-        print(f"    write rate, by hand: {how}")
-        print(f"    so the writes need at least {written / 1e9:.1f} GB / {rate / 1e9:.2f} GB/s = {written / rate:.1f} s")
-        print(f"    simulator: steps held back {num(r['save_wait_s']):.1f} s in total waiting for writes")
-    # report the larger background-write stall across the two systems
-    held = max(num(rows[(n, "async")]["save_wait_s"]) for n in ("8H+SSD4", "8H+4F"))
-    print(f"\n  With background writes, steps are held back {held:.1f} s, so both systems match the server with no store.")
+        print(f"    {medium}: {written / 1e9:.1f} GB / {rate / 1e9:.2f} GB/s = {written / rate:.1f} s"
+              f"  (simulator {num(r['save_wait_s']):.1f} s, {how})")
 
 
 # check exact reruns or bracket new latencies
 def show_against_stored(rows: dict, load: float) -> None:
     """At a stored load: column-by-column equality with summary.csv. Elsewhere: the result between the stored loads."""
     committed = load_rows()
+    print("\n  blocking-write runs against the committed summary.csv:")
     for name in ("8H+SSD4", "8H+4F"):
         live = rows[(name, "dropin")]
         # at the same load, compare outputs and skip run metadata
@@ -169,7 +139,7 @@ def show_against_stored(rows: dict, load: float) -> None:
             reference = select(committed, experiment="WINDOWS", cell=live["cell"])[0]
             diffs = compare_rows(reference, live)
             verdict = "every column equal" if not diffs else f"{len(diffs)} columns differ: {sorted(diffs)}"
-            print(f"  {name}: {verdict} ({len(reference)} columns; wall time and code version left out)")
+            print(f"    {name}: {verdict}")
             continue
         # at a new load, use the two stored window runs as reference points
         stored = {
@@ -182,7 +152,7 @@ def show_against_stored(rows: dict, load: float) -> None:
         # only expect latency to fall between the references inside their load range
         between = stored[lo] <= e2e <= stored[hi] if lo <= load <= hi else None
         verdict = {True: "between them, as expected", False: "NOT between them", None: "outside the stored range"}[between]
-        print(f"  {name}: {e2e:.2f} s at load {load:g}; stored {stored[lo]:.2f} s at {lo:g} and {stored[hi]:.2f} s at {hi:g}: {verdict}")
+        print(f"    {name}: {e2e:.2f} s at load {load:g}; stored {stored[lo]:.2f} s at {lo:g} and {stored[hi]:.2f} s at {hi:g}: {verdict}")
 
 
 # fetch the published macro for comparison
@@ -257,15 +227,16 @@ def full_cells() -> list[dict]:
 def show_full(live: list[dict]) -> None:
     """Each new run against its committed row, then SLO capacity relative to 8H+SSD4 from the new runs and the committed ones."""
     committed = load_rows()
-    print("\n1) Each new run against its committed summary.csv row")
     # check each rerun's summary against the committed row
+    differ = []
     for r in live:
         reference = select(committed, experiment=r["experiment"], cell=r["cell"])[0]
         diffs = compare_rows(reference, r)
-        verdict = "every column equal" if not diffs else f"{len(diffs)} columns differ: {sorted(diffs)}"
-        print(f"  {r['system']:8s} {r['policy']:6s} load {num(r['load']):4g}  {num(r['slo_pct']):6.2f}% in SLO  {verdict}")
-    print("\n2) traceA's SLO capacity (requests/s at 95% in SLO) relative to 8H+SSD4 with the same write timing")
-    print("   Figure 1 plots this ratio for each trace; its dots are the geometric mean over four traces.")
+        if diffs:
+            differ.append(f"  {r['system']} {r['policy']} load {num(r['load']):g}: {len(diffs)} columns differ: {sorted(diffs)}")
+    print(f"\n{len(live) - len(differ)} of {len(live)} new runs equal their committed summary.csv rows")
+    print(*differ, sep="\n")
+    print("\ntraceA SLO capacity relative to 8H+SSD4 with the same write timing (Figure 1 plots this ratio)")
     for policy, experiment in FULL_SETS.items():
         # interpolate from the rerun bracket and from the stored load grid
         new = capacity_table(live, experiment, FULL_SYSTEMS, policy=policy, traces=("traceA",))
@@ -292,18 +263,14 @@ def main() -> None:
         print(f"Qwen3-32B on 8 B200 GPUs. All of traceA, {len(cells)} simulations, {args.workers} at once, into {OUT}:")
         show_full(run_cells(cells, args.workers))
         return
-    if not args.rows:
-        print(f"Qwen3-32B on 8 B200 GPUs. traceA's first 20 minutes, replayed at {args.load:g} times its arrival rate.")
-        print(f"Five simulations at once, into {OUT}:")
-        rows = run_live(demo_cells(args.load))
-        print("\n1) Mean time from a request's arrival to its last token")
-        show_latency(rows)
-        print("\n2) Why the systems differ only when writes hold the next step: write time by hand and in the simulator")
-        show_write_check(rows, args.load)
-        print("\n3) The drop-in runs against the committed summary.csv")
-        show_against_stored(rows, args.load)
-    print("\n4) Paper numbers rebuilt from the committed summary.csv")
-    part_paper_numbers()
+    if args.rows:
+        part_paper_numbers()
+        return
+    print(f"traceA, first 20 minutes at {args.load:g}x its arrival rate (Qwen3-32B, 8 B200 GPUs), 5 simulations at once")
+    rows = run_live(demo_cells(args.load))
+    show_table(rows)
+    show_write_check(rows)
+    show_against_stored(rows, args.load)
 
 
 if __name__ == "__main__":

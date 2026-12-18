@@ -44,11 +44,6 @@ def test_full_capacity_ratios_from_committed_rows(capsys):
     assert "columns differ" not in out
 
 
-def test_kv_bytes_per_token_by_hand():
-    # Qwen3-32B: K and V, 64 layers, 8 KV heads, 128 values, 2 bytes (bf16), over 8 GPUs
-    assert demo.kv_bytes_per_token_per_gpu() == 2 * 64 * 8 * 128 * 2 // 8 == 32_768
-
-
 def test_write_rate_per_gpu_by_hand():
     # four 6.75 GB/s drives shared by eight GPUs, and four 14 GB/s HBF stacks on each GPU
     assert demo.write_rate_per_gpu("8H+SSD4")[0] == 4 * 6.75e9 / 8
