@@ -209,9 +209,12 @@ def collect_result(out: Path, code: int) -> str:
 def run_cell(cell: dict, results: Path = RESULTS) -> tuple[str, str, float]:
     """Run one cell into ``results``/<experiment>/<id>/ unless it is finished."""
     out = cell_dir(cell, results)
+    # result.json marks a finished cell and makes reruns resumable
     if (out / "result.json").exists():
         return cell["id"], "skip", 0.0
+    # save the inputs before launching the simulator subprocess
     code, wall = simulate(prepare(cell, results), out)
+    # publish the result on success and record wall time for either outcome
     status = collect_result(out, code)
     (out / "status.json").write_text(
         json.dumps({"status": status, "wall_s": round(wall, 1)})

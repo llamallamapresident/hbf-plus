@@ -65,7 +65,8 @@ class System:
     def rank_devices(self) -> float:
         """Devices whose capacity and bandwidth the simulated rank sees."""
         if self.shared_pool and not self.as_printed:
-            return self.devices / GPUS
+            return self.devices / GPUS  # rank share of the node's capacity and rate
+        # package stacks are rank-local and the reproduction uses the whole pool
         return self.devices
 
 
@@ -374,14 +375,16 @@ def hbf_read_bandwidth_per_gpu(system: System) -> float:
 # Policies: what the store does with KV. "dropin" is TokenSim's (and the
 # HBF Sucks?'s) behavior; the others change one or two knobs each.
 POLICIES = {
-    "dropin": {},
-    "async": {"save_async": True},
+    "dropin": {},  # step waits for prompt saves
+    "async": {"save_async": True},  # background writes with bounded staging
+    # require two flash offers before a block qualifies for a write
     "selective": {"save_async": True, "offload_admission_policy": "second_hit"},
+    # defer the write until the GPU prefix cache evicts the block
     "writeback": {"save_async": True, "write_policy": "write_back"},
     "writeback-reuse": {
         "save_async": True,
         "write_policy": "write_back",
-        "write_back_min_hits": 1,
+        "write_back_min_hits": 1,  # require a GPU cache hit before demotion
     },
     "off": {"admission_policy": "never"},  # no block saved or loaded (NOTIER)
 }

@@ -27,22 +27,26 @@ class TransferPaths:
         of it times ``parallel_paths`` and the network link's usable rate, and ``parallel_paths`` 1.
         """
         path = self.options.offload_path
+        # package bandwidth is already priced by the HBF media model
         if path == "package" and offload:
-            return self.options.package_link_latency_us / 1e6
+            return self.options.package_link_latency_us / 1e6  # microseconds to seconds
         if self.host_link is None:
             return transfer.latency
         host_latency = self.host_link.latency_us / 1e6
+        # price local offload byte time separately so it can overlap media I/O
         if path == "local" and offload:
             return host_latency
+        # account for host link setup and bytes before any network cost
         host = host_latency + self._host_bytes_seconds(transfer)
         if path in {"local", "package"} or self.options.mode == "embedded":
             return host
+        # cap the aggregate store rate at the usable network bandwidth
         transfer.bandwidth_bytes_per_s = min(
             transfer.bandwidth_bytes_per_s * transfer.parallel_paths,
             self.network_link.bandwidth_per_direction_bytes_per_s
             * self.options.transfer_utilization,
         )
-        transfer.parallel_paths = 1
+        transfer.parallel_paths = 1  # bandwidth already includes the parallel paths
         return transfer.latency + host
 
     def _link_seconds(self, transfer, *, offload: bool = False) -> float:

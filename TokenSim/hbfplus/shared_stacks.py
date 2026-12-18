@@ -57,9 +57,10 @@ class KVTierReadLane:
         ``fixed_seconds`` is the first-byte latency, overlapped as for KV reads.
         """
         tier = self._tier()
+        # skip lane booking when there is no device work to charge
         if seconds <= 0.0 or tier is None:
             return 0.0
-        fixed = min(fixed_seconds, seconds)
+        fixed = min(fixed_seconds, seconds)  # keep the remaining byte time nonnegative
         # OffloadTier._queued is the KV lane model; a tier that books planes
         # takes the weights as one read striped over every plane.
         _, wait = tier._queued(
@@ -69,4 +70,4 @@ class KVTierReadLane:
             self.connector.config.kv_rank,
             planes="all",
         )
-        return wait
+        return wait  # queue delay alone is extra step time

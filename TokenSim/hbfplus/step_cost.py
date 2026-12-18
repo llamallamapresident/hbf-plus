@@ -88,7 +88,8 @@ def ragged_attention_saving_us(
 
     Every prefill shape and decode bucket after the first in a phase drops its launch.
     """
-    launch = prefix_attention_launch_us(analytical)
+    launch = prefix_attention_launch_us(analytical)  # zero with ragged attention off
+    # keep one launch per nonempty phase and count the rest as savings per layer
     return launch * (max(0, prefill_shapes - 1) + max(0, decode_shapes - 1))
 
 
@@ -154,14 +155,17 @@ class StepCostProfile:
         Only the GPU roofline model reads the profile's keys, and the ragged
         attention saving assumes its launch charges, so other families refuse.
         """
+        # the profile assumes the GPU roofline's launch accounting
         if device.family not in FAMILIES:
             raise ConfigurationError(
                 f"step-cost profile {self.profile_id!r} prices the GPU roofline "
                 f"model, not device family {device.family!r}"
             )
+        # keep hardware specs and overlay only the calibrated cost parameters
         return replace(
             device,
             analytical={**device.analytical, **self.analytical},
+            # record the profile alongside the device's original calibration source
             analytical_source_id=(
                 f"{device.analytical_source_id}+step_cost:{self.profile_id}"
             ),

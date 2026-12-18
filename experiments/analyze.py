@@ -8,4 +8,5 @@ The analysis lives in the ``analysis`` package; ``main(figs=..., tables=...)`` r
 from analysis import main
 
 if __name__ == "__main__":
+    # use the default figure and table directories for the paper build
     main()

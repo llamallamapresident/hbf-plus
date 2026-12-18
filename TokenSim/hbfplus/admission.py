@@ -39,9 +39,11 @@ class SecondHitAdmit(AdmissionRule):
         self.history: OrderedDict[Key, int] = OrderedDict()  # key -> offers so far
 
     def admit(self, key):
-        count = self.history.pop(key, 0) + 1
+        count = self.history.pop(key, 0) + 1  # remove the old LRU position
+        # qualify the block for admission after enough offers
         if count >= self.threshold:
             return True
+        # remember recent offers within a bounded history of block keys
         self.history[key] = count
         while len(self.history) > self.history_limit:
             self.history.popitem(last=False)

@@ -56,22 +56,27 @@ WRITES = {"dropin": "the next step starts after the KV write finishes", "async":
 def demo_cells(load: float) -> list[dict]:
     """Five cells: 8H+SSD4 and 8H+4F with each write mode, and 8H with no store. Drop-in cells match WINDOWS's."""
     on_window = dict(trace="traceA", window=WINDOW, load=load)
+    # use the stored experiment label for matching drop-in runs
     experiment = "WINDOWS" if load in STORED_LOADS else "DEMO"
     no_store = System(name="8H", hbm_stacks=8, tier="none")
     return [
+        # hold HBM fixed to compare SSD and HBF at each write timing
         cell(experiment, DEFAULT["8H+SSD4"], **on_window),
         cell(experiment, DEFAULT["8H+4F"], **on_window),
         cell("DEMO", DEFAULT["8H+SSD4"], "async", **on_window),
         cell("DEMO", DEFAULT["8H+4F"], "async", **on_window),
+        # use the no-store run to see the cost of external KV traffic
         cell("DEMO", no_store, "off", **on_window),
     ]
 
 
 def run_cells(cells: list[dict], workers: int) -> list[dict]:
     """Run the cells into OUT (a finished cell is reused, shown as skip), and return their summary rows."""
+    # run unfinished cells in separate simulator processes
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for cell_id, status, wall in pool.map(lambda c: run_cell(c, OUT), cells):
             print(f"  {status:5s} {wall:4.0f} s  {cell_id}", flush=True)
+    # use the same row builder as the committed summary
     return [row_for(cell_dir(c, OUT)) for c in cells]
 
 
@@ -125,18 +130,21 @@ def write_rate_per_gpu(name: str) -> tuple[float, str]:
 
 def show_write_check(rows: dict, load: float) -> None:
     """The write time by hand (bytes written / write rate) next to the time the simulator held steps back for writes."""
+    # derive the rank's KV size from model dimensions to check the simulator
     by_hand = kv_bytes_per_token_per_gpu()
     print("\n  KV stored per token on one GPU, by hand:")
     print(f"    2 (K and V) x 64 layers x 8 KV heads x 128 values x 2 bytes / {GPUS} GPUs = {by_hand:,} bytes")
     print(f"    simulator: {simulated_kv_bytes_per_token(load):,} bytes")
+    # compare the bandwidth-only lower bound with the drop-in step wait
     for name in ("8H+SSD4", "8H+4F"):
         r = rows[(name, "dropin")]
-        written = num(r["flash_write_bytes"]) / GPUS
+        written = num(r["flash_write_bytes"]) / GPUS  # node bytes to rank bytes
         rate, how = write_rate_per_gpu(name)
         print(f"\n  {name}: one GPU wrote {written / 1e9:.1f} GB of KV to the store during the run (simulator count)")
         print(f"    write rate, by hand: {how}")
         print(f"    so the writes need at least {written / 1e9:.1f} GB / {rate / 1e9:.2f} GB/s = {written / rate:.1f} s")
         print(f"    simulator: steps held back {num(r['save_wait_s']):.1f} s in total waiting for writes")
+    # report the larger background-write stall across the two systems
     held = max(num(rows[(n, "async")]["save_wait_s"]) for n in ("8H+SSD4", "8H+4F"))
     print(f"\n  With background writes, steps are held back {held:.1f} s, so both systems match the server with no store.")
 
@@ -146,12 +154,14 @@ def show_against_stored(rows: dict, load: float) -> None:
     committed = load_rows()
     for name in ("8H+SSD4", "8H+4F"):
         live = rows[(name, "dropin")]
+        # at the same load, compare outputs and skip run metadata
         if load in STORED_LOADS:
             reference = select(committed, experiment="WINDOWS", cell=live["cell"])[0]
             diffs = compare_rows(reference, live)
             verdict = "every column equal" if not diffs else f"{len(diffs)} columns differ: {sorted(diffs)}"
             print(f"  {name}: {verdict} ({len(reference)} columns; wall time and code version left out)")
             continue
+        # at a new load, use the two stored window runs as reference points
         stored = {
             l: num(select(committed, experiment="WINDOWS", trace="traceA", window=str(WINDOW), load=str(l),
                           system=name, policy="dropin")[0]["e2e_mean_s"])
@@ -159,6 +169,7 @@ def show_against_stored(rows: dict, load: float) -> None:
         }
         e2e = num(live["e2e_mean_s"])
         lo, hi = STORED_LOADS
+        # only expect latency to fall between the references inside their load range
         between = stored[lo] <= e2e <= stored[hi] if lo <= load <= hi else None
         verdict = {True: "between them, as expected", False: "NOT between them", None: "outside the stored range"}[between]
         print(f"  {name}: {e2e:.2f} s at load {load:g}; stored {stored[lo]:.2f} s at {lo:g} and {stored[hi]:.2f} s at {hi:g}: {verdict}")
@@ -219,10 +230,12 @@ def full_cells() -> list[dict]:
     picked = []
     for policy, experiment in FULL_SETS.items():
         for system in FULL_SYSTEMS:
+            # find the SLO bracket separately for each system and write timing
             pts = sorted(select(committed, experiment=experiment, trace="traceA", system=system, policy=policy),
                          key=lambda r: num(r["load"]))
             i = next(i for i, (a, b) in enumerate(zip(pts, pts[1:]))
                      if num(a["slo_pct"]) >= SLO_PERCENT > num(b["slo_pct"]))
+            # recover the original configs for the loads on either side
             picked += [cells[(experiment, r["cell"])] for r in pts[i:i + 2]]
     return picked
 
@@ -231,6 +244,7 @@ def show_full(live: list[dict]) -> None:
     """Each new run against its committed row, then SLO capacity relative to 8H+SSD4 from the new runs and the committed ones."""
     committed = load_rows()
     print("\n1) Each new run against its committed summary.csv row")
+    # check each rerun's summary against the committed row
     for r in live:
         reference = select(committed, experiment=r["experiment"], cell=r["cell"])[0]
         diffs = compare_rows(reference, r)
@@ -239,10 +253,12 @@ def show_full(live: list[dict]) -> None:
     print("\n2) traceA's SLO capacity (requests/s at 95% in SLO) relative to 8H+SSD4 with the same write timing")
     print("   Figure 1 plots this ratio for each trace; its dots are the geometric mean over four traces.")
     for policy, experiment in FULL_SETS.items():
+        # interpolate from the rerun bracket and from the stored load grid
         new = capacity_table(live, experiment, FULL_SYSTEMS, policy=policy, traces=("traceA",))
         old = capacity_table(committed, experiment, FULL_SYSTEMS, policy=policy, traces=("traceA",))
         print(f"\n  {WRITES[policy]}:")
         for system in FULL_SYSTEMS:
+            # normalize to the SSD baseline with the same write timing
             new_ratio = trace_ratios(new, system, traces=("traceA",))["traceA"]
             old_ratio = trace_ratios(old, system, traces=("traceA",))["traceA"]
             print(f"    {system:8s} {new[(system, 'traceA')][0]:6.2f} requests/s  ratio {new_ratio:.3f}"

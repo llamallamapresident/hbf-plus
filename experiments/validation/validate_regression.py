@@ -107,11 +107,13 @@ def run(python, cwd, work, tag):
 
 def same_values(upstream, fork) -> bool:
     """Every upstream field and sub-field equals the fork's; the fork may add fields."""
+    # compare every upstream key and allow extra fork metrics at any depth
     if isinstance(upstream, dict):
         return isinstance(fork, dict) and all(
             key in fork and same_values(value, fork[key])
             for key, value in upstream.items()
         )
+    # preserve the list length and order when matching records
     if isinstance(upstream, list):
         return (
             isinstance(fork, list)
